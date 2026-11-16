@@ -21,6 +21,7 @@
 
     <modules>
         <module>quick-commerce-server</module>
+        <module>shared-domain</module>
     </modules>
 
     <dependencyManagement>
