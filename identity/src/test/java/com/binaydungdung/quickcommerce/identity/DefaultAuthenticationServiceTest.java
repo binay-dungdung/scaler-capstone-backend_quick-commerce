@@ -140,7 +140,7 @@ class DefaultAuthenticationServiceTest {
         Account account = activeAccount();
         RefreshTokenRecord presented = RefreshTokenRecord.issue(
                 account.id(), "hash-of-old", NOW.minusSeconds(60), NOW.plus(Duration.ofDays(1)));
-        when(tokenIssuer.hashOpaqueToken("old")).thenReturn("hash-of-old");
+        when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
         when(refreshTokens.findByTokenHash("hash-of-old")).thenReturn(Optional.of(presented));
         when(accounts.findById(account.id())).thenReturn(Optional.of(account));
         stubTokenIssuer("new");
@@ -164,7 +164,7 @@ class DefaultAuthenticationServiceTest {
         AccountId accountId = AccountId.newId();
         RefreshTokenRecord used = RefreshTokenRecord.issue(accountId, "hash-of-used", NOW, NOW.plus(Duration.ofDays(1)));
         used.revoke();
-        when(tokenIssuer.hashOpaqueToken("used")).thenReturn("hash-of-used");
+        when(tokenIssuer.hashRefreshToken("used")).thenReturn("hash-of-used");
         when(refreshTokens.findByTokenHash("hash-of-used")).thenReturn(Optional.of(used));
 
         AuthenticationFailure failure = failureOf(service.refresh(new RefreshCommand("used")));
@@ -178,7 +178,7 @@ class DefaultAuthenticationServiceTest {
     void refreshFailsOnceTokenReachesItsExpiry() {
         RefreshTokenRecord expiring = RefreshTokenRecord.issue(
                 AccountId.newId(), "hash-of-old", NOW.minus(Duration.ofDays(30)), NOW);
-        when(tokenIssuer.hashOpaqueToken("old")).thenReturn("hash-of-old");
+        when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
         when(refreshTokens.findByTokenHash("hash-of-old")).thenReturn(Optional.of(expiring));
 
         AuthenticationFailure failure = failureOf(service.refresh(new RefreshCommand("old")));
@@ -196,8 +196,8 @@ class DefaultAuthenticationServiceTest {
     }
 
     private void stubTokenIssuer(String rawRefreshToken) {
-        when(tokenIssuer.issueOpaqueRefreshToken()).thenReturn(rawRefreshToken);
-        when(tokenIssuer.hashOpaqueToken(rawRefreshToken)).thenReturn("hash-of-" + rawRefreshToken);
+        when(tokenIssuer.newRefreshToken()).thenReturn(rawRefreshToken);
+        when(tokenIssuer.hashRefreshToken(rawRefreshToken)).thenReturn("hash-of-" + rawRefreshToken);
         when(tokenIssuer.refreshTokenTtl()).thenReturn(Duration.ofDays(30));
         when(tokenIssuer.issueAccessToken(any())).thenReturn(new IssuedAccessToken("access", NOW.plusSeconds(900)));
     }

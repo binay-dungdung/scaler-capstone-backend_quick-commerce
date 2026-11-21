@@ -17,6 +17,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <spring-boot.version>3.5.3</spring-boot.version>
+        <jjwt.version>0.12.6</jjwt.version>
     </properties>
 
     <modules>

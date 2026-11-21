@@ -8,9 +8,9 @@ public interface TokenIssuer {
 
     IssuedAccessToken issueAccessToken(Account account);
 
-    String issueOpaqueRefreshToken();
+    String newRefreshToken();
 
-    String hashOpaqueToken(String rawToken);
+    String hashRefreshToken(String rawToken);
 
     Duration refreshTokenTtl();
 }

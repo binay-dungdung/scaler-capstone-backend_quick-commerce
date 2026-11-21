@@ -89,7 +89,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
             return Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
         }
         Optional<RefreshTokenRecord> found =
-                refreshTokens.findByTokenHash(tokenIssuer.hashOpaqueToken(command.rawRefreshToken()));
+                refreshTokens.findByTokenHash(tokenIssuer.hashRefreshToken(command.rawRefreshToken()));
         if (found.isEmpty()) {
             return Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
         }
@@ -116,23 +116,23 @@ public class DefaultAuthenticationService implements AuthenticationService {
     }
 
     private TokenPair issueFreshTokenPair(Account account) {
-        String rawRefreshToken = tokenIssuer.issueOpaqueRefreshToken();
+        String rawRefreshToken = tokenIssuer.newRefreshToken();
         Instant now = clock.instant();
         Instant refreshExpiresAt = now.plus(tokenIssuer.refreshTokenTtl());
 
         refreshTokens.save(RefreshTokenRecord.issue(
-                account.id(), tokenIssuer.hashOpaqueToken(rawRefreshToken), now, refreshExpiresAt));
+                account.id(), tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt));
 
         return newTokenPair(account, rawRefreshToken, refreshExpiresAt);
     }
 
     private TokenPair rotateTokenPair(Account account, RefreshTokenRecord presented) {
-        String rawRefreshToken = tokenIssuer.issueOpaqueRefreshToken();
+        String rawRefreshToken = tokenIssuer.newRefreshToken();
         Instant now = clock.instant();
         Instant refreshExpiresAt = now.plus(tokenIssuer.refreshTokenTtl());
 
         RefreshTokenRecord rotated = RefreshTokenRecord.rotateFrom(
-                presented, tokenIssuer.hashOpaqueToken(rawRefreshToken), now, refreshExpiresAt);
+                presented, tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt);
         presented.markReplacedBy(rotated.id());
         refreshTokens.save(presented);
         refreshTokens.save(rotated);
