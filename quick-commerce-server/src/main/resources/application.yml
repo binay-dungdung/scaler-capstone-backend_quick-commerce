@@ -11,3 +11,14 @@ management:
     health:
       probes:
         enabled: true
+
+identity:
+  jwt:
+    issuer: https://auth.binaydungdung.dev
+    audience: quick-commerce-api
+    key-id: 2026-11-key-1
+    private-key: ${IDENTITY_JWT_PRIVATE_KEY}
+    access-token-ttl: PT15M
+    refresh-token-ttl: P30D
+  password:
+    bcrypt-strength: 12

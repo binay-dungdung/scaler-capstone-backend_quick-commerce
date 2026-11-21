@@ -155,6 +155,23 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
+    void loginRehashesAPasswordStoredWithAnOlderCost() {
+        Account account = activeAccount();
+        PasswordHash stronger = new PasswordHash("stronger-hash");
+        when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
+        when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        when(passwordHasher.needsRehash(HASH)).thenReturn(true);
+        when(passwordHasher.hash("long-enough")).thenReturn(stronger);
+        stubSessionSave();
+        stubTokenIssuer("refresh-1");
+
+        successOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
+
+        assertThat(account.passwordHash()).isEqualTo(stronger);
+        verify(accounts).save(account);
+    }
+
+    @Test
     void loginStartsANewSessionAndTiesBothTokensToIt() {
         Account account = activeAccount();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));

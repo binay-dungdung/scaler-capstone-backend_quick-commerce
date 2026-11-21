@@ -100,6 +100,10 @@ public class DefaultAuthenticationService implements AuthenticationService {
         if (account.isLocked()) {
             return Result.failure(new AuthenticationFailure.AccountLocked());
         }
+        if (passwordHasher.needsRehash(account.passwordHash())) {
+            account.changePassword(passwordHasher.hash(command.rawPassword()));
+            accounts.save(account);
+        }
         return Result.success(startSession(account, command.client()));
     }
 

@@ -3,16 +3,13 @@ package com.binaydungdung.quickcommerce.identity.security;
 import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.io.Decoders;
-import io.jsonwebtoken.security.Keys;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -26,33 +23,41 @@ public class JwtTokenIssuer implements TokenIssuer {
 
     private static final int REFRESH_TOKEN_BYTES = 32;
 
-    private final SecretKey signingKey;
+    private final JwtSigningKey signingKey;
+    private final String issuer;
+    private final String audience;
     private final Duration accessTokenTtl;
     private final Duration refreshTokenTtl;
+    private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public JwtTokenIssuer(@Value("${identity.jwt.secret}") String base64Secret,
-                          @Value("${identity.jwt.access-token-ttl:PT15M}") Duration accessTokenTtl,
-                          @Value("${identity.jwt.refresh-token-ttl:P30D}") Duration refreshTokenTtl) {
-        this.signingKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(base64Secret));
-        this.accessTokenTtl = accessTokenTtl;
-        this.refreshTokenTtl = refreshTokenTtl;
+    public JwtTokenIssuer(JwtProperties properties, Clock clock) {
+        this.signingKey = JwtSigningKey.fromPem(properties.keyId(), properties.privateKey());
+        this.issuer = properties.issuer();
+        this.audience = properties.audience();
+        this.accessTokenTtl = properties.accessTokenTtl();
+        this.refreshTokenTtl = properties.refreshTokenTtl();
+        this.clock = clock;
     }
 
     @Override
     public IssuedAccessToken issueAccessToken(Account account, SessionId sessionId) {
-        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         Instant expiresAt = now.plus(accessTokenTtl);
         List<String> roles = account.roles().stream().map(Enum::name).sorted().toList();
 
         String token = Jwts.builder()
+                .header().keyId(signingKey.keyId()).and()
+                .issuer(issuer)
+                .audience().add(audience).and()
                 .subject(account.id().value().toString())
                 .claim("sid", sessionId.value().toString())
                 .claim("email", account.email())
                 .claim("roles", roles)
                 .issuedAt(Date.from(now))
+                .notBefore(Date.from(now))
                 .expiration(Date.from(expiresAt))
-                .signWith(signingKey, Jwts.SIG.HS256)
+                .signWith(signingKey.privateKey(), Jwts.SIG.RS256)
                 .compact();
 
         return new IssuedAccessToken(token, expiresAt);
