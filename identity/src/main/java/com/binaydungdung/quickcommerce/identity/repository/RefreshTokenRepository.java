@@ -12,6 +12,11 @@ public interface RefreshTokenRepository {
 
     Optional<RefreshTokenRecord> findByTokenHash(String tokenHash);
 
+    /**
+     * Marks the token as used only if it is still active. Returns false when another request already used it.
+     */
+    boolean markReplaced(UUID tokenId, UUID replacedByTokenId);
+
     int revokeFamily(UUID familyId);
 
     int revokeAllForAccount(AccountId accountId);

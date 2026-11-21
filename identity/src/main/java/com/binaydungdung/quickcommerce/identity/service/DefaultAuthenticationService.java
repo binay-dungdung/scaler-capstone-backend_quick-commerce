@@ -9,6 +9,7 @@ import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
 import com.binaydungdung.quickcommerce.identity.api.TokenPair;
 import com.binaydungdung.quickcommerce.identity.api.event.AccountRegistered;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
+import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
 import com.binaydungdung.quickcommerce.identity.domain.RefreshTokenRecord;
 import com.binaydungdung.quickcommerce.identity.repository.AccountRepository;
 import com.binaydungdung.quickcommerce.identity.security.IssuedAccessToken;
@@ -18,6 +19,7 @@ import com.binaydungdung.quickcommerce.identity.security.TokenIssuer;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -25,6 +27,7 @@ import java.util.Optional;
 public class DefaultAuthenticationService implements AuthenticationService {
 
     static final int MIN_PASSWORD_LENGTH = 8;
+    static final int MAX_PASSWORD_BYTES = 72;
 
     private final AccountRepository accounts;
     private final RefreshTokenRepository refreshTokens;
@@ -32,6 +35,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
     private final TokenIssuer tokenIssuer;
     private final DomainEventPublisher events;
     private final Clock clock;
+    private final PasswordHash unknownAccountHash;
 
     public DefaultAuthenticationService(AccountRepository accounts,
                                         RefreshTokenRepository refreshTokens,
@@ -45,6 +49,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         this.tokenIssuer = tokenIssuer;
         this.events = events;
         this.clock = clock;
+        this.unknownAccountHash = passwordHasher.hash("unknown-account-placeholder");
     }
 
     @Override
@@ -53,6 +58,11 @@ public class DefaultAuthenticationService implements AuthenticationService {
             return Result.failure(new AuthenticationFailure.WeakPassword(
                     "Password must be at least " + MIN_PASSWORD_LENGTH + " characters"));
         }
+        if (command.rawPassword().getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            return Result.failure(new AuthenticationFailure.WeakPassword(
+                    "Password must be at most " + MAX_PASSWORD_BYTES + " bytes"));
+        }
+
         String email = Account.normaliseEmail(command.email());
         if (accounts.existsByEmail(email)) {
             return Result.failure(new AuthenticationFailure.EmailAlreadyRegistered(email));
@@ -73,7 +83,11 @@ public class DefaultAuthenticationService implements AuthenticationService {
             return Result.failure(new AuthenticationFailure.InvalidCredentials());
         }
         Optional<Account> found = accounts.findByEmail(Account.normaliseEmail(command.email()));
-        if (found.isEmpty() || !passwordHasher.matches(command.rawPassword(), found.get().passwordHash())) {
+        if (found.isEmpty()) {
+            passwordHasher.matches(command.rawPassword(), unknownAccountHash);
+            return Result.failure(new AuthenticationFailure.InvalidCredentials());
+        }
+        if (!passwordHasher.matches(command.rawPassword(), found.get().passwordHash())) {
             return Result.failure(new AuthenticationFailure.InvalidCredentials());
         }
         Account account = found.get();
@@ -107,7 +121,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         if (account.isEmpty() || account.get().isLocked()) {
             return Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
         }
-        return Result.success(rotateTokenPair(account.get(), presented));
+        return rotateTokenPair(account.get(), presented);
     }
 
     @Override
@@ -126,18 +140,21 @@ public class DefaultAuthenticationService implements AuthenticationService {
         return newTokenPair(account, rawRefreshToken, refreshExpiresAt);
     }
 
-    private TokenPair rotateTokenPair(Account account, RefreshTokenRecord presented) {
+    private Result<TokenPair, AuthenticationFailure> rotateTokenPair(Account account, RefreshTokenRecord presented) {
         String rawRefreshToken = tokenIssuer.newRefreshToken();
         Instant now = clock.instant();
         Instant refreshExpiresAt = now.plus(tokenIssuer.refreshTokenTtl());
 
         RefreshTokenRecord rotated = RefreshTokenRecord.rotateFrom(
                 presented, tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt);
+        if (!refreshTokens.markReplaced(presented.id(), rotated.id())) {
+            refreshTokens.revokeFamily(presented.familyId());
+            return Result.failure(new AuthenticationFailure.RefreshTokenReuseDetected(presented.accountId()));
+        }
         presented.markReplacedBy(rotated.id());
-        refreshTokens.save(presented);
         refreshTokens.save(rotated);
 
-        return newTokenPair(account, rawRefreshToken, refreshExpiresAt);
+        return Result.success(newTokenPair(account, rawRefreshToken, refreshExpiresAt));
     }
 
     private TokenPair newTokenPair(Account account, String rawRefreshToken, Instant refreshExpiresAt) {

@@ -34,6 +34,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -45,6 +46,7 @@ class DefaultAuthenticationServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-17T10:00:00Z");
     private static final PasswordHash HASH = new PasswordHash("hashed");
+    private static final PasswordHash UNKNOWN_ACCOUNT_HASH = new PasswordHash("unknown-account-hash");
 
     @Mock
     private AccountRepository accounts;
@@ -61,6 +63,7 @@ class DefaultAuthenticationServiceTest {
 
     @BeforeEach
     void setUp() {
+        when(passwordHasher.hash("unknown-account-placeholder")).thenReturn(UNKNOWN_ACCOUNT_HASH);
         service = new DefaultAuthenticationService(accounts, refreshTokens, passwordHasher, tokenIssuer, events,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
@@ -71,6 +74,18 @@ class DefaultAuthenticationServiceTest {
                 service.register(new RegisterAccountCommand("asha@example.com", "short", "Asha"));
 
         assertThat(failureOf(result)).isInstanceOf(AuthenticationFailure.WeakPassword.class);
+        verifyNoInteractions(accounts, events);
+    }
+
+    @Test
+    void registerRejectsPasswordLongerThan72Bytes() {
+        String password = "é".repeat(37);
+
+        Result<TokenPair, AuthenticationFailure> result =
+                service.register(new RegisterAccountCommand("asha@example.com", password, "Asha"));
+
+        assertThat(failureOf(result)).isEqualTo(
+                new AuthenticationFailure.WeakPassword("Password must be at most 72 bytes"));
         verifyNoInteractions(accounts, events);
     }
 
@@ -114,12 +129,14 @@ class DefaultAuthenticationServiceTest {
         when(accounts.findByEmail("ghost@example.com")).thenReturn(Optional.empty());
         when(accounts.findByEmail("asha@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("wrong-password", HASH)).thenReturn(false);
+        when(passwordHasher.matches("whatever", UNKNOWN_ACCOUNT_HASH)).thenReturn(false);
 
         AuthenticationFailure unknown = failureOf(service.login(new LoginCommand("ghost@example.com", "whatever")));
         AuthenticationFailure wrong = failureOf(service.login(new LoginCommand("asha@example.com", "wrong-password")));
 
         assertThat(unknown).isEqualTo(new AuthenticationFailure.InvalidCredentials());
         assertThat(wrong).isEqualTo(unknown);
+        verify(passwordHasher).matches("whatever", UNKNOWN_ACCOUNT_HASH);
         verifyNoInteractions(refreshTokens);
     }
 
@@ -143,20 +160,41 @@ class DefaultAuthenticationServiceTest {
         when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
         when(refreshTokens.findByTokenHash("hash-of-old")).thenReturn(Optional.of(presented));
         when(accounts.findById(account.id())).thenReturn(Optional.of(account));
+        when(refreshTokens.markReplaced(eq(presented.id()), any())).thenReturn(true);
         stubTokenIssuer("new");
 
         TokenPair tokens = successOf(service.refresh(new RefreshCommand("old")));
 
         assertThat(tokens.refreshToken()).isEqualTo("new");
         ArgumentCaptor<RefreshTokenRecord> saved = ArgumentCaptor.forClass(RefreshTokenRecord.class);
-        verify(refreshTokens, times(2)).save(saved.capture());
-        List<RefreshTokenRecord> records = saved.getAllValues();
-        RefreshTokenRecord rotated = records.get(1);
-        assertThat(records.get(0)).isSameAs(presented);
+        verify(refreshTokens).save(saved.capture());
+        RefreshTokenRecord rotated = saved.getValue();
+        verify(refreshTokens).markReplaced(presented.id(), rotated.id());
         assertThat(presented.isRevoked()).isTrue();
         assertThat(presented.replacedByTokenId()).isEqualTo(rotated.id());
         assertThat(rotated.familyId()).isEqualTo(presented.familyId());
         assertThat(rotated.tokenHash()).isEqualTo("hash-of-new");
+    }
+
+    @Test
+    void refreshThatLosesARaceIsTreatedAsReuse() {
+        Account account = activeAccount();
+        RefreshTokenRecord presented = RefreshTokenRecord.issue(
+                account.id(), "hash-of-old", NOW.minusSeconds(60), NOW.plus(Duration.ofDays(1)));
+        when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
+        when(refreshTokens.findByTokenHash("hash-of-old")).thenReturn(Optional.of(presented));
+        when(accounts.findById(account.id())).thenReturn(Optional.of(account));
+        when(tokenIssuer.newRefreshToken()).thenReturn("new");
+        when(tokenIssuer.hashRefreshToken("new")).thenReturn("hash-of-new");
+        when(tokenIssuer.refreshTokenTtl()).thenReturn(Duration.ofDays(30));
+        when(refreshTokens.markReplaced(eq(presented.id()), any())).thenReturn(false);
+
+        AuthenticationFailure failure = failureOf(service.refresh(new RefreshCommand("old")));
+
+        assertThat(failure).isEqualTo(new AuthenticationFailure.RefreshTokenReuseDetected(account.id()));
+        verify(refreshTokens).revokeFamily(presented.familyId());
+        verify(refreshTokens, never()).save(any());
+        verify(tokenIssuer, never()).issueAccessToken(any());
     }
 
     @Test
