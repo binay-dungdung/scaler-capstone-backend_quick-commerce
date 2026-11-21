@@ -17,16 +17,16 @@ class AccountTest {
 
     @Test
     void newAccountIsAnActiveCustomerWithNormalisedEmail() {
-        Account account = Account.register(AccountId.newId(), "  Asha@Example.COM ", HASH, "Asha", NOW);
+        Account account = Account.register(AccountId.newId(), "  Binay@Example.COM ", HASH, "Binay", NOW);
 
-        assertThat(account.email()).isEqualTo("asha@example.com");
+        assertThat(account.email()).isEqualTo("binay@example.com");
         assertThat(account.roles()).containsExactly(Role.CUSTOMER);
         assertThat(account.status()).isEqualTo(AccountStatus.ACTIVE);
     }
 
     @Test
     void rolesCannotBeChangedFromOutside() {
-        Account account = Account.register(AccountId.newId(), "asha@example.com", HASH, "Asha", NOW);
+        Account account = Account.register(AccountId.newId(), "binay@example.com", HASH, "Binay", NOW);
 
         Set<Role> roles = account.roles();
         roles.add(Role.PLATFORM_ADMIN);
@@ -36,7 +36,7 @@ class AccountTest {
 
     @Test
     void blankEmailIsRejected() {
-        assertThatThrownBy(() -> Account.register(AccountId.newId(), " ", HASH, "Asha", NOW))
+        assertThatThrownBy(() -> Account.register(AccountId.newId(), " ", HASH, "Binay", NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("email must not be blank");
     }

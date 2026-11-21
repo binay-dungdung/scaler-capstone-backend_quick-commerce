@@ -157,12 +157,12 @@ class DefaultAuthenticationServiceTest {
     @Test
     void loginStartsANewSessionAndTiesBothTokensToIt() {
         Account account = activeAccount();
-        when(accounts.findByEmail("asha@example.com")).thenReturn(Optional.of(account));
+        when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
         stubSessionSave();
         stubTokenIssuer("refresh-1");
 
-        successOf(service.login(new LoginCommand("asha@example.com", "long-enough", PHONE)));
+        successOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
 
         ArgumentCaptor<Session> session = ArgumentCaptor.forClass(Session.class);
         verify(sessions).save(session.capture());
@@ -180,13 +180,13 @@ class DefaultAuthenticationServiceTest {
     @Test
     void eachLoginGetsItsOwnSession() {
         Account account = activeAccount();
-        when(accounts.findByEmail("asha@example.com")).thenReturn(Optional.of(account));
+        when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
         stubSessionSave();
         stubTokenIssuer("refresh-1");
 
-        service.login(new LoginCommand("asha@example.com", "long-enough", PHONE));
-        service.login(new LoginCommand("asha@example.com", "long-enough", ClientInfo.unknown()));
+        service.login(new LoginCommand("binay@example.com", "long-enough", PHONE));
+        service.login(new LoginCommand("binay@example.com", "long-enough", ClientInfo.unknown()));
 
         ArgumentCaptor<Session> saved = ArgumentCaptor.forClass(Session.class);
         verify(sessions, times(2)).save(saved.capture());
