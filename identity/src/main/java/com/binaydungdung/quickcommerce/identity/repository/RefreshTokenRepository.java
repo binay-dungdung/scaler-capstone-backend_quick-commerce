@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.identity.repository;
 
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
+import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.domain.RefreshTokenRecord;
 
 import java.util.Optional;
@@ -12,12 +13,10 @@ public interface RefreshTokenRepository {
 
     Optional<RefreshTokenRecord> findByTokenHash(String tokenHash);
 
-    /**
-     * Marks the token as used only if it is still active. Returns false when another request already used it.
-     */
+    /** Marks the token as used only if it is still active. Returns false when another request already used it. */
     boolean markReplaced(UUID tokenId, UUID replacedByTokenId);
 
-    int revokeFamily(UUID familyId);
+    int revokeAllForSession(SessionId sessionId);
 
     int revokeAllForAccount(AccountId accountId);
 }

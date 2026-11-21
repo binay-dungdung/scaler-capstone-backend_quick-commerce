@@ -3,18 +3,22 @@ package com.binaydungdung.quickcommerce.identity.service;
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationFailure;
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
+import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
 import com.binaydungdung.quickcommerce.identity.api.LoginCommand;
 import com.binaydungdung.quickcommerce.identity.api.RefreshCommand;
 import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
+import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.api.TokenPair;
 import com.binaydungdung.quickcommerce.identity.api.event.AccountRegistered;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
 import com.binaydungdung.quickcommerce.identity.domain.RefreshTokenRecord;
+import com.binaydungdung.quickcommerce.identity.domain.Session;
 import com.binaydungdung.quickcommerce.identity.repository.AccountRepository;
+import com.binaydungdung.quickcommerce.identity.repository.RefreshTokenRepository;
+import com.binaydungdung.quickcommerce.identity.repository.SessionRepository;
 import com.binaydungdung.quickcommerce.identity.security.IssuedAccessToken;
 import com.binaydungdung.quickcommerce.identity.security.PasswordHasher;
-import com.binaydungdung.quickcommerce.identity.repository.RefreshTokenRepository;
 import com.binaydungdung.quickcommerce.identity.security.TokenIssuer;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
@@ -31,6 +35,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
     private final AccountRepository accounts;
     private final RefreshTokenRepository refreshTokens;
+    private final SessionRepository sessions;
     private final PasswordHasher passwordHasher;
     private final TokenIssuer tokenIssuer;
     private final DomainEventPublisher events;
@@ -39,12 +44,14 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
     public DefaultAuthenticationService(AccountRepository accounts,
                                         RefreshTokenRepository refreshTokens,
+                                        SessionRepository sessions,
                                         PasswordHasher passwordHasher,
                                         TokenIssuer tokenIssuer,
                                         DomainEventPublisher events,
                                         Clock clock) {
         this.accounts = accounts;
         this.refreshTokens = refreshTokens;
+        this.sessions = sessions;
         this.passwordHasher = passwordHasher;
         this.tokenIssuer = tokenIssuer;
         this.events = events;
@@ -62,7 +69,6 @@ public class DefaultAuthenticationService implements AuthenticationService {
             return Result.failure(new AuthenticationFailure.WeakPassword(
                     "Password must be at most " + MAX_PASSWORD_BYTES + " bytes"));
         }
-
         String email = Account.normaliseEmail(command.email());
         if (accounts.existsByEmail(email)) {
             return Result.failure(new AuthenticationFailure.EmailAlreadyRegistered(email));
@@ -74,7 +80,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         accounts.save(account);
         events.publish(AccountRegistered.of(account.id(), account.email(), account.displayName(), now));
 
-        return Result.success(issueFreshTokenPair(account));
+        return Result.success(startSession(account, command.client()));
     }
 
     @Override
@@ -94,7 +100,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         if (account.isLocked()) {
             return Result.failure(new AuthenticationFailure.AccountLocked());
         }
-        return Result.success(issueFreshTokenPair(account));
+        return Result.success(startSession(account, command.client()));
     }
 
     @Override
@@ -110,10 +116,10 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
         RefreshTokenRecord presented = found.get();
         if (presented.isRevoked()) {
-            refreshTokens.revokeFamily(presented.familyId());
+            endSession(presented.accountId(), presented.sessionId());
             return Result.failure(new AuthenticationFailure.RefreshTokenReuseDetected(presented.accountId()));
         }
-        if (presented.isExpired(clock.instant())) {
+        if (presented.isExpired(clock.instant()) || !sessions.isActive(presented.sessionId())) {
             return Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
         }
 
@@ -125,19 +131,38 @@ public class DefaultAuthenticationService implements AuthenticationService {
     }
 
     @Override
-    public Result<Integer, AuthenticationFailure> revokeAllSessions(AccountId accountId) {
-        return Result.success(refreshTokens.revokeAllForAccount(accountId));
+    public void logout(AccountId accountId, SessionId sessionId) {
+        endSession(accountId, sessionId);
     }
 
-    private TokenPair issueFreshTokenPair(Account account) {
-        String rawRefreshToken = tokenIssuer.newRefreshToken();
+    @Override
+    public Result<Integer, AuthenticationFailure> revokeAllSessions(AccountId accountId) {
+        int revoked = sessions.revokeAllForAccount(accountId, clock.instant());
+        refreshTokens.revokeAllForAccount(accountId);
+        return Result.success(revoked);
+    }
+
+    @Override
+    public boolean isSessionActive(SessionId sessionId) {
+        return sessions.isActive(sessionId);
+    }
+
+    private TokenPair startSession(Account account, ClientInfo client) {
         Instant now = clock.instant();
+        Session session = sessions.save(Session.start(account.id(), client, now));
+
+        String rawRefreshToken = tokenIssuer.newRefreshToken();
         Instant refreshExpiresAt = now.plus(tokenIssuer.refreshTokenTtl());
-
         refreshTokens.save(RefreshTokenRecord.issue(
-                account.id(), tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt));
+                account.id(), session.id(), tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt));
 
-        return newTokenPair(account, rawRefreshToken, refreshExpiresAt);
+        return newTokenPair(account, session.id(), rawRefreshToken, refreshExpiresAt);
+    }
+
+    private void endSession(AccountId accountId, SessionId sessionId) {
+        if (sessions.revoke(sessionId, accountId, clock.instant())) {
+            refreshTokens.revokeAllForSession(sessionId);
+        }
     }
 
     private Result<TokenPair, AuthenticationFailure> rotateTokenPair(Account account, RefreshTokenRecord presented) {
@@ -148,17 +173,19 @@ public class DefaultAuthenticationService implements AuthenticationService {
         RefreshTokenRecord rotated = RefreshTokenRecord.rotateFrom(
                 presented, tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt);
         if (!refreshTokens.markReplaced(presented.id(), rotated.id())) {
-            refreshTokens.revokeFamily(presented.familyId());
+            endSession(presented.accountId(), presented.sessionId());
             return Result.failure(new AuthenticationFailure.RefreshTokenReuseDetected(presented.accountId()));
         }
         presented.markReplacedBy(rotated.id());
         refreshTokens.save(rotated);
+        sessions.touch(presented.sessionId(), now);
 
-        return Result.success(newTokenPair(account, rawRefreshToken, refreshExpiresAt));
+        return Result.success(newTokenPair(account, presented.sessionId(), rawRefreshToken, refreshExpiresAt));
     }
 
-    private TokenPair newTokenPair(Account account, String rawRefreshToken, Instant refreshExpiresAt) {
-        IssuedAccessToken accessToken = tokenIssuer.issueAccessToken(account);
+    private TokenPair newTokenPair(Account account, SessionId sessionId, String rawRefreshToken,
+                                   Instant refreshExpiresAt) {
+        IssuedAccessToken accessToken = tokenIssuer.issueAccessToken(account, sessionId);
         return new TokenPair(accessToken.token(), accessToken.expiresAt(), rawRefreshToken, refreshExpiresAt);
     }
 }

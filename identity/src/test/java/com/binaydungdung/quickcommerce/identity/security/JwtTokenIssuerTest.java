@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.identity.security;
 
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
+import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
 import io.jsonwebtoken.Claims;
@@ -28,15 +29,17 @@ class JwtTokenIssuerTest {
             new JwtTokenIssuer(BASE64_SECRET, Duration.ofMinutes(15), Duration.ofDays(30));
 
     @Test
-    void accessTokenCarriesAccountIdEmailRolesAndExpiry() {
+    void accessTokenCarriesAccountIdSessionIdEmailRolesAndExpiry() {
         Account account = Account.register(AccountId.newId(), "binay@example.com",
                 new PasswordHash("hashed"), "Binay", Instant.now());
+        SessionId sessionId = SessionId.newId();
 
-        IssuedAccessToken issued = issuer.issueAccessToken(account);
+        IssuedAccessToken issued = issuer.issueAccessToken(account, sessionId);
 
         Claims claims = Jwts.parser().verifyWith(Keys.hmacShaKeyFor(SECRET)).build()
                 .parseSignedClaims(issued.token()).getPayload();
         assertThat(claims.getSubject()).isEqualTo(account.id().value().toString());
+        assertThat(claims.get("sid", String.class)).isEqualTo(sessionId.value().toString());
         assertThat(claims.get("email", String.class)).isEqualTo("binay@example.com");
         assertThat(claims.get("roles")).asList().containsExactly("CUSTOMER");
         assertThat(claims.getExpiration().toInstant()).isEqualTo(issued.expiresAt());
@@ -48,7 +51,7 @@ class JwtTokenIssuerTest {
     void accessTokenIsRejectedWithADifferentKey() {
         Account account = Account.register(AccountId.newId(), "binay@example.com",
                 new PasswordHash("hashed"), "binay", Instant.now());
-        String token = issuer.issueAccessToken(account).token();
+        String token = issuer.issueAccessToken(account, SessionId.newId()).token();
         SecretKey otherKey = Keys.hmacShaKeyFor("another-secret-that-is-32-bytes-long!".getBytes(StandardCharsets.UTF_8));
 
         assertThatThrownBy(() -> Jwts.parser().verifyWith(otherKey).build().parseSignedClaims(token))

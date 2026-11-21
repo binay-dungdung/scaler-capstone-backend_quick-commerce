@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.security;
 
+import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
@@ -39,13 +40,14 @@ public class JwtTokenIssuer implements TokenIssuer {
     }
 
     @Override
-    public IssuedAccessToken issueAccessToken(Account account) {
+    public IssuedAccessToken issueAccessToken(Account account, SessionId sessionId) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         Instant expiresAt = now.plus(accessTokenTtl);
         List<String> roles = account.roles().stream().map(Enum::name).sorted().toList();
 
         String token = Jwts.builder()
                 .subject(account.id().value().toString())
+                .claim("sid", sessionId.value().toString())
                 .claim("email", account.email())
                 .claim("roles", roles)
                 .issuedAt(Date.from(now))

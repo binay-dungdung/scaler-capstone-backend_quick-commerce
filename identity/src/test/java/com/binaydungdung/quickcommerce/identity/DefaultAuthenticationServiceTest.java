@@ -1,16 +1,13 @@
 package com.binaydungdung.quickcommerce.identity;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.identity.api.AuthenticationFailure;
-import com.binaydungdung.quickcommerce.identity.api.LoginCommand;
-import com.binaydungdung.quickcommerce.identity.api.RefreshCommand;
-import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
-import com.binaydungdung.quickcommerce.identity.api.TokenPair;
+import com.binaydungdung.quickcommerce.identity.api.*;
 import com.binaydungdung.quickcommerce.identity.api.event.AccountRegistered;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
 import com.binaydungdung.quickcommerce.identity.domain.RefreshTokenRecord;
+import com.binaydungdung.quickcommerce.identity.domain.Session;
 import com.binaydungdung.quickcommerce.identity.repository.AccountRepository;
+import com.binaydungdung.quickcommerce.identity.repository.SessionRepository;
 import com.binaydungdung.quickcommerce.identity.security.IssuedAccessToken;
 import com.binaydungdung.quickcommerce.identity.security.PasswordHasher;
 import com.binaydungdung.quickcommerce.identity.repository.RefreshTokenRepository;
@@ -61,17 +58,22 @@ class DefaultAuthenticationServiceTest {
 
     private DefaultAuthenticationService service;
 
+    private static final ClientInfo PHONE = new ClientInfo("QuickCommerce-Android/3.2", "203.0.113.7");
+
+    @Mock
+    private SessionRepository sessions;
+
     @BeforeEach
     void setUp() {
         when(passwordHasher.hash("unknown-account-placeholder")).thenReturn(UNKNOWN_ACCOUNT_HASH);
-        service = new DefaultAuthenticationService(accounts, refreshTokens, passwordHasher, tokenIssuer, events,
+        service = new DefaultAuthenticationService(accounts, refreshTokens, sessions, passwordHasher, tokenIssuer, events,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
     void registerRejectsShortPasswordWithoutTouchingTheRepository() {
         Result<TokenPair, AuthenticationFailure> result =
-                service.register(new RegisterAccountCommand("asha@example.com", "short", "Asha"));
+                service.register(new RegisterAccountCommand("binay@example.com", "short", "Binay", PHONE));
 
         assertThat(failureOf(result)).isInstanceOf(AuthenticationFailure.WeakPassword.class);
         verifyNoInteractions(accounts, events);
@@ -82,7 +84,7 @@ class DefaultAuthenticationServiceTest {
         String password = "é".repeat(37);
 
         Result<TokenPair, AuthenticationFailure> result =
-                service.register(new RegisterAccountCommand("asha@example.com", password, "Asha"));
+                service.register(new RegisterAccountCommand("binay@example.com", password, "Binay", PHONE));
 
         assertThat(failureOf(result)).isEqualTo(
                 new AuthenticationFailure.WeakPassword("Password must be at most 72 bytes"));
@@ -91,23 +93,24 @@ class DefaultAuthenticationServiceTest {
 
     @Test
     void registerRejectsEmailThatIsAlreadyTaken() {
-        when(accounts.existsByEmail("asha@example.com")).thenReturn(true);
+        when(accounts.existsByEmail("binay@example.com")).thenReturn(true);
 
         Result<TokenPair, AuthenticationFailure> result =
-                service.register(new RegisterAccountCommand("Asha@Example.COM", "long-enough", "Asha"));
+                service.register(new RegisterAccountCommand("binay@example.COM", "long-enough", "Binay", PHONE));
 
-        assertThat(failureOf(result)).isEqualTo(new AuthenticationFailure.EmailAlreadyRegistered("asha@example.com"));
+        assertThat(failureOf(result)).isEqualTo(new AuthenticationFailure.EmailAlreadyRegistered("binay@example.com"));
         verify(accounts, never()).save(any());
     }
 
     @Test
     void registerSavesAccountPublishesEventAndIssuesTokens() {
-        when(accounts.existsByEmail("asha@example.com")).thenReturn(false);
+        when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
         when(passwordHasher.hash("long-enough")).thenReturn(HASH);
+        stubSessionSave();
         stubTokenIssuer("refresh-1");
 
         Result<TokenPair, AuthenticationFailure> result =
-                service.register(new RegisterAccountCommand("Asha@Example.COM", "long-enough", "Asha"));
+                service.register(new RegisterAccountCommand("binay@example.COM", "long-enough", "Binay", PHONE));
 
         TokenPair tokens = successOf(result);
         assertThat(tokens.refreshToken()).isEqualTo("refresh-1");
@@ -115,7 +118,7 @@ class DefaultAuthenticationServiceTest {
 
         ArgumentCaptor<Account> saved = ArgumentCaptor.forClass(Account.class);
         verify(accounts).save(saved.capture());
-        assertThat(saved.getValue().email()).isEqualTo("asha@example.com");
+        assertThat(saved.getValue().email()).isEqualTo("binay@example.com");
 
         ArgumentCaptor<AccountRegistered> event = ArgumentCaptor.forClass(AccountRegistered.class);
         verify(events).publish(event.capture());
@@ -127,38 +130,77 @@ class DefaultAuthenticationServiceTest {
     void loginGivesTheSameAnswerForUnknownEmailAndWrongPassword() {
         Account account = activeAccount();
         when(accounts.findByEmail("ghost@example.com")).thenReturn(Optional.empty());
-        when(accounts.findByEmail("asha@example.com")).thenReturn(Optional.of(account));
+        when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("wrong-password", HASH)).thenReturn(false);
         when(passwordHasher.matches("whatever", UNKNOWN_ACCOUNT_HASH)).thenReturn(false);
 
-        AuthenticationFailure unknown = failureOf(service.login(new LoginCommand("ghost@example.com", "whatever")));
-        AuthenticationFailure wrong = failureOf(service.login(new LoginCommand("asha@example.com", "wrong-password")));
+        AuthenticationFailure unknown = failureOf(service.login(new LoginCommand("ghost@example.com", "whatever", PHONE)));
+        AuthenticationFailure wrong = failureOf(service.login(new LoginCommand("binay@example.com", "wrong-password", PHONE)));
 
         assertThat(unknown).isEqualTo(new AuthenticationFailure.InvalidCredentials());
         assertThat(wrong).isEqualTo(unknown);
         verify(passwordHasher).matches("whatever", UNKNOWN_ACCOUNT_HASH);
-        verifyNoInteractions(refreshTokens);
+        verifyNoInteractions(refreshTokens, sessions);
     }
 
     @Test
     void loginReportsLockedAccountOnlyAfterPasswordMatches() {
         Account account = activeAccount();
         account.lock();
-        when(accounts.findByEmail("asha@example.com")).thenReturn(Optional.of(account));
+        when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
 
-        AuthenticationFailure failure = failureOf(service.login(new LoginCommand("asha@example.com", "long-enough")));
+        AuthenticationFailure failure = failureOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
 
         assertThat(failure).isEqualTo(new AuthenticationFailure.AccountLocked());
     }
 
     @Test
-    void refreshRotatesTokenWithinTheSameFamily() {
+    void loginStartsANewSessionAndTiesBothTokensToIt() {
         Account account = activeAccount();
-        RefreshTokenRecord presented = RefreshTokenRecord.issue(
-                account.id(), "hash-of-old", NOW.minusSeconds(60), NOW.plus(Duration.ofDays(1)));
+        when(accounts.findByEmail("asha@example.com")).thenReturn(Optional.of(account));
+        when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        stubSessionSave();
+        stubTokenIssuer("refresh-1");
+
+        successOf(service.login(new LoginCommand("asha@example.com", "long-enough", PHONE)));
+
+        ArgumentCaptor<Session> session = ArgumentCaptor.forClass(Session.class);
+        verify(sessions).save(session.capture());
+        assertThat(session.getValue().accountId()).isEqualTo(account.id());
+        assertThat(session.getValue().userAgent()).isEqualTo("QuickCommerce-Android/3.2");
+        assertThat(session.getValue().ipAddress()).isEqualTo("203.0.113.7");
+        assertThat(session.getValue().createdAt()).isEqualTo(NOW);
+
+        ArgumentCaptor<RefreshTokenRecord> token = ArgumentCaptor.forClass(RefreshTokenRecord.class);
+        verify(refreshTokens).save(token.capture());
+        assertThat(token.getValue().sessionId()).isEqualTo(session.getValue().id());
+        verify(tokenIssuer).issueAccessToken(account, session.getValue().id());
+    }
+
+    @Test
+    void eachLoginGetsItsOwnSession() {
+        Account account = activeAccount();
+        when(accounts.findByEmail("asha@example.com")).thenReturn(Optional.of(account));
+        when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        stubSessionSave();
+        stubTokenIssuer("refresh-1");
+
+        service.login(new LoginCommand("asha@example.com", "long-enough", PHONE));
+        service.login(new LoginCommand("asha@example.com", "long-enough", ClientInfo.unknown()));
+
+        ArgumentCaptor<Session> saved = ArgumentCaptor.forClass(Session.class);
+        verify(sessions, times(2)).save(saved.capture());
+        assertThat(saved.getAllValues().get(0).id()).isNotEqualTo(saved.getAllValues().get(1).id());
+    }
+
+    @Test
+    void refreshRotatesTokenWithinTheSameSession() {
+        Account account = activeAccount();
+        RefreshTokenRecord presented = tokenFor(account.id(), SessionId.newId());
         when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
         when(refreshTokens.findByTokenHash("hash-of-old")).thenReturn(Optional.of(presented));
+        when(sessions.isActive(presented.sessionId())).thenReturn(true);
         when(accounts.findById(account.id())).thenReturn(Optional.of(account));
         when(refreshTokens.markReplaced(eq(presented.id()), any())).thenReturn(true);
         stubTokenIssuer("new");
@@ -172,50 +214,52 @@ class DefaultAuthenticationServiceTest {
         verify(refreshTokens).markReplaced(presented.id(), rotated.id());
         assertThat(presented.isRevoked()).isTrue();
         assertThat(presented.replacedByTokenId()).isEqualTo(rotated.id());
-        assertThat(rotated.familyId()).isEqualTo(presented.familyId());
+        assertThat(rotated.sessionId()).isEqualTo(presented.sessionId());
         assertThat(rotated.tokenHash()).isEqualTo("hash-of-new");
+        verify(sessions).touch(presented.sessionId(), NOW);
+        verify(tokenIssuer).issueAccessToken(account, presented.sessionId());
     }
 
     @Test
     void refreshThatLosesARaceIsTreatedAsReuse() {
         Account account = activeAccount();
-        RefreshTokenRecord presented = RefreshTokenRecord.issue(
-                account.id(), "hash-of-old", NOW.minusSeconds(60), NOW.plus(Duration.ofDays(1)));
+        RefreshTokenRecord presented = tokenFor(account.id(), SessionId.newId());
         when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
         when(refreshTokens.findByTokenHash("hash-of-old")).thenReturn(Optional.of(presented));
+        when(sessions.isActive(presented.sessionId())).thenReturn(true);
         when(accounts.findById(account.id())).thenReturn(Optional.of(account));
         when(tokenIssuer.newRefreshToken()).thenReturn("new");
         when(tokenIssuer.hashRefreshToken("new")).thenReturn("hash-of-new");
         when(tokenIssuer.refreshTokenTtl()).thenReturn(Duration.ofDays(30));
         when(refreshTokens.markReplaced(eq(presented.id()), any())).thenReturn(false);
+        when(sessions.revoke(presented.sessionId(), account.id(), NOW)).thenReturn(true);
 
         AuthenticationFailure failure = failureOf(service.refresh(new RefreshCommand("old")));
 
         assertThat(failure).isEqualTo(new AuthenticationFailure.RefreshTokenReuseDetected(account.id()));
-        verify(refreshTokens).revokeFamily(presented.familyId());
+        verify(refreshTokens).revokeAllForSession(presented.sessionId());
         verify(refreshTokens, never()).save(any());
-        verify(tokenIssuer, never()).issueAccessToken(any());
+        verify(tokenIssuer, never()).issueAccessToken(any(), any());
     }
 
     @Test
-    void refreshWithAlreadyUsedTokenRevokesTheWholeFamily() {
-        AccountId accountId = AccountId.newId();
-        RefreshTokenRecord used = RefreshTokenRecord.issue(accountId, "hash-of-used", NOW, NOW.plus(Duration.ofDays(1)));
-        used.revoke();
-        when(tokenIssuer.hashRefreshToken("used")).thenReturn("hash-of-used");
-        when(refreshTokens.findByTokenHash("hash-of-used")).thenReturn(Optional.of(used));
+    void refreshFailsAfterTheSessionIsLoggedOut() {
+        RefreshTokenRecord presented = tokenFor(AccountId.newId(), SessionId.newId());
+        when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
+        when(refreshTokens.findByTokenHash("hash-of-old")).thenReturn(Optional.of(presented));
+        when(sessions.isActive(presented.sessionId())).thenReturn(false);
 
-        AuthenticationFailure failure = failureOf(service.refresh(new RefreshCommand("used")));
+        AuthenticationFailure failure = failureOf(service.refresh(new RefreshCommand("old")));
 
-        assertThat(failure).isEqualTo(new AuthenticationFailure.RefreshTokenReuseDetected(accountId));
-        verify(refreshTokens).revokeFamily(used.familyId());
-        verify(refreshTokens, never()).save(any());
+        assertThat(failure).isEqualTo(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
+        verify(refreshTokens, never()).markReplaced(any(), any());
+        verifyNoInteractions(accounts);
     }
 
     @Test
     void refreshFailsOnceTokenReachesItsExpiry() {
         RefreshTokenRecord expiring = RefreshTokenRecord.issue(
-                AccountId.newId(), "hash-of-old", NOW.minus(Duration.ofDays(30)), NOW);
+                AccountId.newId(), SessionId.newId(), "hash-of-old", NOW.minus(Duration.ofDays(30)), NOW);
         when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
         when(refreshTokens.findByTokenHash("hash-of-old")).thenReturn(Optional.of(expiring));
 
@@ -233,15 +277,82 @@ class DefaultAuthenticationServiceTest {
         verifyNoInteractions(tokenIssuer, refreshTokens);
     }
 
+    @Test
+    void logoutEndsTheSessionAndItsRefreshTokens() {
+        AccountId accountId = AccountId.newId();
+        SessionId sessionId = SessionId.newId();
+        when(sessions.revoke(sessionId, accountId, NOW)).thenReturn(true);
+
+        service.logout(accountId, sessionId);
+
+        verify(refreshTokens).revokeAllForSession(sessionId);
+    }
+
+    @Test
+    void logoutOfASessionThatIsNotActiveForTheAccountChangesNothingElse() {
+        AccountId accountId = AccountId.newId();
+        SessionId sessionId = SessionId.newId();
+        when(sessions.revoke(sessionId, accountId, NOW)).thenReturn(false);
+
+        service.logout(accountId, sessionId);
+
+        verifyNoInteractions(refreshTokens);
+    }
+
+    @Test
+    void revokeAllSessionsEndsEverySessionAndRefreshToken() {
+        AccountId accountId = AccountId.newId();
+        when(sessions.revokeAllForAccount(accountId, NOW)).thenReturn(3);
+
+        Result<Integer, AuthenticationFailure> result = service.revokeAllSessions(accountId);
+
+        assertThat(result).isEqualTo(Result.success(3));
+        verify(refreshTokens).revokeAllForAccount(accountId);
+    }
+
+    @Test
+    void sessionIsActiveAsLongAsTheRepositorySaysSo() {
+        SessionId sessionId = SessionId.newId();
+        when(sessions.isActive(sessionId)).thenReturn(true);
+
+        assertThat(service.isSessionActive(sessionId)).isTrue();
+    }
+
+    @Test
+    void refreshWithAlreadyUsedTokenEndsTheWholeSession() {
+        AccountId accountId = AccountId.newId();
+        RefreshTokenRecord used = RefreshTokenRecord.issue(
+                accountId, SessionId.newId(), "hash-of-used", NOW, NOW.plus(Duration.ofDays(1)));
+        used.revoke();
+        when(tokenIssuer.hashRefreshToken("used")).thenReturn("hash-of-used");
+        when(refreshTokens.findByTokenHash("hash-of-used")).thenReturn(Optional.of(used));
+        when(sessions.revoke(used.sessionId(), accountId, NOW)).thenReturn(true);
+
+        AuthenticationFailure failure = failureOf(service.refresh(new RefreshCommand("used")));
+
+        assertThat(failure).isEqualTo(new AuthenticationFailure.RefreshTokenReuseDetected(accountId));
+        verify(refreshTokens).revokeAllForSession(used.sessionId());
+        verify(refreshTokens, never()).save(any());
+    }
+
     private void stubTokenIssuer(String rawRefreshToken) {
         when(tokenIssuer.newRefreshToken()).thenReturn(rawRefreshToken);
         when(tokenIssuer.hashRefreshToken(rawRefreshToken)).thenReturn("hash-of-" + rawRefreshToken);
         when(tokenIssuer.refreshTokenTtl()).thenReturn(Duration.ofDays(30));
-        when(tokenIssuer.issueAccessToken(any())).thenReturn(new IssuedAccessToken("access", NOW.plusSeconds(900)));
+        when(tokenIssuer.issueAccessToken(any(), any())).thenReturn(new IssuedAccessToken("access", NOW.plusSeconds(900)));
+    }
+
+    private void stubSessionSave() {
+        when(sessions.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    private static RefreshTokenRecord tokenFor(AccountId accountId, SessionId sessionId) {
+        return RefreshTokenRecord.issue(accountId, sessionId, "hash-of-old",
+                NOW.minusSeconds(60), NOW.plus(Duration.ofDays(1)));
     }
 
     private static Account activeAccount() {
-        return Account.register(AccountId.newId(), "asha@example.com", HASH, "Asha", NOW);
+        return Account.register(AccountId.newId(), "binay@example.com", HASH, "Binay", NOW);
     }
 
     private static TokenPair successOf(Result<TokenPair, AuthenticationFailure> result) {
