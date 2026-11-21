@@ -178,7 +178,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         }
         presented.markReplacedBy(rotated.id());
         refreshTokens.save(rotated);
-        sessions.touch(presented.sessionId(), now);
+        sessions.updateLastUsedAt(presented.sessionId(), now);
 
         return Result.success(newTokenPair(account, presented.sessionId(), rawRefreshToken, refreshExpiresAt));
     }

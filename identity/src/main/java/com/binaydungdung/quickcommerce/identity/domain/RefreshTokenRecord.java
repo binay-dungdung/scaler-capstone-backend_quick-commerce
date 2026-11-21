@@ -42,9 +42,9 @@ public final class RefreshTokenRecord {
                 newTokenHash, issuedAt, expiresAt, false, null);
     }
 
-    public static RefreshTokenRecord reconstitute(UUID id, AccountId accountId, SessionId sessionId, String tokenHash,
-                                                  Instant issuedAt, Instant expiresAt, boolean revoked,
-                                                  UUID replacedByTokenId) {
+    public static RefreshTokenRecord restore(UUID id, AccountId accountId, SessionId sessionId, String tokenHash,
+                                             Instant issuedAt, Instant expiresAt, boolean revoked,
+                                             UUID replacedByTokenId) {
         return new RefreshTokenRecord(id, accountId, sessionId, tokenHash, issuedAt, expiresAt, revoked, replacedByTokenId);
     }
 

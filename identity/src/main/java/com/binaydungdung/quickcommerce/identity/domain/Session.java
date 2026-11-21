@@ -36,8 +36,8 @@ public final class Session {
         return new Session(SessionId.newId(), accountId, info.userAgent(), info.ipAddress(), now, now, null);
     }
 
-    public static Session reconstitute(SessionId id, AccountId accountId, String userAgent, String ipAddress,
-                                       Instant createdAt, Instant lastUsedAt, Instant revokedAt) {
+    public static Session restore(SessionId id, AccountId accountId, String userAgent, String ipAddress,
+                                  Instant createdAt, Instant lastUsedAt, Instant revokedAt) {
         return new Session(id, accountId, userAgent, ipAddress, createdAt, lastUsedAt, revokedAt);
     }
 

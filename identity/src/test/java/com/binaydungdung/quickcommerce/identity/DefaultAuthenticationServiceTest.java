@@ -26,7 +26,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -216,7 +215,7 @@ class DefaultAuthenticationServiceTest {
         assertThat(presented.replacedByTokenId()).isEqualTo(rotated.id());
         assertThat(rotated.sessionId()).isEqualTo(presented.sessionId());
         assertThat(rotated.tokenHash()).isEqualTo("hash-of-new");
-        verify(sessions).touch(presented.sessionId(), NOW);
+        verify(sessions).updateLastUsedAt(presented.sessionId(), NOW);
         verify(tokenIssuer).issueAccessToken(account, presented.sessionId());
     }
 

@@ -45,7 +45,7 @@ class SessionTest {
 
     @Test
     void sessionWithRevokedAtIsNotActive() {
-        Session session = Session.reconstitute(SessionId.newId(), AccountId.newId(),
+        Session session = Session.restore(SessionId.newId(), AccountId.newId(),
                 null, null, NOW, NOW, NOW.plusSeconds(60));
 
         assertThat(session.isActive()).isFalse();

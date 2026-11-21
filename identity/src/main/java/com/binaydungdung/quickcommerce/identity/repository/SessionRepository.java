@@ -12,7 +12,7 @@ public interface SessionRepository {
 
     boolean isActive(SessionId id);
 
-    void touch(SessionId id, Instant lastUsedAt);
+    void updateLastUsedAt(SessionId id, Instant lastUsedAt);
 
     /** Revokes the session only if it belongs to the account and is still active. */
     boolean revoke(SessionId id, AccountId accountId, Instant revokedAt);
