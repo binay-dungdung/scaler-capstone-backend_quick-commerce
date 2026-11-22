@@ -42,6 +42,25 @@ class AccountTest {
     }
 
     @Test
+    void emailLongerThanTheColumnIsRejected() {
+        String email = "b".repeat(243) + "@example.com";
+
+        assertThatThrownBy(() -> Account.register(AccountId.newId(), email, HASH, "Binay", NOW))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("email must be at most 254 characters");
+    }
+
+    @Test
+    void displayNameIsTrimmedAndLimitedTo100Characters() {
+        Account account = Account.register(AccountId.newId(), "binay@example.com", HASH, "  Binay  ", NOW);
+
+        assertThat(account.displayName()).isEqualTo("Binay");
+        assertThatThrownBy(() -> Account.register(AccountId.newId(), "binay@example.com", HASH, "b".repeat(101), NOW))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("displayName must be at most 100 characters");
+    }
+
+    @Test
     void passwordHashIsMaskedInToString() {
         assertThat(HASH.toString()).doesNotContain("hashed");
     }

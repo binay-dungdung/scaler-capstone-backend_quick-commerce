@@ -11,6 +11,9 @@ import java.util.Set;
 
 public final class Account {
 
+    static final int MAX_EMAIL_LENGTH = 254;
+    static final int MAX_DISPLAY_NAME_LENGTH = 100;
+
     private final AccountId id;
     private final String email;
     private PasswordHash passwordHash;
@@ -22,9 +25,10 @@ public final class Account {
     private Account(AccountId id, String email, PasswordHash passwordHash, String displayName,
                     Set<Role> roles, AccountStatus status, Instant createdAt) {
         this.id = Objects.requireNonNull(id, "id must not be null");
-        this.email = normaliseEmail(email);
+        this.email = requireMaxLength(normaliseEmail(email), MAX_EMAIL_LENGTH, "email");
+        this.displayName = requireMaxLength(requireNonBlank(displayName, "displayName").trim(),
+                MAX_DISPLAY_NAME_LENGTH, "displayName");
         this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash must not be null");
-        this.displayName = requireNonBlank(displayName, "displayName");
         this.roles = roles.isEmpty() ? EnumSet.noneOf(Role.class) : EnumSet.copyOf(roles);
         this.status = Objects.requireNonNull(status, "status must not be null");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
@@ -36,7 +40,7 @@ public final class Account {
                 EnumSet.of(Role.CUSTOMER), AccountStatus.ACTIVE, now);
     }
 
-    public static Account reconstitute(AccountId id, String email, PasswordHash passwordHash,
+    public static Account restore(AccountId id, String email, PasswordHash passwordHash,
                                        String displayName, Set<Role> roles, AccountStatus status,
                                        Instant createdAt) {
         return new Account(id, email, passwordHash, displayName, roles, status, createdAt);
@@ -88,6 +92,13 @@ public final class Account {
 
     public Instant createdAt() {
         return createdAt;
+    }
+
+    private static String requireMaxLength(String value, int maxLength, String fieldName) {
+        if (value.length() > maxLength) {
+            throw new IllegalArgumentException(fieldName + " must be at most " + maxLength + " characters");
+        }
+        return value;
     }
 
     private static String requireNonBlank(String value, String fieldName) {
