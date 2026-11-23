@@ -1,10 +1,12 @@
 package com.binaydungdung.quickcommerce;
 
 import com.binaydungdung.quickcommerce.event.LoggingDomainEventPublisher;
+import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationFailure;
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
 import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
 import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
+import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.api.TokenPair;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
@@ -13,9 +15,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -24,10 +29,13 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -59,6 +67,8 @@ class QuickCommerceApplicationTest {
     private AuthenticationService authenticationService;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private JwtDecoder jwtDecoder;
 
     @Test
     void healthIsUpAndOpenToEveryone() throws Exception {
@@ -78,9 +88,46 @@ class QuickCommerceApplicationTest {
     }
 
     @Test
-    void everythingElseNeedsAnAuthenticatedCaller() throws Exception {
-        mockMvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/orders")).andExpect(status().isUnauthorized());
+    void everythingElseNeedsAnAccessToken() throws Exception {
+        mockMvc.perform(get("/actuator/metrics"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+        mockMvc.perform(get("/api/orders"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+    }
+
+    @Test
+    void aValidAccessTokenIsAccepted() throws Exception {
+        String accessToken = registerAndGetAccessToken("binay+valid@example.com");
+
+        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void aTamperedAccessTokenIsRejected() throws Exception {
+        String accessToken = registerAndGetAccessToken("binay+tampered@example.com");
+        String tampered = accessToken.substring(0, accessToken.length() - 4) + "AAAA";
+
+        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, "Bearer " + tampered))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE,
+                        containsString("error=\"invalid_token\"")));
+    }
+
+    @Test
+    void anAccessTokenStopsWorkingAsSoonAsItsSessionIsLoggedOut() throws Exception {
+        String accessToken = registerAndGetAccessToken("binay+logout@example.com");
+        Jwt jwt = jwtDecoder.decode(accessToken);
+
+        authenticationService.logout(new AccountId(UUID.fromString(jwt.getSubject())),
+                new SessionId(UUID.fromString(jwt.getClaimAsString("sid"))));
+
+        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE,
+                        containsString("The session for this token has ended")));
     }
 
     @Test
@@ -121,6 +168,13 @@ class QuickCommerceApplicationTest {
     @Test
     void eventsArePublishedThroughTheLoggingPublisher() {
         assertThat(domainEventPublisher).isInstanceOf(LoggingDomainEventPublisher.class);
+    }
+
+    private String registerAndGetAccessToken(String email) {
+        Result<TokenPair, AuthenticationFailure> result = authenticationService.register(
+                new RegisterAccountCommand(email, "long-enough", "Binay", ClientInfo.unknown()));
+        assertThat(result.isSuccess()).isTrue();
+        return result.fold(TokenPair::accessToken, failure -> "");
     }
 
     private static String newPrivateKeyPem() {
