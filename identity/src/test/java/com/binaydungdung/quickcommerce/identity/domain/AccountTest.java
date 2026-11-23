@@ -1,6 +1,5 @@
 package com.binaydungdung.quickcommerce.identity.domain;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.Role;
 import org.junit.jupiter.api.Test;
 
@@ -17,26 +16,26 @@ class AccountTest {
 
     @Test
     void newAccountIsAnActiveCustomerWithNormalisedEmail() {
-        Account account = Account.register(AccountId.newId(), "  Binay@Example.COM ", HASH, "Binay", NOW);
+        Account account = Account.register("  Binay@Example.COM ", HASH, "Binay", NOW);
 
-        assertThat(account.email()).isEqualTo("binay@example.com");
-        assertThat(account.roles()).containsExactly(Role.CUSTOMER);
-        assertThat(account.status()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(account.getEmail()).isEqualTo("binay@example.com");
+        assertThat(account.getRoles()).containsExactly(Role.CUSTOMER);
+        assertThat(account.getStatus()).isEqualTo(AccountStatus.ACTIVE);
     }
 
     @Test
     void rolesCannotBeChangedFromOutside() {
-        Account account = Account.register(AccountId.newId(), "binay@example.com", HASH, "Binay", NOW);
+        Account account = Account.register("binay@example.com", HASH, "Binay", NOW);
 
-        Set<Role> roles = account.roles();
+        Set<Role> roles = account.getRoles();
         roles.add(Role.PLATFORM_ADMIN);
 
-        assertThat(account.roles()).containsExactly(Role.CUSTOMER);
+        assertThat(account.getRoles()).containsExactly(Role.CUSTOMER);
     }
 
     @Test
     void blankEmailIsRejected() {
-        assertThatThrownBy(() -> Account.register(AccountId.newId(), " ", HASH, "Binay", NOW))
+        assertThatThrownBy(() -> Account.register(" ", HASH, "Binay", NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("email must not be blank");
     }
@@ -45,17 +44,17 @@ class AccountTest {
     void emailLongerThanTheColumnIsRejected() {
         String email = "b".repeat(243) + "@example.com";
 
-        assertThatThrownBy(() -> Account.register(AccountId.newId(), email, HASH, "Binay", NOW))
+        assertThatThrownBy(() -> Account.register(email, HASH, "Binay", NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("email must be at most 254 characters");
     }
 
     @Test
     void displayNameIsTrimmedAndLimitedTo100Characters() {
-        Account account = Account.register(AccountId.newId(), "binay@example.com", HASH, "  Binay  ", NOW);
+        Account account = Account.register("binay@example.com", HASH, "  Binay  ", NOW);
 
-        assertThat(account.displayName()).isEqualTo("Binay");
-        assertThatThrownBy(() -> Account.register(AccountId.newId(), "binay@example.com", HASH, "b".repeat(101), NOW))
+        assertThat(account.getDisplayName()).isEqualTo("Binay");
+        assertThatThrownBy(() -> Account.register("binay@example.com", HASH, "b".repeat(101), NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("displayName must be at most 100 characters");
     }

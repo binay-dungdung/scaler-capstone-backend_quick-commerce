@@ -1,21 +1,42 @@
 package com.binaydungdung.quickcommerce.identity.repository;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.domain.Session;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.UUID;
 
-public interface SessionRepository {
+public interface SessionRepository extends JpaRepository<Session, UUID> {
 
-    Session save(Session session);
+    boolean existsByIdAndRevokedAtIsNull(UUID id);
 
-    boolean isActive(SessionId id);
+    default boolean isActive(UUID id) {
+        return existsByIdAndRevokedAtIsNull(id);
+    }
 
-    void updateLastUsedAt(SessionId id, Instant lastUsedAt);
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update Session s set s.lastUsedAt = :lastUsedAt
+            where s.id = :id and s.revokedAt is null and s.lastUsedAt < :lastUsedAt""")
+    int updateLastUsedAt(@Param("id") UUID id, @Param("lastUsedAt") Instant lastUsedAt);
 
-    /** Revokes the session only if it belongs to the account and is still active. */
-    boolean revoke(SessionId id, AccountId accountId, Instant revokedAt);
+    /** Revokes the session only if it belongs to the account and is still active. Returns the rows changed. */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update Session s set s.revokedAt = :revokedAt
+            where s.id = :id and s.accountId = :accountId and s.revokedAt is null""")
+    int revoke(@Param("id") UUID id, @Param("accountId") UUID accountId, @Param("revokedAt") Instant revokedAt);
 
-    int revokeAllForAccount(AccountId accountId, Instant revokedAt);
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update Session s set s.revokedAt = :revokedAt
+            where s.accountId = :accountId and s.revokedAt is null""")
+    int revokeAllForAccount(@Param("accountId") UUID accountId, @Param("revokedAt") Instant revokedAt);
 }

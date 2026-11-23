@@ -1,51 +1,64 @@
 package com.binaydungdung.quickcommerce.identity.domain;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.identity.api.SessionId;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-public final class RefreshTokenRecord {
+@Entity
+@Table(schema = "identity", name = "refresh_tokens")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class RefreshTokenRecord extends NewEntityTracking {
 
-    private final UUID id;
-    private final AccountId accountId;
-    private final SessionId sessionId;
-    private final String tokenHash;
-    private final Instant issuedAt;
-    private final Instant expiresAt;
+    @Id
+    private UUID id;
+
+    @Column(name = "account_id", nullable = false, updatable = false)
+    private UUID accountId;
+
+    @Column(name = "session_id", nullable = false, updatable = false)
+    private UUID sessionId;
+
+    @Column(name = "token_hash", nullable = false, updatable = false, length = 64)
+    private String tokenHash;
+
+    @Column(name = "issued_at", nullable = false, updatable = false)
+    private Instant issuedAt;
+
+    @Column(name = "expires_at", nullable = false, updatable = false)
+    private Instant expiresAt;
+
+    @Column(nullable = false)
     private boolean revoked;
+
+    @Column(name = "replaced_by_token_id")
     private UUID replacedByTokenId;
 
-    private RefreshTokenRecord(UUID id, AccountId accountId, SessionId sessionId, String tokenHash,
-                               Instant issuedAt, Instant expiresAt, boolean revoked, UUID replacedByTokenId) {
-        this.id = id;
-        this.accountId = accountId;
-        this.sessionId = sessionId;
-        this.tokenHash = tokenHash;
-        this.issuedAt = issuedAt;
-        this.expiresAt = expiresAt;
-        this.revoked = revoked;
-        this.replacedByTokenId = replacedByTokenId;
+    private RefreshTokenRecord(UUID accountId, UUID sessionId, String tokenHash, Instant issuedAt, Instant expiresAt) {
+        this.id = UUID.randomUUID();
+        this.accountId = Objects.requireNonNull(accountId, "accountId must not be null");
+        this.sessionId = Objects.requireNonNull(sessionId, "sessionId must not be null");
+        this.tokenHash = Objects.requireNonNull(tokenHash, "tokenHash must not be null");
+        this.issuedAt = Objects.requireNonNull(issuedAt, "issuedAt must not be null");
+        this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt must not be null");
     }
 
-    public static RefreshTokenRecord issue(AccountId accountId, SessionId sessionId, String tokenHash,
+    public static RefreshTokenRecord issue(UUID accountId, UUID sessionId, String tokenHash,
                                            Instant issuedAt, Instant expiresAt) {
-        return new RefreshTokenRecord(UUID.randomUUID(), accountId, sessionId,
-                tokenHash, issuedAt, expiresAt, false, null);
+        return new RefreshTokenRecord(accountId, sessionId, tokenHash, issuedAt, expiresAt);
     }
 
     public static RefreshTokenRecord rotateFrom(RefreshTokenRecord previous, String newTokenHash,
                                                 Instant issuedAt, Instant expiresAt) {
-        return new RefreshTokenRecord(UUID.randomUUID(), previous.accountId, previous.sessionId,
-                newTokenHash, issuedAt, expiresAt, false, null);
-    }
-
-    public static RefreshTokenRecord restore(UUID id, AccountId accountId, SessionId sessionId, String tokenHash,
-                                             Instant issuedAt, Instant expiresAt, boolean revoked,
-                                             UUID replacedByTokenId) {
-        return new RefreshTokenRecord(id, accountId, sessionId, tokenHash, issuedAt, expiresAt, revoked, replacedByTokenId);
+        return new RefreshTokenRecord(previous.accountId, previous.sessionId, newTokenHash, issuedAt, expiresAt);
     }
 
     public void markReplacedBy(UUID newTokenId) {
@@ -59,37 +72,5 @@ public final class RefreshTokenRecord {
 
     public boolean isExpired(Instant now) {
         return !now.isBefore(expiresAt);
-    }
-
-    public UUID id() {
-        return id;
-    }
-
-    public AccountId accountId() {
-        return accountId;
-    }
-
-    public SessionId sessionId() {
-        return sessionId;
-    }
-
-    public String tokenHash() {
-        return tokenHash;
-    }
-
-    public Instant issuedAt() {
-        return issuedAt;
-    }
-
-    public Instant expiresAt() {
-        return expiresAt;
-    }
-
-    public boolean isRevoked() {
-        return revoked;
-    }
-
-    public UUID replacedByTokenId() {
-        return replacedByTokenId;
     }
 }

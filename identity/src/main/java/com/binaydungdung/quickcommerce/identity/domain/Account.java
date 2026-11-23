@@ -1,49 +1,80 @@
 package com.binaydungdung.quickcommerce.identity.domain;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.Role;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
-public final class Account {
+@Entity
+@Table(schema = "identity", name = "accounts")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Account extends NewEntityTracking {
 
     static final int MAX_EMAIL_LENGTH = 254;
     static final int MAX_DISPLAY_NAME_LENGTH = 100;
 
-    private final AccountId id;
-    private final String email;
-    private PasswordHash passwordHash;
-    private final String displayName;
-    private final Set<Role> roles;
-    private AccountStatus status;
-    private final Instant createdAt;
+    @Id
+    private UUID id;
 
-    private Account(AccountId id, String email, PasswordHash passwordHash, String displayName,
+    @Column(nullable = false, length = MAX_EMAIL_LENGTH)
+    private String email;
+
+    @Convert(converter = PasswordHashConverter.class)
+    @Column(name = "password_hash", nullable = false, length = 100)
+    private PasswordHash passwordHash;
+
+    @Column(name = "display_name", nullable = false, length = MAX_DISPLAY_NAME_LENGTH)
+    private String displayName;
+
+    @Getter(AccessLevel.NONE)
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(schema = "identity", name = "account_roles", joinColumns = @JoinColumn(name = "account_id"))
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 40)
+    private Set<Role> roles = new HashSet<>();
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private AccountStatus status;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    private Account(UUID id, String email, PasswordHash passwordHash, String displayName,
                     Set<Role> roles, AccountStatus status, Instant createdAt) {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.email = requireMaxLength(normaliseEmail(email), MAX_EMAIL_LENGTH, "email");
+        this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash must not be null");
         this.displayName = requireMaxLength(requireNonBlank(displayName, "displayName").trim(),
                 MAX_DISPLAY_NAME_LENGTH, "displayName");
-        this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash must not be null");
-        this.roles = roles.isEmpty() ? EnumSet.noneOf(Role.class) : EnumSet.copyOf(roles);
+        this.roles = new HashSet<>(roles);
         this.status = Objects.requireNonNull(status, "status must not be null");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
     }
 
-    public static Account register(AccountId id, String email, PasswordHash passwordHash,
-                                   String displayName, Instant now) {
-        return new Account(id, email, passwordHash, displayName,
+    public static Account register(String email, PasswordHash passwordHash, String displayName, Instant now) {
+        return new Account(UUID.randomUUID(), email, passwordHash, displayName,
                 EnumSet.of(Role.CUSTOMER), AccountStatus.ACTIVE, now);
-    }
-
-    public static Account restore(AccountId id, String email, PasswordHash passwordHash,
-                                       String displayName, Set<Role> roles, AccountStatus status,
-                                       Instant createdAt) {
-        return new Account(id, email, passwordHash, displayName, roles, status, createdAt);
     }
 
     public static String normaliseEmail(String email) {
@@ -66,32 +97,8 @@ public final class Account {
         return status == AccountStatus.LOCKED;
     }
 
-    public AccountId id() {
-        return id;
-    }
-
-    public String email() {
-        return email;
-    }
-
-    public PasswordHash passwordHash() {
-        return passwordHash;
-    }
-
-    public String displayName() {
-        return displayName;
-    }
-
-    public Set<Role> roles() {
+    public Set<Role> getRoles() {
         return roles.isEmpty() ? EnumSet.noneOf(Role.class) : EnumSet.copyOf(roles);
-    }
-
-    public AccountStatus status() {
-        return status;
-    }
-
-    public Instant createdAt() {
-        return createdAt;
     }
 
     private static String requireMaxLength(String value, int maxLength, String fieldName) {

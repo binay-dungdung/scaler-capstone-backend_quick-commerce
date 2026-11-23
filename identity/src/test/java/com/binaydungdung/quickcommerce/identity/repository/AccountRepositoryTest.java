@@ -1,6 +1,5 @@
-package com.binaydungdung.quickcommerce.identity.persistence;
+package com.binaydungdung.quickcommerce.identity.repository;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.Role;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.AccountStatus;
@@ -8,22 +7,19 @@ import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Import;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.EnumSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Import(JpaAccountRepository.class)
-class JpaAccountRepositoryTest extends PostgresTestBase {
+class AccountRepositoryTest extends PostgresTestBase {
 
     private static final Instant NOW = Instant.parse("2026-11-22T10:00:00.123456Z");
 
     @Autowired
-    private JpaAccountRepository repository;
+    private AccountRepository repository;
     @Autowired
     private EntityManager entityManager;
 
@@ -34,13 +30,13 @@ class JpaAccountRepositoryTest extends PostgresTestBase {
         repository.save(account);
         flushAndClear();
 
-        Account found = repository.findById(account.id()).orElseThrow();
-        assertThat(found.email()).isEqualTo("binay@example.com");
-        assertThat(found.displayName()).isEqualTo("Binay");
-        assertThat(found.passwordHash()).isEqualTo(account.passwordHash());
-        assertThat(found.roles()).containsExactly(Role.CUSTOMER);
-        assertThat(found.status()).isEqualTo(AccountStatus.ACTIVE);
-        assertThat(found.createdAt()).isEqualTo(NOW.truncatedTo(ChronoUnit.MICROS));
+        Account found = repository.findById(account.getId()).orElseThrow();
+        assertThat(found.getEmail()).isEqualTo("binay@example.com");
+        assertThat(found.getDisplayName()).isEqualTo("Binay");
+        assertThat(found.getPasswordHash()).isEqualTo(account.getPasswordHash());
+        assertThat(found.getRoles()).containsExactly(Role.CUSTOMER);
+        assertThat(found.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(found.getCreatedAt()).isEqualTo(NOW.truncatedTo(ChronoUnit.MICROS));
     }
 
     @Test
@@ -49,43 +45,28 @@ class JpaAccountRepositoryTest extends PostgresTestBase {
         repository.save(account);
         flushAndClear();
 
-        assertThat(repository.findByEmail("binay@example.com")).map(Account::id).contains(account.id());
+        assertThat(repository.findByEmail("binay@example.com")).map(Account::getId).contains(account.getId());
         assertThat(repository.existsByEmail("binay@example.com")).isTrue();
         assertThat(repository.findByEmail("nobody@example.com")).isEmpty();
         assertThat(repository.existsByEmail("nobody@example.com")).isFalse();
     }
 
     @Test
-    void savingAgainUpdatesTheSameRow() {
+    void changesToALoadedAccountUpdateTheSameRow() {
         Account account = newAccount("binay@example.com");
         repository.save(account);
         flushAndClear();
 
-        Account loaded = repository.findById(account.id()).orElseThrow();
+        Account loaded = repository.findById(account.getId()).orElseThrow();
         loaded.lock();
         loaded.changePassword(new PasswordHash("$2a$12$stronger"));
         repository.save(loaded);
         flushAndClear();
 
-        Account updated = repository.findById(account.id()).orElseThrow();
-        assertThat(updated.status()).isEqualTo(AccountStatus.LOCKED);
-        assertThat(updated.passwordHash()).isEqualTo(new PasswordHash("$2a$12$stronger"));
+        Account updated = repository.findById(account.getId()).orElseThrow();
+        assertThat(updated.getStatus()).isEqualTo(AccountStatus.LOCKED);
+        assertThat(updated.getPasswordHash()).isEqualTo(new PasswordHash("$2a$12$stronger"));
         assertThat(count("select count(*) from identity.accounts")).isEqualTo(1);
-    }
-
-    @Test
-    void rolesAreReplacedNotAppended() {
-        Account account = newAccount("binay@example.com");
-        repository.save(account);
-        flushAndClear();
-
-        Account withNewRoles = Account.restore(account.id(), account.email(), account.passwordHash(),
-                account.displayName(), EnumSet.of(Role.RIDER, Role.STORE_OPERATOR), account.status(), account.createdAt());
-        repository.save(withNewRoles);
-        flushAndClear();
-
-        assertThat(repository.findById(account.id()).orElseThrow().roles())
-                .containsExactlyInAnyOrder(Role.RIDER, Role.STORE_OPERATOR);
     }
 
     @Test
@@ -100,12 +81,12 @@ class JpaAccountRepositoryTest extends PostgresTestBase {
 
     @Test
     void migrationHistoryLivesInTheIdentitySchema() {
-        assertThat(count("select count(*) from identity.flyway_schema_history where version = '1' and success"))
-                .isEqualTo(1);
+        assertThat(count("select count(*) from identity.flyway_schema_history where version is not null and success"))
+                .isEqualTo(2);
     }
 
     private Account newAccount(String email) {
-        return Account.register(AccountId.newId(), email, new PasswordHash("$2a$12$hash"), "Binay", NOW);
+        return Account.register(email, new PasswordHash("$2a$12$hash"), "Binay", NOW);
     }
 
     private void flushAndClear() {

@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
 
 public class DefaultAuthenticationService implements AuthenticationService {
 
@@ -75,10 +76,11 @@ public class DefaultAuthenticationService implements AuthenticationService {
         }
 
         Instant now = clock.instant();
-        Account account = Account.register(AccountId.newId(), email,
-                passwordHasher.hash(command.rawPassword()), command.displayName(), now);
+        Account account = Account.register(email, passwordHasher.hash(command.rawPassword()),
+                command.displayName(), now);
         accounts.save(account);
-        events.publish(AccountRegistered.of(account.id(), account.email(), account.displayName(), now));
+        events.publish(AccountRegistered.of(new AccountId(account.getId()), account.getEmail(),
+                account.getDisplayName(), now));
 
         return Result.success(startSession(account, command.client()));
     }
@@ -93,14 +95,14 @@ public class DefaultAuthenticationService implements AuthenticationService {
             passwordHasher.matches(command.rawPassword(), unknownAccountHash);
             return Result.failure(new AuthenticationFailure.InvalidCredentials());
         }
-        if (!passwordHasher.matches(command.rawPassword(), found.get().passwordHash())) {
+        if (!passwordHasher.matches(command.rawPassword(), found.get().getPasswordHash())) {
             return Result.failure(new AuthenticationFailure.InvalidCredentials());
         }
         Account account = found.get();
         if (account.isLocked()) {
             return Result.failure(new AuthenticationFailure.AccountLocked());
         }
-        if (passwordHasher.needsRehash(account.passwordHash())) {
+        if (passwordHasher.needsRehash(account.getPasswordHash())) {
             account.changePassword(passwordHasher.hash(command.rawPassword()));
             accounts.save(account);
         }
@@ -120,14 +122,14 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
         RefreshTokenRecord presented = found.get();
         if (presented.isRevoked()) {
-            endSession(presented.accountId(), presented.sessionId());
-            return Result.failure(new AuthenticationFailure.RefreshTokenReuseDetected(presented.accountId()));
+            endSession(presented.getAccountId(), presented.getSessionId());
+            return Result.failure(reuseDetected(presented));
         }
-        if (presented.isExpired(clock.instant()) || !sessions.isActive(presented.sessionId())) {
+        if (presented.isExpired(clock.instant()) || !sessions.isActive(presented.getSessionId())) {
             return Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
         }
 
-        Optional<Account> account = accounts.findById(presented.accountId());
+        Optional<Account> account = accounts.findById(presented.getAccountId());
         if (account.isEmpty() || account.get().isLocked()) {
             return Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
         }
@@ -136,37 +138,41 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
     @Override
     public void logout(AccountId accountId, SessionId sessionId) {
-        endSession(accountId, sessionId);
+        endSession(accountId.value(), sessionId.value());
     }
 
     @Override
     public Result<Integer, AuthenticationFailure> revokeAllSessions(AccountId accountId) {
-        int revoked = sessions.revokeAllForAccount(accountId, clock.instant());
-        refreshTokens.revokeAllForAccount(accountId);
+        int revoked = sessions.revokeAllForAccount(accountId.value(), clock.instant());
+        refreshTokens.revokeAllForAccount(accountId.value());
         return Result.success(revoked);
     }
 
     @Override
     public boolean isSessionActive(SessionId sessionId) {
-        return sessions.isActive(sessionId);
+        return sessions.isActive(sessionId.value());
     }
 
     private TokenPair startSession(Account account, ClientInfo client) {
         Instant now = clock.instant();
-        Session session = sessions.save(Session.start(account.id(), client, now));
+        Session session = sessions.save(Session.start(account.getId(), client, now));
 
         String rawRefreshToken = tokenIssuer.newRefreshToken();
         Instant refreshExpiresAt = now.plus(tokenIssuer.refreshTokenTtl());
-        refreshTokens.save(RefreshTokenRecord.issue(
-                account.id(), session.id(), tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt));
+        refreshTokens.save(RefreshTokenRecord.issue(account.getId(), session.getId(),
+                tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt));
 
-        return newTokenPair(account, session.id(), rawRefreshToken, refreshExpiresAt);
+        return newTokenPair(account, session.getId(), rawRefreshToken, refreshExpiresAt);
     }
 
-    private void endSession(AccountId accountId, SessionId sessionId) {
-        if (sessions.revoke(sessionId, accountId, clock.instant())) {
+    private void endSession(UUID accountId, UUID sessionId) {
+        if (sessions.revoke(sessionId, accountId, clock.instant()) == 1) {
             refreshTokens.revokeAllForSession(sessionId);
         }
+    }
+
+    private static AuthenticationFailure reuseDetected(RefreshTokenRecord presented) {
+        return new AuthenticationFailure.RefreshTokenReuseDetected(new AccountId(presented.getAccountId()));
     }
 
     private Result<TokenPair, AuthenticationFailure> rotateTokenPair(Account account, RefreshTokenRecord presented) {
@@ -176,20 +182,20 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
         RefreshTokenRecord rotated = RefreshTokenRecord.rotateFrom(
                 presented, tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt);
-        if (!refreshTokens.markReplaced(presented.id(), rotated.id())) {
-            endSession(presented.accountId(), presented.sessionId());
-            return Result.failure(new AuthenticationFailure.RefreshTokenReuseDetected(presented.accountId()));
+        if (refreshTokens.markReplaced(presented.getId(), rotated.getId()) != 1) {
+            endSession(presented.getAccountId(), presented.getSessionId());
+            return Result.failure(reuseDetected(presented));
         }
-        presented.markReplacedBy(rotated.id());
+        presented.markReplacedBy(rotated.getId());
         refreshTokens.save(rotated);
-        sessions.updateLastUsedAt(presented.sessionId(), now);
+        sessions.updateLastUsedAt(presented.getSessionId(), now);
 
-        return Result.success(newTokenPair(account, presented.sessionId(), rawRefreshToken, refreshExpiresAt));
+        return Result.success(newTokenPair(account, presented.getSessionId(), rawRefreshToken, refreshExpiresAt));
     }
 
-    private TokenPair newTokenPair(Account account, SessionId sessionId, String rawRefreshToken,
+    private TokenPair newTokenPair(Account account, UUID sessionId, String rawRefreshToken,
                                    Instant refreshExpiresAt) {
-        IssuedAccessToken accessToken = tokenIssuer.issueAccessToken(account, sessionId);
+        IssuedAccessToken accessToken = tokenIssuer.issueAccessToken(account, new SessionId(sessionId));
         return new TokenPair(accessToken.token(), accessToken.expiresAt(), rawRefreshToken, refreshExpiresAt);
     }
 }

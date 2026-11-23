@@ -44,15 +44,15 @@ public class JwtTokenIssuer implements TokenIssuer {
     public IssuedAccessToken issueAccessToken(Account account, SessionId sessionId) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         Instant expiresAt = now.plus(accessTokenTtl);
-        List<String> roles = account.roles().stream().map(Enum::name).sorted().toList();
+        List<String> roles = account.getRoles().stream().map(Enum::name).sorted().toList();
 
         String token = Jwts.builder()
                 .header().keyId(signingKey.keyId()).and()
                 .issuer(issuer)
                 .audience().add(audience).and()
-                .subject(account.id().value().toString())
+                .subject(account.getId().toString())
                 .claim("sid", sessionId.value().toString())
-                .claim("email", account.email())
+                .claim("email", account.getEmail())
                 .claim("roles", roles)
                 .issuedAt(Date.from(now))
                 .notBefore(Date.from(now))

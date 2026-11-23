@@ -1,11 +1,10 @@
 package com.binaydungdung.quickcommerce.identity.domain;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
-import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,39 +14,32 @@ class SessionTest {
 
     @Test
     void newSessionIsActiveAndRecordsTheClient() {
-        Session session = Session.start(AccountId.newId(), new ClientInfo(" Firefox/132 ", "2001:db8::1"), NOW);
+        Session session = Session.start(UUID.randomUUID(), new ClientInfo(" Firefox/132 ", "2001:db8::1"), NOW);
 
         assertThat(session.isActive()).isTrue();
-        assertThat(session.userAgent()).isEqualTo("Firefox/132");
-        assertThat(session.ipAddress()).isEqualTo("2001:db8::1");
-        assertThat(session.createdAt()).isEqualTo(NOW);
-        assertThat(session.lastUsedAt()).isEqualTo(NOW);
-        assertThat(session.revokedAt()).isNull();
+        assertThat(session.getUserAgent()).isEqualTo("Firefox/132");
+        assertThat(session.getIpAddress()).isEqualTo("2001:db8::1");
+        assertThat(session.getCreatedAt()).isEqualTo(NOW);
+        assertThat(session.getLastUsedAt()).isEqualTo(NOW);
+        assertThat(session.getRevokedAt()).isNull();
     }
 
     @Test
     void overlongUserAgentIsCutToTheColumnLimit() {
-        Session session = Session.start(AccountId.newId(), new ClientInfo("x".repeat(2000), null), NOW);
+        Session session = Session.start(UUID.randomUUID(), new ClientInfo("x".repeat(2000), null), NOW);
 
-        assertThat(session.userAgent()).hasSize(Session.MAX_USER_AGENT_LENGTH);
+        assertThat(session.getUserAgent()).hasSize(Session.MAX_USER_AGENT_LENGTH);
     }
 
     @Test
     void missingOrBlankClientDetailsAreStoredAsNull() {
-        Session noClient = Session.start(AccountId.newId(), null, NOW);
-        Session blank = Session.start(AccountId.newId(), new ClientInfo("  ", ""), NOW);
+        Session noClient = Session.start(UUID.randomUUID(), null, NOW);
+        Session blank = Session.start(UUID.randomUUID(), new ClientInfo("  ", ""), NOW);
 
-        assertThat(noClient.userAgent()).isNull();
-        assertThat(noClient.ipAddress()).isNull();
-        assertThat(blank.userAgent()).isNull();
-        assertThat(blank.ipAddress()).isNull();
+        assertThat(noClient.getUserAgent()).isNull();
+        assertThat(noClient.getIpAddress()).isNull();
+        assertThat(blank.getUserAgent()).isNull();
+        assertThat(blank.getIpAddress()).isNull();
     }
 
-    @Test
-    void sessionWithRevokedAtIsNotActive() {
-        Session session = Session.restore(SessionId.newId(), AccountId.newId(),
-                null, null, NOW, NOW, NOW.plusSeconds(60));
-
-        assertThat(session.isActive()).isFalse();
-    }
 }

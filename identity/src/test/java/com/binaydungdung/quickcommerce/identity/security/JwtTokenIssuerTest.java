@@ -45,7 +45,7 @@ class JwtTokenIssuerTest {
 
         assertThat(claims.getIssuer()).isEqualTo("https://auth.binaydungdung.test");
         assertThat(claims.getAudience()).containsExactly("quick-commerce-api");
-        assertThat(claims.getSubject()).isEqualTo(account.id().value().toString());
+        assertThat(claims.getSubject()).isEqualTo(account.getId().toString());
         assertThat(claims.get("sid", String.class)).isEqualTo(sessionId.value().toString());
         assertThat(claims.get("email", String.class)).isEqualTo("binay@example.com");
         assertThat(claims.get("roles")).asList().containsExactly("CUSTOMER");
@@ -99,6 +99,6 @@ class JwtTokenIssuerTest {
     }
 
     private static Account account() {
-        return Account.register(AccountId.newId(), "binay@example.com", new PasswordHash("hashed"), "Binay", NOW);
+        return Account.register("binay@example.com", new PasswordHash("hashed"), "Binay", NOW);
     }
 }
