@@ -21,3 +21,31 @@ export IDENTITY_JWT_PRIVATE_KEY="$(cat ~/.scaler-capstone/secrets/jwt-private.pe
 In IntelliJ, put the same variable in the run configuration's environment variables, because apps started from the Dock don't read `~/.zshrc`.
 
 Tests don't need this key. They generate their own.
+
+## Local Postgres
+
+The app needs Postgres 16. Start one in Docker (pick your own password):
+
+```
+docker run -d --name quick-commerce-db \
+  -e POSTGRES_DB=quick_commerce \
+  -e POSTGRES_USER=quick_commerce \
+  -e POSTGRES_PASSWORD=choose-a-password \
+  -p 5432:5432 \
+  -v quick-commerce-db:/var/lib/postgresql/data \
+  postgres:16-alpine
+```
+
+Export the password before starting the app:
+
+```
+export DB_PASSWORD=choose-a-password
+```
+
+`DB_URL` and `DB_USERNAME` default to `jdbc:postgresql://localhost:5432/quick_commerce` and `quick_commerce`. Set them only to use another database. The password has no default, so the app refuses to start without it.
+
+Flyway creates the `identity` schema and its tables on the first start. Hibernate only checks that the tables match the entities and never changes them.
+
+In IntelliJ, add `DB_PASSWORD` to the run configuration next to `IDENTITY_JWT_PRIVATE_KEY`.
+
+Tests don't need this database. They start their own Postgres in Docker.

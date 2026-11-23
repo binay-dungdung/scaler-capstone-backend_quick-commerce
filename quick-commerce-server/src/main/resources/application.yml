@@ -1,6 +1,19 @@
 spring:
   application:
     name: quick-commerce-server
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/quick_commerce}
+    username: ${DB_USERNAME:quick_commerce}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    schemas: identity
+    locations: classpath:db/migration/identity
 
 management:
   endpoints:
