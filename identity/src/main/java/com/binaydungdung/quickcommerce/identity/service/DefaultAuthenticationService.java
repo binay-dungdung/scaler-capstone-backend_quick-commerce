@@ -22,6 +22,12 @@ import com.binaydungdung.quickcommerce.identity.security.PasswordHasher;
 import com.binaydungdung.quickcommerce.identity.security.TokenIssuer;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -29,10 +35,13 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+@Service
+@Transactional
 public class DefaultAuthenticationService implements AuthenticationService {
 
     static final int MIN_PASSWORD_LENGTH = 8;
     static final int MAX_PASSWORD_BYTES = 72;
+    static final String UNIQUE_EMAIL_CONSTRAINT = "uq_accounts_email";
 
     private final AccountRepository accounts;
     private final RefreshTokenRepository refreshTokens;
@@ -78,7 +87,15 @@ public class DefaultAuthenticationService implements AuthenticationService {
         Instant now = clock.instant();
         Account account = Account.register(email, passwordHasher.hash(command.rawPassword()),
                 command.displayName(), now);
-        accounts.save(account);
+        try {
+            accounts.saveAndFlush(account);
+        } catch (DataIntegrityViolationException e) {
+            if (!isDuplicateEmail(e)) {
+                throw e;
+            }
+            rollBackCurrentTransaction();
+            return Result.failure(new AuthenticationFailure.EmailAlreadyRegistered(email));
+        }
         events.publish(AccountRegistered.of(new AccountId(account.getId()), account.getEmail(),
                 account.getDisplayName(), now));
 
@@ -149,8 +166,25 @@ public class DefaultAuthenticationService implements AuthenticationService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public boolean isSessionActive(SessionId sessionId) {
         return sessions.isActive(sessionId.value());
+    }
+
+    private static boolean isDuplicateEmail(DataIntegrityViolationException e) {
+        return e.getCause() instanceof ConstraintViolationException violation
+            && UNIQUE_EMAIL_CONSTRAINT.equals(violation.getConstraintName());
+    }
+
+    /**
+     +     * The failed insert has already marked the transaction for rollback. Marking it here as well makes the
+     +     * commit roll back quietly instead of throwing UnexpectedRollbackException, so the caller still gets the
+     +     * EmailAlreadyRegistered result. Unit tests call the service without a transaction.
+     +     */
+    private static void rollBackCurrentTransaction() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        }
     }
 
     private TokenPair startSession(Account account, ClientInfo client) {

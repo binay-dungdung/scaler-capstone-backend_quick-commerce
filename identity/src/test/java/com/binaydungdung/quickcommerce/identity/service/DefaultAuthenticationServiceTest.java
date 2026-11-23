@@ -21,13 +21,16 @@ import com.binaydungdung.quickcommerce.identity.security.PasswordHasher;
 import com.binaydungdung.quickcommerce.identity.security.TokenIssuer;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,6 +39,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -103,7 +107,33 @@ class DefaultAuthenticationServiceTest {
                 service.register(new RegisterAccountCommand("Binay@Example.COM", "long-enough", "Binay", PHONE));
 
         assertThat(failureOf(result)).isEqualTo(new AuthenticationFailure.EmailAlreadyRegistered("binay@example.com"));
-        verify(accounts, never()).save(any());
+        verify(accounts, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void registerThatLosesTheEmailRaceReportsEmailAlreadyRegistered() {
+        when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
+        when(passwordHasher.hash("long-enough")).thenReturn(HASH);
+        when(accounts.saveAndFlush(any())).thenThrow(constraintViolation("uq_accounts_email"));
+
+        Result<TokenPair, AuthenticationFailure> result =
+                service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE));
+
+        assertThat(failureOf(result)).isEqualTo(new AuthenticationFailure.EmailAlreadyRegistered("binay@example.com"));
+        verifyNoInteractions(sessions, refreshTokens, events);
+    }
+
+    @Test
+    void registerRethrowsAnyOtherConstraintViolation() {
+        when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
+        when(passwordHasher.hash("long-enough")).thenReturn(HASH);
+        DataIntegrityViolationException violation = constraintViolation("ck_accounts_status");
+        when(accounts.saveAndFlush(any())).thenThrow(violation);
+
+        assertThatThrownBy(() -> service.register(
+            new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)))
+                .isSameAs(violation);
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -121,7 +151,7 @@ class DefaultAuthenticationServiceTest {
         assertThat(tokens.refreshTokenExpiresAt()).isEqualTo(NOW.plus(Duration.ofDays(30)));
 
         ArgumentCaptor<Account> saved = ArgumentCaptor.forClass(Account.class);
-        verify(accounts).save(saved.capture());
+        verify(accounts).saveAndFlush(saved.capture());
         assertThat(saved.getValue().getEmail()).isEqualTo("binay@example.com");
 
         ArgumentCaptor<AccountRegistered> event = ArgumentCaptor.forClass(AccountRegistered.class);
@@ -354,6 +384,11 @@ class DefaultAuthenticationServiceTest {
         when(sessions.isActive(sessionId.value())).thenReturn(true);
 
         assertThat(service.isSessionActive(sessionId)).isTrue();
+    }
+
+    private static DataIntegrityViolationException constraintViolation(String constraintName) {
+        return new DataIntegrityViolationException("could not execute statement",
+            new ConstraintViolationException("insert failed", new SQLException("duplicate key", "23505"), constraintName));
     }
 
     private void stubSessionSave() {

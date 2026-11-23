@@ -1,0 +1,255 @@
+package com.binaydungdung.quickcommerce.identity.service;
+
+import com.binaydungdung.quickcommerce.identity.TestPostgres;
+import com.binaydungdung.quickcommerce.identity.api.AuthenticationFailure;
+import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
+import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
+import com.binaydungdung.quickcommerce.identity.api.RefreshCommand;
+import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
+import com.binaydungdung.quickcommerce.identity.api.TokenPair;
+import com.binaydungdung.quickcommerce.identity.api.event.AccountRegistered;
+import com.binaydungdung.quickcommerce.identity.domain.Account;
+import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
+import com.binaydungdung.quickcommerce.identity.repository.AccountRepository;
+import com.binaydungdung.quickcommerce.identity.security.TokenIssuer;
+import com.binaydungdung.quickcommerce.shareddomain.event.DomainEvent;
+import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
+import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
+
+/**
+ * Runs the service against real Postgres. The race tests keep the first request's transaction open until the
+ * second request is blocked on the same row, which forces the interleaving each race needs on every run.
+ */
+@SpringBootTest(properties = {
+        "identity.password.bcrypt-strength=10",
+        "identity.jwt.issuer=https://auth.binaydungdung.test",
+        "identity.jwt.audience=quick-commerce-api",
+        "identity.jwt.key-id=test-key"
+})
+class AuthenticationServiceDatabaseTest {
+
+    private static final ClientInfo PHONE = new ClientInfo("QuickCommerce-Android/3.2", "203.0.113.7");
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        TestPostgres.register(registry);
+        registry.add("identity.jwt.private-key", AuthenticationServiceDatabaseTest::newPrivateKeyPem);
+    }
+
+    @Autowired
+    private AuthenticationService service;
+    @Autowired
+    private AccountRepository accounts;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+    @Autowired
+    private RecordingEventPublisher events;
+    @MockitoSpyBean
+    private TokenIssuer tokenIssuer;
+
+    private final ExecutorService secondRequest = Executors.newSingleThreadExecutor();
+
+    @AfterEach
+    void cleanUp() {
+        secondRequest.shutdownNow();
+        jdbc.update("TRUNCATE identity.accounts CASCADE");
+        events.clear();
+    }
+
+    @Test
+    void registerLeavesNothingBehindWhenALaterStepFails() {
+        doThrow(new IllegalStateException("signing failed")).when(tokenIssuer).issueAccessToken(any(), any());
+
+        assertThatThrownBy(() -> service.register(
+                new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)))
+                .hasMessage("signing failed");
+
+        assertThat(count("identity.accounts")).isZero();
+        assertThat(count("identity.sessions")).isZero();
+        assertThat(count("identity.refresh_tokens")).isZero();
+    }
+
+    @Test
+    void refreshKeepsTheOldTokenUsableWhenALaterStepFails() {
+        TokenPair registered = successOf(service.register(
+                new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
+        RefreshCommand refresh = new RefreshCommand(registered.refreshToken());
+        doThrow(new IllegalStateException("signing failed")).when(tokenIssuer).issueAccessToken(any(), any());
+
+        assertThatThrownBy(() -> service.refresh(refresh)).hasMessage("signing failed");
+
+        assertThat(count("identity.refresh_tokens")).isOne();
+        assertThat(count("identity.refresh_tokens WHERE NOT revoked")).isOne();
+        reset(tokenIssuer);
+        successOf(service.refresh(refresh));
+    }
+
+    @Test
+    void registerSavesTheAccountSessionAndTokenTogether() {
+        successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
+
+        assertThat(count("identity.accounts")).isOne();
+        assertThat(count("identity.sessions")).isOne();
+        assertThat(count("identity.refresh_tokens")).isOne();
+        assertThat(events.published()).singleElement().isInstanceOf(AccountRegistered.class);
+    }
+
+    @Test
+    void registerThatLosesTheEmailRaceReportsEmailAlreadyRegistered() throws Exception {
+        Future<Result<TokenPair, AuthenticationFailure>> second = inOpenTransaction(() -> {
+            accounts.saveAndFlush(Account.register("binay@example.com", new PasswordHash("$2a$10$hash"), "Binay",
+                    Instant.now()));
+            return secondRequest.submit(() -> service.register(
+                    new RegisterAccountCommand("Binay@Example.com", "long-enough", "Binay", PHONE)));
+        });
+
+        assertThat(failureOf(second.get(10, TimeUnit.SECONDS)))
+                .isEqualTo(new AuthenticationFailure.EmailAlreadyRegistered("binay@example.com"));
+        assertThat(count("identity.accounts")).isOne();
+        assertThat(count("identity.sessions")).isZero();
+        assertThat(count("identity.refresh_tokens")).isZero();
+        assertThat(events.published()).isEmpty();
+    }
+
+    @Test
+    void secondRefreshWithTheSameTokenWaitsForTheFirstAndEndsTheSession() throws Exception {
+        TokenPair registered = successOf(service.register(
+                new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
+        RefreshCommand sameToken = new RefreshCommand(registered.refreshToken());
+
+        Future<Result<TokenPair, AuthenticationFailure>> second = inOpenTransaction(() -> {
+            successOf(service.refresh(sameToken));
+            return secondRequest.submit(() -> service.refresh(sameToken));
+        });
+
+        assertThat(failureOf(second.get(10, TimeUnit.SECONDS)))
+                .isInstanceOf(AuthenticationFailure.RefreshTokenReuseDetected.class);
+        assertThat(count("identity.refresh_tokens")).isEqualTo(2);
+        assertThat(count("identity.refresh_tokens WHERE NOT revoked")).isZero();
+        assertThat(count("identity.sessions WHERE revoked_at IS NULL")).isZero();
+    }
+
+    /**
+     * Runs the first request in a transaction, starts the second request, and commits only once the second
+     * request is waiting for a lock the first one holds.
+     */
+    private <T> T inOpenTransaction(FirstRequest<T> firstRequest) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            try {
+                T result = firstRequest.run();
+                awaitBlockedQuery();
+                return result;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    private void awaitBlockedQuery() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class) == 0) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("the second request never waited for the first one's lock");
+            }
+            Thread.sleep(20);
+        }
+    }
+
+    private long count(String tableAndCondition) {
+        return jdbc.queryForObject("SELECT count(*) FROM " + tableAndCondition, Long.class);
+    }
+
+    private static TokenPair successOf(Result<TokenPair, AuthenticationFailure> result) {
+        TokenPair tokens = result.fold(value -> value, reason -> null);
+        assertThat(tokens).as("expected success but got %s", result).isNotNull();
+        return tokens;
+    }
+
+    private static AuthenticationFailure failureOf(Result<TokenPair, AuthenticationFailure> result) {
+        AuthenticationFailure failure = result.fold(value -> null, reason -> reason);
+        assertThat(failure).as("expected failure but got %s", result).isNotNull();
+        return failure;
+    }
+
+    private static String newPrivateKeyPem() {
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(2048);
+            String base64 = Base64.getMimeEncoder(64, new byte[]{'\n'})
+                    .encodeToString(generator.generateKeyPair().getPrivate().getEncoded());
+            return "-----BEGIN PRIVATE KEY-----\n" + base64 + "\n-----END PRIVATE KEY-----\n";
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @FunctionalInterface
+    private interface FirstRequest<T> {
+        T run() throws InterruptedException;
+    }
+
+    @TestConfiguration
+    static class TestBeans {
+
+        @Bean
+        Clock clock() {
+            return Clock.systemUTC();
+        }
+
+        @Bean
+        RecordingEventPublisher events() {
+            return new RecordingEventPublisher();
+        }
+    }
+
+    static class RecordingEventPublisher implements DomainEventPublisher {
+
+        private final List<DomainEvent> published = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void publish(DomainEvent event) {
+            published.add(event);
+        }
+
+        List<DomainEvent> published() {
+            return published;
+        }
+
+        void clear() {
+            published.clear();
+        }
+    }
+}
