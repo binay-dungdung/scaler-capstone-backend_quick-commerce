@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.identity.config;
 
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
+import com.binaydungdung.quickcommerce.identity.security.AccessTokenClaims;
 import com.binaydungdung.quickcommerce.identity.security.AccessTokenDecoder;
 import com.binaydungdung.quickcommerce.identity.security.JwtProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -25,7 +26,7 @@ public class IdentityConfiguration {
     @Bean
     JwtAuthenticationConverter accessTokenAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter roles = new JwtGrantedAuthoritiesConverter();
-        roles.setAuthoritiesClaimName("roles");
+        roles.setAuthoritiesClaimName(AccessTokenClaims.ROLES);
         roles.setAuthorityPrefix("ROLE_");
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(roles);

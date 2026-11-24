@@ -325,6 +325,23 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
+    void refreshWithATokenFromAnEndedSessionIsOnlyInvalid() {
+        AccountId accountId = AccountId.newId();
+        RefreshTokenRecord loggedOut = RefreshTokenRecord.issue(
+                accountId.value(), UUID.randomUUID(), "hash-of-logged-out", NOW, NOW.plus(Duration.ofDays(1)));
+        loggedOut.revoke();
+        when(tokenIssuer.hashRefreshToken("logged-out")).thenReturn("hash-of-logged-out");
+        when(refreshTokens.findByTokenHash("hash-of-logged-out")).thenReturn(Optional.of(loggedOut));
+        when(sessions.revoke(loggedOut.getSessionId(), accountId.value(), NOW)).thenReturn(0);
+
+        AuthenticationFailure failure = failureOf(service.refresh(new RefreshCommand("logged-out")));
+
+        assertThat(failure).isEqualTo(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
+        verify(refreshTokens, never()).revokeAllForSession(any());
+        verify(refreshTokens, never()).save(any());
+    }
+
+    @Test
     void refreshFailsOnceTokenReachesItsExpiry() {
         RefreshTokenRecord expiring = RefreshTokenRecord.issue(
                 UUID.randomUUID(), UUID.randomUUID(), "hash-of-old", NOW.minus(Duration.ofDays(30)), NOW);

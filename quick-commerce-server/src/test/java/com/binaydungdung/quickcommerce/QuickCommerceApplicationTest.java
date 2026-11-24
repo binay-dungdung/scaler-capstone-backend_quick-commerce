@@ -39,23 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "identity.password.bcrypt-strength=10")
-@AutoConfigureMockMvc
-class QuickCommerceApplicationTest {
-
-    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    static {
-        POSTGRES.start();
-    }
-
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("identity.jwt.private-key", QuickCommerceApplicationTest::newPrivateKeyPem);
-    }
+class QuickCommerceApplicationTest extends ServerTestBase {
 
     @Autowired
     private MockMvc mockMvc;
@@ -177,15 +161,4 @@ class QuickCommerceApplicationTest {
         return result.fold(TokenPair::accessToken, failure -> "");
     }
 
-    private static String newPrivateKeyPem() {
-        try {
-            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-            generator.initialize(2048);
-            String base64 = Base64.getMimeEncoder(64, new byte[]{'\n'})
-                    .encodeToString(generator.generateKeyPair().getPrivate().getEncoded());
-            return "-----BEGIN PRIVATE KEY-----\n" + base64 + "\n-----END PRIVATE KEY-----\n";
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
 }

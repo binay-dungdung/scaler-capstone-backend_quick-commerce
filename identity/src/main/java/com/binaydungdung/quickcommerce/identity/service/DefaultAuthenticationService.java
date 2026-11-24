@@ -139,8 +139,13 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
         RefreshTokenRecord presented = found.get();
         if (presented.isRevoked()) {
-            endSession(presented.getAccountId(), presented.getSessionId());
-            return Result.failure(reuseDetected(presented));
+//            endSession(presented.getAccountId(), presented.getSessionId());
+//            return Result.failure(reuseDetected(presented));
+            // A revoked token from a session that already ended (logout, logout-all, earlier reuse) is only stale.
+            // From a live session it means someone else has used it, so the whole session is ended.
+            return endSession(presented.getAccountId(), presented.getSessionId())
+                    ? Result.failure(reuseDetected(presented))
+                    : Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
         }
         if (presented.isExpired(clock.instant()) || !sessions.isActive(presented.getSessionId())) {
             return Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
@@ -199,10 +204,12 @@ public class DefaultAuthenticationService implements AuthenticationService {
         return newTokenPair(account, session.getId(), rawRefreshToken, refreshExpiresAt);
     }
 
-    private void endSession(UUID accountId, UUID sessionId) {
-        if (sessions.revoke(sessionId, accountId, clock.instant()) == 1) {
-            refreshTokens.revokeAllForSession(sessionId);
+    private boolean endSession(UUID accountId, UUID sessionId) {
+        if (sessions.revoke(sessionId, accountId, clock.instant()) != 1) {
+            return false;
         }
+        refreshTokens.revokeAllForSession(sessionId);
+        return true;
     }
 
     private static AuthenticationFailure reuseDetected(RefreshTokenRecord presented) {

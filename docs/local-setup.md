@@ -29,8 +29,8 @@ The app needs Postgres 16. Start one in Docker (pick your own password):
 ```
 docker run -d --name quick-commerce-db \
   -e POSTGRES_DB=quick_commerce \
-  -e POSTGRES_USER=quick_commerce \
-  -e POSTGRES_PASSWORD=choose-a-password \
+  -e POSTGRES_USER=pg-quick_commerce \
+  -e POSTGRES_PASSWORD=pg-quick_commerce \
   -p 5432:5432 \
   -v quick-commerce-db:/var/lib/postgresql/data \
   postgres:16-alpine
@@ -39,7 +39,7 @@ docker run -d --name quick-commerce-db \
 Export the password before starting the app:
 
 ```
-export DB_PASSWORD=choose-a-password
+export DB_PASSWORD=pg-quick_commerce
 ```
 
 `DB_URL` and `DB_USERNAME` default to `jdbc:postgresql://localhost:5432/quick_commerce` and `quick_commerce`. Set them only to use another database. The password has no default, so the app refuses to start without it.

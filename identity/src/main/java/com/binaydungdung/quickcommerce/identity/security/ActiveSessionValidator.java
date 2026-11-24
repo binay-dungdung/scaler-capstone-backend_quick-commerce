@@ -16,8 +16,6 @@ import java.util.UUID;
  */
 final class ActiveSessionValidator implements OAuth2TokenValidator<Jwt> {
 
-    static final String SESSION_CLAIM = "sid";
-
     private static final OAuth2Error MISSING_SESSION =
             new OAuth2Error(OAuth2ErrorCodes.INVALID_TOKEN, "The token has no valid session id", null);
     private static final OAuth2Error SESSION_ENDED =
@@ -31,7 +29,7 @@ final class ActiveSessionValidator implements OAuth2TokenValidator<Jwt> {
 
     @Override
     public OAuth2TokenValidatorResult validate(Jwt jwt) {
-        String sid = jwt.getClaimAsString(SESSION_CLAIM);
+        String sid = jwt.getClaimAsString(AccessTokenClaims.SESSION_ID);
         if (sid == null) {
             return OAuth2TokenValidatorResult.failure(MISSING_SESSION);
         }

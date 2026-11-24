@@ -8,10 +8,11 @@
 ### `identity` — `/api/v1/auth`
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/register` | none |  |
-| POST | `/login` | none |  |
-| POST | `/refresh` | none | Rotates a refresh token; reuse detection revokes the whole family (`docs/security.md` §2) |
-| POST | `/logout-all` | authenticated | Revokes every refresh token in the caller's own family |
+| POST | `/register` | none | Creates a customer account and starts a session. 201 with a token pair |
+| POST | `/login` | none | Starts a new session for this device. 200 with a token pair |
+| POST | `/refresh` | none | Rotates the refresh token. Reusing an old one ends the whole session |
+| POST | `/logout` | authenticated | Ends the session of the access token used. 204 |
+| POST | `/logout-all` | authenticated | Ends every session of the caller's account. 204 |
 
 ### `customer` — `/api/v1/customer`
 | Method | Path | Auth | Purpose |
@@ -102,4 +103,21 @@
 
 ## Error codes
 
+Every error body is an RFC 9457 problem (`application/problem+json`) with a `code` field that clients can switch on:
 
+    {"type": "about:blank", "title": "Bad Request", "status": 400, "detail": "Some fields are missing or invalid",
+     "instance": "/api/v1/auth/register", "code": "VALIDATION_FAILED",
+     "errors": [{"field": "email", "message": "must be a well-formed email address"}]}
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_FAILED` | A field is missing or has the wrong shape. `errors` lists each field |
+| 400 | `MALFORMED_REQUEST` | The body is missing or is not valid JSON |
+| 400 | `WEAK_PASSWORD` | Register with a password under 8 characters or over 72 bytes |
+| 401 | `INVALID_CREDENTIALS` | Login with a wrong password or an unknown email (same answer for both) |
+| 401 | `INVALID_REFRESH_TOKEN` | Refresh with an unknown, expired, reused or logged-out token |
+| 403 | `ACCOUNT_LOCKED` | Login to a locked account with the right password |
+| 409 | `EMAIL_ALREADY_REGISTERED` | Register with an email that already has an account |
+| 500 | `INTERNAL_ERROR` | A bug on our side. Details are only in the server log |
+
+A missing or rejected access token gets 401 with an empty body and a `WWW-Authenticate: Bearer` header.
