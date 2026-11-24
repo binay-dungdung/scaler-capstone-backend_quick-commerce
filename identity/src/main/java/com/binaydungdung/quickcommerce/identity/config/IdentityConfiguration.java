@@ -4,6 +4,7 @@ import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
 import com.binaydungdung.quickcommerce.identity.security.AccessTokenClaims;
 import com.binaydungdung.quickcommerce.identity.security.AccessTokenDecoder;
 import com.binaydungdung.quickcommerce.identity.security.JwtProperties;
+import com.binaydungdung.quickcommerce.identity.security.JwtSigningKey;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,9 +18,16 @@ import java.time.Clock;
 @EnableConfigurationProperties(JwtProperties.class)
 public class IdentityConfiguration {
 
+    /** Read once at startup, so a missing or weak key stops the app before it serves any request. */
     @Bean
-    JwtDecoder accessTokenDecoder(JwtProperties properties, Clock clock, AuthenticationService authenticationService) {
-        return AccessTokenDecoder.create(properties, clock, authenticationService);
+    JwtSigningKey jwtSigningKey(JwtProperties properties) {
+        return JwtSigningKey.fromPem(properties.keyId(), properties.privateKey());
+    }
+
+    @Bean
+    JwtDecoder accessTokenDecoder(JwtProperties properties, JwtSigningKey signingKey, Clock clock,
+                                  AuthenticationService authenticationService) {
+        return AccessTokenDecoder.create(properties, signingKey, clock, authenticationService);
     }
 
     /** Turns the token's "roles" claim into authorities such as ROLE_CUSTOMER. The caller's name is the account id. */

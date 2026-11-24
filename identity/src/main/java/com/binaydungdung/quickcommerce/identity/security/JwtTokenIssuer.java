@@ -31,8 +31,8 @@ public class JwtTokenIssuer implements TokenIssuer {
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public JwtTokenIssuer(JwtProperties properties, Clock clock) {
-        this.signingKey = JwtSigningKey.fromPem(properties.keyId(), properties.privateKey());
+    public JwtTokenIssuer(JwtProperties properties, JwtSigningKey signingKey, Clock clock) {
+        this.signingKey = signingKey;
         this.issuer = properties.issuer();
         this.audience = properties.audience();
         this.accessTokenTtl = properties.accessTokenTtl();

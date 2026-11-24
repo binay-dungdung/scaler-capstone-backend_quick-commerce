@@ -14,6 +14,11 @@
 | POST | `/logout` | authenticated | Ends the session of the access token used. 204 |
 | POST | `/logout-all` | authenticated | Ends every session of the caller's account. 204 |
 
+### `identity` — public key set
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/.well-known/jwks.json` | none | The public key that signs access tokens, as a JSON Web Key Set (`application/jwk-set+json`). Cacheable for 15 minutes. Match a token's `kid` header to a key's `kid` |
+
 ### `customer` — `/api/v1/customer`
 | Method | Path | Auth | Purpose |
 |---|---|---|---|

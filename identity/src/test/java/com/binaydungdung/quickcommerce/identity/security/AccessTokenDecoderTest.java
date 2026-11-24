@@ -34,7 +34,7 @@ class AccessTokenDecoderTest {
             TestKeys.pem(TestKeys.RSA_2048));
 
     private final AuthenticationService authenticationService = mock(AuthenticationService.class);
-    private final JwtTokenIssuer issuer = new JwtTokenIssuer(PROPERTIES, clockAt(NOW));
+    private final JwtTokenIssuer issuer = issuerFor(PROPERTIES);
     private final Account account = Account.register("binay@example.com", new PasswordHash("$2a$10$hash"), "Binay", NOW);
     private final SessionId sessionId = SessionId.newId();
 
@@ -80,8 +80,8 @@ class AccessTokenDecoderTest {
 
     @Test
     void rejectsATokenFromAnotherIssuer() {
-        JwtTokenIssuer otherIssuer = new JwtTokenIssuer(properties("https://auth.someone-else.test",
-                "quick-commerce-api", TestKeys.pem(TestKeys.RSA_2048)), clockAt(NOW));
+        JwtTokenIssuer otherIssuer = issuerFor(properties("https://auth.someone-else.test",
+                "quick-commerce-api", TestKeys.pem(TestKeys.RSA_2048)));
 
         assertThatThrownBy(() -> decoderAt(NOW).decode(tokenFor(otherIssuer)))
                 .isInstanceOf(JwtValidationException.class)
@@ -91,8 +91,8 @@ class AccessTokenDecoderTest {
 
     @Test
     void rejectsATokenMeantForAnotherApi() {
-        JwtTokenIssuer otherAudience = new JwtTokenIssuer(properties("https://auth.binaydungdung.test",
-                "some-other-api", TestKeys.pem(TestKeys.RSA_2048)), clockAt(NOW));
+        JwtTokenIssuer otherAudience = issuerFor(properties("https://auth.binaydungdung.test",
+                "some-other-api", TestKeys.pem(TestKeys.RSA_2048)));
 
         assertThatThrownBy(() -> decoderAt(NOW).decode(tokenFor(otherAudience)))
                 .isInstanceOf(JwtValidationException.class)
@@ -102,8 +102,8 @@ class AccessTokenDecoderTest {
 
     @Test
     void rejectsATokenSignedWithAnotherKey() {
-        JwtTokenIssuer otherKey = new JwtTokenIssuer(properties("https://auth.binaydungdung.test",
-                "quick-commerce-api", TestKeys.pem(TestKeys.generate(2048))), clockAt(NOW));
+        JwtTokenIssuer otherKey = issuerFor(properties("https://auth.binaydungdung.test",
+                "quick-commerce-api", TestKeys.pem(TestKeys.generate(2048))));
 
         assertThatThrownBy(() -> decoderAt(NOW).decode(tokenFor(otherKey)))
                 .isInstanceOf(BadJwtException.class)
@@ -179,7 +179,7 @@ class AccessTokenDecoderTest {
     }
 
     private JwtDecoder decoderAt(Instant now) {
-        return AccessTokenDecoder.create(PROPERTIES, clockAt(now), authenticationService);
+        return AccessTokenDecoder.create(PROPERTIES, signingKey(PROPERTIES), clockAt(now), authenticationService);
     }
 
     private static Clock clockAt(Instant now) {
@@ -193,5 +193,13 @@ class AccessTokenDecoderTest {
 
     private static String base64Url(String json) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static JwtSigningKey signingKey(JwtProperties properties) {
+        return JwtSigningKey.fromPem(properties.keyId(), properties.privateKey());
+    }
+
+    private static JwtTokenIssuer issuerFor(JwtProperties properties) {
+        return new JwtTokenIssuer(properties, signingKey(properties), clockAt(NOW));
     }
 }

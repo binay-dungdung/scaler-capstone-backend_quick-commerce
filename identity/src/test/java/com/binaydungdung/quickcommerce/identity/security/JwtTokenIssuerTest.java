@@ -1,6 +1,5 @@
 package com.binaydungdung.quickcommerce.identity.security;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
@@ -26,7 +25,7 @@ class JwtTokenIssuerTest {
             "quick-commerce-api", "2026-11-key-1", TestKeys.pem(TestKeys.RSA_2048),
             Duration.ofMinutes(15), Duration.ofDays(30));
 
-    private final JwtTokenIssuer issuer = new JwtTokenIssuer(PROPERTIES, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final JwtTokenIssuer issuer = new JwtTokenIssuer(PROPERTIES, signingKey(PROPERTIES), Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void accessTokenIsSignedWithRs256AndNamesItsKey() {
@@ -100,5 +99,9 @@ class JwtTokenIssuerTest {
 
     private static Account account() {
         return Account.register("binay@example.com", new PasswordHash("hashed"), "Binay", NOW);
+    }
+
+    private static JwtSigningKey signingKey(JwtProperties properties) {
+        return JwtSigningKey.fromPem(properties.keyId(), properties.privateKey());
     }
 }

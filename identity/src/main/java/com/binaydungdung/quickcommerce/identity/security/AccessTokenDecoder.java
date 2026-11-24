@@ -32,19 +32,20 @@ public final class AccessTokenDecoder {
     private AccessTokenDecoder() {
     }
 
-    public static JwtDecoder create(JwtProperties properties, Clock clock, AuthenticationService authenticationService) {
+    public static JwtDecoder create(JwtProperties properties, JwtSigningKey signingKey, Clock clock,
+                                    AuthenticationService authenticationService) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder
-                .withPublicKey(JwtSigningKey.fromPem(properties.keyId(), properties.privateKey()).publicKey())
-                .signatureAlgorithm(SignatureAlgorithm.RS256)
-                .build();
+            .withPublicKey(signingKey.publicKey())
+            .signatureAlgorithm(SignatureAlgorithm.RS256)
+            .build();
 
         OAuth2TokenValidator<Jwt> tokenChecks = new DelegatingOAuth2TokenValidator<>(
-                timestamps(clock),
-                new JwtIssuerValidator(properties.issuer()),
-                new JwtClaimValidator<List<String>>(JwtClaimNames.AUD,
-                        audience -> audience != null && audience.contains(properties.audience())),
-                new JwtClaimValidator<Instant>(JwtClaimNames.EXP, Objects::nonNull),
-                new JwtClaimValidator<String>(JwtClaimNames.SUB, subject -> subject != null && !subject.isBlank()));
+            timestamps(clock),
+            new JwtIssuerValidator(properties.issuer()),
+            new JwtClaimValidator<List<String>>(JwtClaimNames.AUD,
+                    audience -> audience != null && audience.contains(properties.audience())),
+            new JwtClaimValidator<Instant>(JwtClaimNames.EXP, Objects::nonNull),
+            new JwtClaimValidator<String>(JwtClaimNames.SUB, subject -> subject != null && !subject.isBlank()));
         OAuth2TokenValidator<Jwt> sessionCheck = new ActiveSessionValidator(authenticationService);
 
         decoder.setJwtValidator(jwt -> {

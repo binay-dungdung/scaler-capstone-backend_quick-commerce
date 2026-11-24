@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.config;
 
+import com.binaydungdung.quickcommerce.identity.web.PublicKeyController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
 import org.springframework.boot.actuate.health.HealthEndpoint;
@@ -18,10 +19,10 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 /**
  * Rules for every HTTP request. The API is stateless and callers send a bearer access token, so there are no server
  * sessions, no login form, no basic auth and no CSRF tokens. Health and info stay open for load balancers and Kubernetes
- * probes, and register, login and refresh stay open because the caller has no access token yet. Error dispatches are
- * open so that a public request that fails gets its real error instead of a 401. Every other request needs a valid
- * access token, checked by the decoder from the identity module. A missing or rejected token gets 401 with a
- * WWW-Authenticate: Bearer header.
+ * probes, and register, login and refresh stay open because the caller has no access token yet. The public key set is
+ * open too, since other services fetch it to check our tokens. Error dispatches are open so that a public request
+ * that fails gets its real error instead of a 401. Every other request needs a valid access token, checked by the
+ * decoder from the identity module. A missing or rejected token gets 401 with a WWW-Authenticate: Bearer header.
  */
 @Configuration
 public class SecurityConfiguration {
@@ -44,6 +45,7 @@ public class SecurityConfiguration {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class, InfoEndpoint.class)).permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_AUTH_PATHS).permitAll()
+                        .requestMatchers(HttpMethod.GET, PublicKeyController.PATH).permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
                 .build();
