@@ -208,3 +208,102 @@ After a request with the token, Redis holds the session's status. It is `active`
 docker exec quick-commerce-redis redis-cli --scan --pattern 'identity:session-status:*'
 docker exec quick-commerce-redis redis-cli get identity:session-status:<session id from the line above>
 ```
+
+## Rate limits
+
+Register, login and refresh are rate limited per IP and per email (see `docs/api.md` for the numbers). The counts live
+in Redis, so every server instance shares them. If Redis is down, requests go ahead without a limit and the app logs
+one warning every 5 seconds.
+
+Try it with a wrong password. The first 10 attempts get 401, the 11th gets 429:
+
+```shell
+for i in $(seq 1 11); do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/api/v1/auth/login \
+    -H 'Content-Type: application/json' \
+    -d '{"email":"binay@example.com","password":"wrong-password"}'
+done
+```
+
+See the 429 body and the `Retry-After` header (seconds until the next attempt is allowed):
+
+```shell
+curl -i -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"binay@example.com","password":"wrong-password"}'
+```
+
+This also blocks the right password for that email until `Retry-After` has passed. See the counters in Redis. Each
+key ends with the window number (milliseconds since 1970 divided by the period), and email keys hold a SHA-256 hash,
+never the address:
+
+```shell
+docker exec quick-commerce-redis redis-cli --scan --pattern 'identity:rate-limit:*'
+docker exec quick-commerce-redis redis-cli get identity:rate-limit:login:email:<hash and window from the line above>
+```
+
+To start again locally, delete the counters:
+
+```shell
+docker exec quick-commerce-redis sh -c "redis-cli --scan --pattern 'identity:rate-limit:*' | xargs -r redis-cli del"
+```
+
+Without Redis the limits are off but login keeps working. Stop Redis, log in (200), then start Redis again:
+
+```shell
+docker stop quick-commerce-redis
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"binay@example.com","password":"long-enough"}'
+docker start quick-commerce-redis
+```
+
+The server log shows one warning: `Redis call failed, letting auth requests through without a rate limit for the next PT5S`.
+
+## Client IP behind a proxy
+
+Rate limits and the sessions table use the caller's IP. Behind a load balancer every request comes from the load
+balancer, so the server reads `X-Forwarded-For`, but only when the request came from a trusted proxy. Anyone else could
+send a fake header. Tomcat walks the header from the right and takes the first address that is not a trusted proxy, so
+addresses a client puts in front of the real entry are ignored.
+
+`TRUSTED_PROXIES` is a Java regex matched against the connecting address. It defaults to `127.0.0.1` and `::1`. In
+other environments set it to the load balancer's addresses, for example:
+
+```shell
+export TRUSTED_PROXIES='10\.0\.1\.\d{1,3}'
+```
+
+Try it locally. If you just tried the rate limits, delete the counters first (command above). curl connects from
+localhost, which is trusted, so the session gets the address in the header:
+
+```shell
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -H 'X-Forwarded-For: 198.51.100.1, 203.0.113.9' \
+  -d '{"email":"binay@example.com","password":"long-enough"}'
+docker exec quick-commerce-db psql -U pg-quick_commerce -d quick_commerce \
+  -c 'SELECT ip_address, created_at FROM identity.sessions ORDER BY created_at DESC LIMIT 1'
+```
+
+It prints `203.0.113.9`. To see the header ignored, stop the server (Ctrl+C), make localhost untrusted and start it
+again in the same terminal:
+
+```shell
+export TRUSTED_PROXIES='10\.9\.9\.9'
+mvn -pl quick-commerce-server spring-boot:run
+```
+
+Run the two commands above again. The session now gets `127.0.0.1` (or `0:0:0:0:0:0:0:1`). Go back to the default with
+`unset TRUSTED_PROXIES` and restart the server.
+
+## Run the tests
+
+From the repo root, with Docker running. The tests start their own Postgres and Redis, so the containers above are not
+needed:
+
+```shell
+mvn -B clean verify
+```
+
+It ends with `BUILD SUCCESS`.

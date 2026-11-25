@@ -4,6 +4,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -12,9 +13,18 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 
-/** Starts one Postgres container, one Redis container and one app context, shared by every server test class. */
-@SpringBootTest(properties = "identity.password.bcrypt-strength=10")
+/**
+ * Starts one Postgres container, one Redis container and one app context, shared by every server test class. Every
+ * MockMvc request comes from 127.0.0.1, so the per-IP limits for register and login are raised here; per-email limits
+ * and the refresh limit keep their real values.
+ */
+@SpringBootTest
 @AutoConfigureMockMvc
+@TestPropertySource(properties = {
+    "identity.password.bcrypt-strength=10",
+    "identity.rate-limit.register-per-ip.requests=1000",
+    "identity.rate-limit.login-per-ip.requests=1000"
+})
 abstract class ServerTestBase {
 
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");

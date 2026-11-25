@@ -24,6 +24,12 @@ spring:
     schemas: identity
     locations: classpath:db/migration/identity
 
+server:
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: ${TRUSTED_PROXIES:127\.0\.0\.1|0:0:0:0:0:0:0:1}
+
 management:
   endpoints:
     web:
@@ -46,4 +52,21 @@ identity:
     bcrypt-strength: 12
   session-cache:
     active-ttl: PT1M
+    pause-after-failure: PT5S
+  rate-limit:
+    login-per-ip:
+      requests: 30
+      period: PT1M
+    login-per-email:
+      requests: 10
+      period: PT15M
+    register-per-ip:
+      requests: 20
+      period: PT1H
+    register-per-email:
+      requests: 5
+      period: PT1H
+    refresh-per-ip:
+      requests: 60
+      period: PT1M
     pause-after-failure: PT5S

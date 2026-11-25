@@ -9,7 +9,10 @@ import com.binaydungdung.quickcommerce.identity.api.RefreshCommand;
 import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
 import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.api.TokenPair;
+import com.binaydungdung.quickcommerce.identity.ratelimit.AuthRateLimits;
+import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimiter.Decision;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -24,7 +27,9 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -32,13 +37,12 @@ import java.util.stream.Stream;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** Request mapping, validation and failure-to-status mapping. Security rules are tested in the server. */
 @WebMvcTest(AuthController.class)
@@ -52,6 +56,15 @@ class AuthControllerTest {
     private MockMvc mockMvc;
     @MockitoBean
     private AuthenticationService authenticationService;
+    @MockitoBean
+    private AuthRateLimits rateLimits;
+
+    @BeforeEach
+    void allowEveryRequest() {
+        when(rateLimits.register(any(), any())).thenReturn(Decision.ALLOWED);
+        when(rateLimits.login(any(), any())).thenReturn(Decision.ALLOWED);
+        when(rateLimits.refresh(any())).thenReturn(Decision.ALLOWED);
+    }
 
     @Test
     void registerPassesTheFieldsAndTheClientToTheServiceAndReturns201() throws Exception {
@@ -116,6 +129,52 @@ class AuthControllerTest {
         verifyNoInteractions(authenticationService);
     }
 
+    @Test
+    void eachOpenEndpointChecksItsLimitWithTheCallersIpAndEmail() throws Exception {
+        when(authenticationService.register(any())).thenReturn(Result.success(TOKENS));
+        when(authenticationService.login(any())).thenReturn(Result.success(TOKENS));
+        when(authenticationService.refresh(any())).thenReturn(Result.success(TOKENS));
+
+        mockMvc.perform(json(post("/api/v1/auth/register"), """
+                        {"email": "binay@example.com", "password": "long-enough", "displayName": "Binay"}""")
+                .with(remoteAddress("198.51.100.4")));
+        mockMvc.perform(json(post("/api/v1/auth/login"), """
+                        {"email": "binay@example.com", "password": "long-enough"}""")
+                .with(remoteAddress("198.51.100.4")));
+        mockMvc.perform(json(post("/api/v1/auth/refresh"), """
+                        {"refreshToken": "old-refresh-token"}""")
+                .with(remoteAddress("198.51.100.4")));
+
+        verify(rateLimits).register("198.51.100.4", "binay@example.com");
+        verify(rateLimits).login("198.51.100.4", "binay@example.com");
+        verify(rateLimits).refresh("198.51.100.4");
+    }
+
+    @Test
+    void aRateLimitedRequestGets429WithRetryAfterAndNeverReachesTheService() throws Exception {
+        when(rateLimits.login(anyString(), anyString())).thenReturn(Decision.denied(Duration.ofMillis(20_001)));
+
+        mockMvc.perform(json(post("/api/v1/auth/login"), """
+                        {"email": "binay@example.com", "password": "long-enough"}"""))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "21"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"))
+                .andExpect(content().string(not(containsString("binay@example.com"))));
+
+        verifyNoInteractions(authenticationService);
+    }
+
+    @Test
+    void retryAfterIsNeverZeroSeconds() throws Exception {
+        when(rateLimits.refresh(anyString())).thenReturn(Decision.denied(Duration.ofMillis(1)));
+
+        mockMvc.perform(json(post("/api/v1/auth/refresh"), """
+                        {"refreshToken": "old-refresh-token"}"""))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "1"));
+    }
+
     static Stream<Arguments> failures() {
         return Stream.of(
                 Arguments.of(new AuthenticationFailure.EmailAlreadyRegistered("binay@example.com"), 409,
@@ -177,6 +236,13 @@ class AuthControllerTest {
 
     private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String body) {
         return request.contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private static RequestPostProcessor remoteAddress(String address) {
+        return request -> {
+            request.setRemoteAddr(address);
+            return request;
+        };
     }
 
     private static JwtAuthenticationToken caller(UUID accountId, UUID sessionId) {

@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.cache;
 
+import com.binaydungdung.quickcommerce.identity.MovableClock;
 import com.binaydungdung.quickcommerce.identity.TestRedis;
 import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache.Status;
 import org.junit.jupiter.api.AfterAll;
@@ -137,31 +138,4 @@ class SessionStatusCacheTest {
         }
     }
 
-    private static final class MovableClock extends Clock {
-
-        private Instant now;
-
-        MovableClock(Instant now) {
-            this.now = now;
-        }
-
-        void moveBy(Duration duration) {
-            now = now.plus(duration);
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            throw new UnsupportedOperationException();
-        }
-    }
 }
