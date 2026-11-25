@@ -9,6 +9,8 @@ import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
 import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.api.TokenPair;
 import com.binaydungdung.quickcommerce.identity.api.event.AccountRegistered;
+import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache;
+import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache.Status;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
 import com.binaydungdung.quickcommerce.identity.domain.RefreshTokenRecord;
@@ -35,6 +37,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -68,14 +71,16 @@ class DefaultAuthenticationServiceTest {
     private TokenIssuer tokenIssuer;
     @Mock
     private DomainEventPublisher events;
+    @Mock
+    private SessionStatusCache sessionCache;
 
     private DefaultAuthenticationService service;
 
     @BeforeEach
     void setUp() {
         when(passwordHasher.hash("unknown-account-placeholder")).thenReturn(UNKNOWN_ACCOUNT_HASH);
-        service = new DefaultAuthenticationService(accounts, refreshTokens, sessions, passwordHasher, tokenIssuer, events,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new DefaultAuthenticationService(accounts, refreshTokens, sessions, sessionCache, passwordHasher,
+                tokenIssuer, events, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -322,6 +327,7 @@ class DefaultAuthenticationServiceTest {
         assertThat(failure).isEqualTo(new AuthenticationFailure.RefreshTokenReuseDetected(accountId));
         verify(refreshTokens).revokeAllForSession(used.getSessionId());
         verify(refreshTokens, never()).save(any());
+        verify(sessionCache).rememberEnded(used.getSessionId());
     }
 
     @Test
@@ -371,6 +377,7 @@ class DefaultAuthenticationServiceTest {
         service.logout(accountId, sessionId);
 
         verify(refreshTokens).revokeAllForSession(sessionId.value());
+        verify(sessionCache).rememberEnded(sessionId.value());
     }
 
     @Test
@@ -381,26 +388,62 @@ class DefaultAuthenticationServiceTest {
 
         service.logout(accountId, sessionId);
 
-        verifyNoInteractions(refreshTokens);
+        verifyNoInteractions(refreshTokens, sessionCache);
     }
 
     @Test
     void revokeAllSessionsEndsEverySessionAndRefreshToken() {
         AccountId accountId = AccountId.newId();
-        when(sessions.revokeAllForAccount(accountId.value(), NOW)).thenReturn(3);
+        UUID phone = UUID.randomUUID();
+        UUID laptop = UUID.randomUUID();
+        when(sessions.revokeAllForAccount(accountId.value(), NOW)).thenReturn(2);
+        when(sessions.findIdsRevokedAt(accountId.value(), NOW)).thenReturn(List.of(phone, laptop));
 
         Result<Integer, AuthenticationFailure> result = service.revokeAllSessions(accountId);
 
-        assertThat(result).isEqualTo(Result.success(3));
+        assertThat(result).isEqualTo(Result.success(2));
         verify(refreshTokens).revokeAllForAccount(accountId.value());
+        verify(sessionCache).rememberEnded(phone);
+        verify(sessionCache).rememberEnded(laptop);
     }
 
     @Test
-    void sessionIsActiveAsLongAsTheRepositorySaysSo() {
+    void aSessionCachedAsActiveIsActiveWithoutAskingTheDatabase() {
         SessionId sessionId = SessionId.newId();
+        when(sessionCache.status(sessionId.value())).thenReturn(Status.ACTIVE);
+
+        assertThat(service.isSessionActive(sessionId)).isTrue();
+        verifyNoInteractions(sessions);
+    }
+
+    @Test
+    void aSessionCachedAsEndedIsEndedWithoutAskingTheDatabase() {
+        SessionId sessionId = SessionId.newId();
+        when(sessionCache.status(sessionId.value())).thenReturn(Status.ENDED);
+
+        assertThat(service.isSessionActive(sessionId)).isFalse();
+        verifyNoInteractions(sessions);
+    }
+
+    @Test
+    void aSessionMissingFromTheCacheIsCheckedInTheDatabaseAndCached() {
+        SessionId sessionId = SessionId.newId();
+        when(sessionCache.status(sessionId.value())).thenReturn(Status.UNKNOWN);
         when(sessions.isActive(sessionId.value())).thenReturn(true);
 
         assertThat(service.isSessionActive(sessionId)).isTrue();
+        verify(sessionCache).rememberActive(sessionId.value());
+    }
+
+    @Test
+    void anEndedSessionFoundInTheDatabaseIsCachedAsEnded() {
+        SessionId sessionId = SessionId.newId();
+        when(sessionCache.status(sessionId.value())).thenReturn(Status.UNKNOWN);
+        when(sessions.isActive(sessionId.value())).thenReturn(false);
+
+        assertThat(service.isSessionActive(sessionId)).isFalse();
+        verify(sessionCache).rememberEnded(sessionId.value());
+        verify(sessionCache, never()).rememberActive(any());
     }
 
     private static DataIntegrityViolationException constraintViolation(String constraintName) {

@@ -27,7 +27,7 @@ import java.util.Objects;
  */
 public final class AccessTokenDecoder {
 
-    static final Duration CLOCK_SKEW = Duration.ofSeconds(30);
+    public static final Duration CLOCK_SKEW = Duration.ofSeconds(30);
 
     private AccessTokenDecoder() {
     }

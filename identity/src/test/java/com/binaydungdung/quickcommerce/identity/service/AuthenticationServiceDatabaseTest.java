@@ -1,12 +1,8 @@
 package com.binaydungdung.quickcommerce.identity.service;
 
 import com.binaydungdung.quickcommerce.identity.TestPostgres;
-import com.binaydungdung.quickcommerce.identity.api.AuthenticationFailure;
-import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
-import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
-import com.binaydungdung.quickcommerce.identity.api.RefreshCommand;
-import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
-import com.binaydungdung.quickcommerce.identity.api.TokenPair;
+import com.binaydungdung.quickcommerce.identity.TestRedis;
+import com.binaydungdung.quickcommerce.identity.api.*;
 import com.binaydungdung.quickcommerce.identity.api.event.AccountRegistered;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
@@ -21,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -34,6 +31,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -63,6 +62,7 @@ class AuthenticationServiceDatabaseTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         TestPostgres.register(registry);
+        TestRedis.register(registry);
         registry.add("identity.jwt.private-key", AuthenticationServiceDatabaseTest::newPrivateKeyPem);
     }
 
@@ -76,6 +76,8 @@ class AuthenticationServiceDatabaseTest {
     private PlatformTransactionManager transactionManager;
     @Autowired
     private RecordingEventPublisher events;
+    @Autowired
+    private StringRedisTemplate redis;
     @MockitoSpyBean
     private TokenIssuer tokenIssuer;
 
@@ -85,6 +87,7 @@ class AuthenticationServiceDatabaseTest {
     void cleanUp() {
         secondRequest.shutdownNow();
         jdbc.update("TRUNCATE identity.accounts CASCADE");
+        redis.delete(redis.keys("identity:session-status:*"));
         events.clear();
     }
 
@@ -159,6 +162,70 @@ class AuthenticationServiceDatabaseTest {
         assertThat(count("identity.refresh_tokens")).isEqualTo(2);
         assertThat(count("identity.refresh_tokens WHERE NOT revoked")).isZero();
         assertThat(count("identity.sessions WHERE revoked_at IS NULL")).isZero();
+    }
+
+    @Test
+    void theFirstSessionCheckReadsTheDatabaseAndCachesTheAnswer() {
+        successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
+        UUID sessionId = onlySession().get("id");
+
+        assertThat(service.isSessionActive(new SessionId(sessionId))).isTrue();
+
+        assertThat(cachedStatus(sessionId)).isEqualTo("active");
+    }
+
+    @Test
+    void logoutMarksTheSessionEndedInRedisOnlyOnceItIsCommitted() {
+        successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
+        Map<String, UUID> session = onlySession();
+        UUID sessionId = session.get("id");
+        service.isSessionActive(new SessionId(sessionId));
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            service.logout(new AccountId(session.get("account_id")), new SessionId(sessionId));
+            assertThat(cachedStatus(sessionId)).isEqualTo("active");
+        });
+
+        assertThat(cachedStatus(sessionId)).isEqualTo("ended");
+        assertThat(service.isSessionActive(new SessionId(sessionId))).isFalse();
+    }
+
+    @Test
+    void aLogoutThatRollsBackLeavesTheSessionActiveInRedis() {
+        successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
+        Map<String, UUID> session = onlySession();
+        UUID sessionId = session.get("id");
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            service.logout(new AccountId(session.get("account_id")), new SessionId(sessionId));
+            status.setRollbackOnly();
+        });
+
+        assertThat(cachedStatus(sessionId)).isNull();
+        assertThat(service.isSessionActive(new SessionId(sessionId))).isTrue();
+    }
+
+    @Test
+    void revokeAllSessionsMarksEverySessionOfTheAccountEndedInRedis() {
+        successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
+        successOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
+        List<UUID> sessionIds = jdbc.queryForList("SELECT id FROM identity.sessions", UUID.class);
+        UUID accountId = jdbc.queryForObject("SELECT id FROM identity.accounts", UUID.class);
+        sessionIds.forEach(id -> service.isSessionActive(new SessionId(id)));
+
+        service.revokeAllSessions(new AccountId(accountId));
+
+        assertThat(sessionIds).hasSize(2).allSatisfy(id -> assertThat(cachedStatus(id)).isEqualTo("ended"));
+    }
+
+    private Map<String, UUID> onlySession() {
+        return jdbc.queryForObject("SELECT id, account_id FROM identity.sessions", (row, rowNumber) -> Map.of(
+                "id", row.getObject("id", UUID.class),
+                "account_id", row.getObject("account_id", UUID.class)));
+    }
+
+    private String cachedStatus(UUID sessionId) {
+        return redis.opsForValue().get("identity:session-status:" + sessionId);
     }
 
     /**

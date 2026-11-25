@@ -10,6 +10,7 @@ import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
 import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.api.TokenPair;
 import com.binaydungdung.quickcommerce.identity.api.event.AccountRegistered;
+import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
 import com.binaydungdung.quickcommerce.identity.domain.RefreshTokenRecord;
@@ -25,13 +26,16 @@ import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -46,6 +50,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
     private final AccountRepository accounts;
     private final RefreshTokenRepository refreshTokens;
     private final SessionRepository sessions;
+    private final SessionStatusCache sessionCache;
     private final PasswordHasher passwordHasher;
     private final TokenIssuer tokenIssuer;
     private final DomainEventPublisher events;
@@ -55,6 +60,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
     public DefaultAuthenticationService(AccountRepository accounts,
                                         RefreshTokenRepository refreshTokens,
                                         SessionRepository sessions,
+                                        SessionStatusCache sessionCache,
                                         PasswordHasher passwordHasher,
                                         TokenIssuer tokenIssuer,
                                         DomainEventPublisher events,
@@ -62,6 +68,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         this.accounts = accounts;
         this.refreshTokens = refreshTokens;
         this.sessions = sessions;
+        this.sessionCache = sessionCache;
         this.passwordHasher = passwordHasher;
         this.tokenIssuer = tokenIssuer;
         this.events = events;
@@ -165,15 +172,35 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
     @Override
     public Result<Integer, AuthenticationFailure> revokeAllSessions(AccountId accountId) {
-        int revoked = sessions.revokeAllForAccount(accountId.value(), clock.instant());
+        Instant now = clock.instant();
+        int revoked = sessions.revokeAllForAccount(accountId.value(), now);
         refreshTokens.revokeAllForAccount(accountId.value());
+        List<UUID> ended = sessions.findIdsRevokedAt(accountId.value(), now);
+        afterCommit(() -> ended.forEach(sessionCache::rememberEnded));
         return Result.success(revoked);
     }
 
+    /**
+     * Runs on every authenticated request. It joins a caller's transaction but never starts one, so a cache hit
+     * does not take a database connection. On a miss the repository runs its own read-only query.
+     */
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.SUPPORTS)
     public boolean isSessionActive(SessionId sessionId) {
-        return sessions.isActive(sessionId.value());
+        UUID id = sessionId.value();
+        return switch (sessionCache.status(id)) {
+            case ACTIVE -> true;
+            case ENDED -> false;
+            case UNKNOWN -> {
+                boolean active = sessions.isActive(id);
+                if (active) {
+                    sessionCache.rememberActive(id);
+                } else {
+                    sessionCache.rememberEnded(id);
+                }
+                yield active;
+            }
+        };
     }
 
     private static boolean isDuplicateEmail(DataIntegrityViolationException e) {
@@ -209,7 +236,25 @@ public class DefaultAuthenticationService implements AuthenticationService {
             return false;
         }
         refreshTokens.revokeAllForSession(sessionId);
+        afterCommit(() -> sessionCache.rememberEnded(sessionId));
         return true;
+    }
+
+    /**
+     * Redis is written only once the database change is committed, so a rolled-back logout never marks a live
+     * session as ended. Unit tests call the service without a transaction, so the action runs at once.
+     */
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
     }
 
     private static AuthenticationFailure reuseDetected(RefreshTokenRecord presented) {

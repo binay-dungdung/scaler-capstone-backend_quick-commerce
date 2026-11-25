@@ -7,6 +7,15 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/quick_commerce}
     username: ${DB_USERNAME:quick_commerce}
     password: ${DB_PASSWORD}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL:false}
+      timeout: 250ms
+      connect-timeout: 250ms
   jpa:
     open-in-view: false
     hibernate:
@@ -35,3 +44,6 @@ identity:
     refresh-token-ttl: P30D
   password:
     bcrypt-strength: 12
+  session-cache:
+    active-ttl: PT1M
+    pause-after-failure: PT5S

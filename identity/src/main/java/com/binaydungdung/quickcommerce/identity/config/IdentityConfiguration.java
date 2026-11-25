@@ -1,6 +1,8 @@
 package com.binaydungdung.quickcommerce.identity.config;
 
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
+import com.binaydungdung.quickcommerce.identity.cache.SessionCacheProperties;
+import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache;
 import com.binaydungdung.quickcommerce.identity.security.AccessTokenClaims;
 import com.binaydungdung.quickcommerce.identity.security.AccessTokenDecoder;
 import com.binaydungdung.quickcommerce.identity.security.JwtProperties;
@@ -8,6 +10,7 @@ import com.binaydungdung.quickcommerce.identity.security.JwtSigningKey;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
@@ -15,13 +18,21 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtGra
 import java.time.Clock;
 
 @Configuration
-@EnableConfigurationProperties(JwtProperties.class)
+@EnableConfigurationProperties({JwtProperties.class, SessionCacheProperties.class})
 public class IdentityConfiguration {
 
     /** Read once at startup, so a missing or weak key stops the app before it serves any request. */
     @Bean
     JwtSigningKey jwtSigningKey(JwtProperties properties) {
         return JwtSigningKey.fromPem(properties.keyId(), properties.privateKey());
+    }
+
+    /** An "ended" entry must outlive every access token of the session, including the clock skew the decoder allows. */
+    @Bean
+    SessionStatusCache sessionStatusCache(StringRedisTemplate redis, SessionCacheProperties cache, JwtProperties jwt,
+                                          Clock clock) {
+        return new SessionStatusCache(redis, cache.activeTtl(), jwt.accessTokenTtl().plus(AccessTokenDecoder.CLOCK_SKEW),
+                cache.pauseAfterFailure(), clock);
     }
 
     @Bean

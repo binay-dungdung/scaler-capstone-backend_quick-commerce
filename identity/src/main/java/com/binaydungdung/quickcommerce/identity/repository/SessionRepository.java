@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public interface SessionRepository extends JpaRepository<Session, UUID> {
@@ -17,6 +18,10 @@ public interface SessionRepository extends JpaRepository<Session, UUID> {
     default boolean isActive(UUID id) {
         return existsByIdAndRevokedAtIsNull(id);
     }
+
+    /** Finds the sessions that one revokeAllForAccount call ended, by the exact time it wrote. */
+    @Query("select s.id from Session s where s.accountId = :accountId and s.revokedAt = :revokedAt")
+    List<UUID> findIdsRevokedAt(@Param("accountId") UUID accountId, @Param("revokedAt") Instant revokedAt);
 
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
