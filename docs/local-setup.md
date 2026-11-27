@@ -21,6 +21,9 @@ export IDENTITY_JWT_PRIVATE_KEY="$(cat ~/.scaler-capstone/secrets/jwt-private.pe
 In IntelliJ, put the same variable in the run configuration's environment variables, because apps started from the Dock 
 don't read `~/.zshrc`.
 
+The key's id defaults to `2026-11-key-1`. Set `IDENTITY_JWT_KEY_ID` only after a key rotation (see "Rotate the
+signing key" below).
+
 Tests don't need this key. They generate their own.
 
 ## Local Postgres
@@ -296,6 +299,133 @@ mvn -pl quick-commerce-server spring-boot:run
 
 Run the two commands above again. The session now gets `127.0.0.1` (or `0:0:0:0:0:0:0:1`). Go back to the default with
 `unset TRUSTED_PROXIES` and restart the server.
+
+## Rotate the signing key
+
+Rotating replaces the RSA key that signs access tokens without logging anyone out. The server can hold more than one
+key. Each key has an id (the token's `kid` header) and, except the first, a time when it starts signing (UTC):
+
+- Before its start time the new key is already published at `/.well-known/jwks.json` and accepted, but new tokens are
+  still signed with the old key.
+- From its start time new tokens are signed with the new key. The old key stays published and accepted for 15 minutes
+  30 seconds (the access token lifetime plus 30 seconds of clock skew), so the tokens it signed work until they expire.
+- After that the old key is dropped from the set and its tokens are rejected, even while it is still configured.
+
+Other services may cache the key set for 15 minutes, so outside local runs the start time must be at least 15 minutes
+after every server instance has the new key. The server logs a warning when it is closer than that.
+
+With one key, `IDENTITY_JWT_KEY_ID` and `IDENTITY_JWT_PRIVATE_KEY` are enough. With two, set the whole list with
+numbered variables instead. Spring takes the list from one place only, so set every field of every key, and write the
+names without dashes (`SIGNINGKEYS`, `KEYID`, `PRIVATEKEY`, `ACTIVEFROM`). With the dashes turned into underscores the
+server stops at startup with `JWT private key must be a PKCS#8 PEM`.
+
+Try it with a start time 3 minutes away. The server warns that this is less than 15 minutes, which is fine locally.
+
+1. Generate the next key next to the first one:
+
+```shell
+SECRETS=~/Documents/workspaces/scaler/.scaler-capstone/secrets
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $SECRETS/jwt-private-2.pem
+chmod 600 $SECRETS/jwt-private-2.pem
+```
+
+2. Stop the server (Ctrl+C) and run `mvn -q install -DskipTests` once, because `identity` changed. Then, in the same
+   terminal, list both keys and start the server:
+
+```shell
+export IDENTITY_JWT_SIGNINGKEYS_0_KEYID=2026-11-key-1
+export IDENTITY_JWT_SIGNINGKEYS_0_PRIVATEKEY="$(cat $SECRETS/jwt-private.pem)"
+export IDENTITY_JWT_SIGNINGKEYS_1_KEYID=2026-11-key-2
+export IDENTITY_JWT_SIGNINGKEYS_1_PRIVATEKEY="$(cat $SECRETS/jwt-private-2.pem)"
+export IDENTITY_JWT_SIGNINGKEYS_1_ACTIVEFROM=$(date -u -v+3M +%Y-%m-%dT%H:%M:%SZ)
+echo $IDENTITY_JWT_SIGNINGKEYS_1_ACTIVEFROM
+mvn -pl quick-commerce-server spring-boot:run
+```
+
+The log shows `JWT signing key 2026-11-key-2 starts signing at <the time above>, less than PT15M from now` and
+`Access tokens are signed with key 2026-11-key-1`.
+
+3. In a second terminal, both keys are published:
+
+```shell
+curl -s http://localhost:8080/.well-known/jwks.json | jq '.keys[].kid'
+```
+
+It prints `"2026-11-key-1"` and `"2026-11-key-2"`.
+
+4. Log in and read the `kid` in the token's header (the first part of the token, base64url JSON):
+
+```shell
+LOGIN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"binay@example.com","password":"long-enough"}')
+OLD_TOKEN=$(echo "$LOGIN" | jq -r .accessToken)
+OLD_REFRESH=$(echo "$LOGIN" | jq -r .refreshToken)
+echo "$OLD_TOKEN" | jq -R 'split(".")[0] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson | .kid'
+```
+
+It prints `"2026-11-key-1"`.
+
+5. Once the start time from step 2 has passed, log in again:
+
+```shell
+LOGIN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"binay@example.com","password":"long-enough"}')
+TOKEN=$(echo "$LOGIN" | jq -r .accessToken)
+echo "$TOKEN" | jq -R 'split(".")[0] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson | .kid'
+```
+
+It prints `"2026-11-key-2"`, and the server log shows
+`Access tokens are now signed with key 2026-11-key-2 instead of 2026-11-key-1`.
+
+6. The token from the old key still works next to the new one. Both print 200:
+
+```shell
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $OLD_TOKEN" http://localhost:8080/actuator/metrics
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" http://localhost:8080/actuator/metrics
+```
+
+15 minutes 30 seconds after the start time, the command in step 3 prints only `"2026-11-key-2"`.
+
+7. Finish by making the new key the only one. Stop the server, then in the same terminal:
+
+```shell
+unset IDENTITY_JWT_SIGNINGKEYS_0_KEYID IDENTITY_JWT_SIGNINGKEYS_0_PRIVATEKEY
+unset IDENTITY_JWT_SIGNINGKEYS_1_KEYID IDENTITY_JWT_SIGNINGKEYS_1_PRIVATEKEY IDENTITY_JWT_SIGNINGKEYS_1_ACTIVEFROM
+export IDENTITY_JWT_KEY_ID=2026-11-key-2
+export IDENTITY_JWT_PRIVATE_KEY="$(cat $SECRETS/jwt-private-2.pem)"
+mvn -pl quick-commerce-server spring-boot:run
+```
+
+The step 3 command prints only `"2026-11-key-2"`, and `$TOKEN` from step 5 still gets 200. Never give a new key an
+old key's id: a service that cached the old key under that id would reject every new token with
+`Invalid signature`. To keep this key, change the two lines in `~/.zshrc` and in the IntelliJ run configuration. To go
+back to the usual setup instead, open a new terminal and start the server as in "Run the server".
+
+8. If a private key ever leaks, do not wait for a start time. Configure only the new key as in step 7 and restart at
+   once. Every token signed with the leaked key gets 401 straight away, and the apps get a new one from `/refresh`,
+   because refresh tokens are random values kept hashed in Postgres and do not depend on the signing key. Nobody is
+   logged out. With the server from step 7 running:
+
+```shell
+curl -s -i -H "Authorization: Bearer $OLD_TOKEN" http://localhost:8080/actuator/metrics | grep -i '^www-authenticate'
+curl -s -X POST http://localhost:8080/api/v1/auth/refresh \
+  -H 'Content-Type: application/json' \
+  -d "{\"refreshToken\":\"$OLD_REFRESH\"}" | jq -r .accessToken \
+  | jq -R 'split(".")[0] | gsub("-";"+") | gsub("_";"/") | @base64d | fromjson | .kid'
+```
+
+The first prints the 401 header, ending in `no matching key(s) found`, and the second `"2026-11-key-2"`.
+
+In IntelliJ, add the five numbered variables as rows of the run configuration instead of the two single-key ones, with
+each private key copied as one line (`tr -d '\n' < $SECRETS/jwt-private-2.pem | pbcopy`). Type the start time by hand,
+for example `2026-11-26T10:30:00Z`.
+
+In other environments the numbered variables come from the secrets manager. A rotation is two deploys: the first adds
+the next key with a start time at least 15 minutes after the deploy finishes, and any deploy after the old key is
+dropped removes it from the list. The server logs `JWT signing key <id> was dropped at <time> and can be removed from
+the configuration` until it is.
 
 ## Run the tests
 

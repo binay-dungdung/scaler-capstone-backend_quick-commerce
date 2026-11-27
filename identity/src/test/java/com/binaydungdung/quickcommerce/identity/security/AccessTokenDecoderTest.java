@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.security;
 
+import com.binaydungdung.quickcommerce.identity.MovableClock;
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
 import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
@@ -12,12 +13,14 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidationException;
 
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Date;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,11 +33,11 @@ import static org.mockito.Mockito.when;
 class AccessTokenDecoderTest {
 
     private static final Instant NOW = Instant.parse("2026-11-23T10:00:00Z");
-    private static final JwtProperties PROPERTIES = properties("https://auth.binaydungdung.test", "quick-commerce-api",
-            TestKeys.pem(TestKeys.RSA_2048));
+    private static final String KEY_ID = "2026-11-key-1";
+    private static final JwtProperties PROPERTIES = properties("https://auth.binaydungdung.test", "quick-commerce-api");
 
     private final AuthenticationService authenticationService = mock(AuthenticationService.class);
-    private final JwtTokenIssuer issuer = issuerFor(PROPERTIES);
+    private final JwtTokenIssuer issuer = issuerFor(PROPERTIES, TestKeys.RSA_2048);
     private final Account account = Account.register("binay@example.com", new PasswordHash("$2a$10$hash"), "Binay", NOW);
     private final SessionId sessionId = SessionId.newId();
 
@@ -80,8 +83,8 @@ class AccessTokenDecoderTest {
 
     @Test
     void rejectsATokenFromAnotherIssuer() {
-        JwtTokenIssuer otherIssuer = issuerFor(properties("https://auth.someone-else.test",
-                "quick-commerce-api", TestKeys.pem(TestKeys.RSA_2048)));
+        JwtTokenIssuer otherIssuer = issuerFor(properties("https://auth.someone-else.test", "quick-commerce-api"),
+                TestKeys.RSA_2048);
 
         assertThatThrownBy(() -> decoderAt(NOW).decode(tokenFor(otherIssuer)))
                 .isInstanceOf(JwtValidationException.class)
@@ -91,8 +94,8 @@ class AccessTokenDecoderTest {
 
     @Test
     void rejectsATokenMeantForAnotherApi() {
-        JwtTokenIssuer otherAudience = issuerFor(properties("https://auth.binaydungdung.test",
-                "some-other-api", TestKeys.pem(TestKeys.RSA_2048)));
+        JwtTokenIssuer otherAudience = issuerFor(properties("https://auth.binaydungdung.test", "some-other-api"),
+                TestKeys.RSA_2048);
 
         assertThatThrownBy(() -> decoderAt(NOW).decode(tokenFor(otherAudience)))
                 .isInstanceOf(JwtValidationException.class)
@@ -101,13 +104,78 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsATokenSignedWithAnotherKey() {
-        JwtTokenIssuer otherKey = issuerFor(properties("https://auth.binaydungdung.test",
-                "quick-commerce-api", TestKeys.pem(TestKeys.generate(2048))));
+    void rejectsATokenSignedWithAnotherKeyUnderOurKeyId() {
+        JwtTokenIssuer otherKey = issuerFor(PROPERTIES, TestKeys.generate(2048));
 
         assertThatThrownBy(() -> decoderAt(NOW).decode(tokenFor(otherKey)))
                 .isInstanceOf(BadJwtException.class)
                 .hasMessageContaining("Invalid signature");
+        verifyNoInteractions(authenticationService);
+    }
+
+    @Test
+    void rejectsATokenWithAKeyIdWeDoNotKnow() {
+        String token = Jwts.builder().header().keyId("someone-elses-key").and()
+                .subject(account.getId().toString())
+                .signWith(TestKeys.RSA_2048.getPrivate(), Jwts.SIG.RS256)
+                .compact();
+
+        assertThatThrownBy(() -> decoderAt(NOW).decode(token))
+                .isInstanceOf(BadJwtException.class)
+                .hasMessageContaining("no matching key");
+        verifyNoInteractions(authenticationService);
+    }
+
+    @Test
+    void rejectsATokenWithoutAKeyId() {
+        String token = Jwts.builder()
+                .subject(account.getId().toString())
+                .signWith(TestKeys.RSA_2048.getPrivate(), Jwts.SIG.RS256)
+                .compact();
+
+        assertThatThrownBy(() -> decoderAt(NOW).decode(token))
+                .isInstanceOf(BadJwtException.class)
+                .hasMessageContaining("no matching key");
+        verifyNoInteractions(authenticationService);
+    }
+
+    @Test
+    void duringARotationTokensFromTheOldAndTheNewKeyAreBothAccepted() {
+        when(authenticationService.isSessionActive(sessionId)).thenReturn(true);
+        KeyPair nextPair = TestKeys.generate(2048);
+        MovableClock clock = new MovableClock(NOW.minusSeconds(1));
+        JwtSigningKeys keys = rotatingKeys(nextPair, clock);
+        JwtTokenIssuer rotatingIssuer = new JwtTokenIssuer(PROPERTIES, keys, clock);
+        JwtDecoder decoder = AccessTokenDecoder.create(PROPERTIES, keys, clock, authenticationService);
+
+        String fromOldKey = tokenFor(rotatingIssuer);
+        clock.moveBy(Duration.ofSeconds(1));
+        String fromNewKey = tokenFor(rotatingIssuer);
+        clock.moveBy(Duration.ofMinutes(14));
+
+        assertThat(decoder.decode(fromOldKey).getHeaders()).containsEntry("kid", KEY_ID);
+        assertThat(decoder.decode(fromNewKey).getHeaders()).containsEntry("kid", "2026-11-key-2");
+    }
+
+    @Test
+    void aDroppedKeyIsRejectedEvenForATokenThatHasNotExpired() {
+        MovableClock clock = new MovableClock(NOW);
+        JwtSigningKeys keys = rotatingKeys(TestKeys.generate(2048), clock);
+        JwtDecoder decoder = AccessTokenDecoder.create(PROPERTIES, keys, clock, authenticationService);
+        String longLived = Jwts.builder().header().keyId(KEY_ID).and()
+                .issuer("https://auth.binaydungdung.test")
+                .audience().add("quick-commerce-api").and()
+                .subject(account.getId().toString())
+                .claim("sid", sessionId.value().toString())
+                .expiration(Date.from(NOW.plus(Duration.ofDays(1))))
+                .signWith(TestKeys.RSA_2048.getPrivate(), Jwts.SIG.RS256)
+                .compact();
+
+        clock.moveBy(TestKeys.KEEP_AFTER_REPLACED);
+
+        assertThatThrownBy(() -> decoder.decode(longLived))
+                .isInstanceOf(BadJwtException.class)
+                .hasMessageContaining("no matching key");
         verifyNoInteractions(authenticationService);
     }
 
@@ -148,7 +216,7 @@ class AccessTokenDecoderTest {
 
     @Test
     void rejectsATokenWithoutAnExpiry() {
-        String noExpiry = Jwts.builder()
+        String noExpiry = Jwts.builder().header().keyId(KEY_ID).and()
                 .issuer("https://auth.binaydungdung.test")
                 .audience().add("quick-commerce-api").and()
                 .subject(account.getId().toString())
@@ -167,7 +235,7 @@ class AccessTokenDecoderTest {
     }
 
     private String signed(String sid) {
-        var builder = Jwts.builder()
+        var builder = Jwts.builder().header().keyId(KEY_ID).and()
                 .issuer("https://auth.binaydungdung.test")
                 .audience().add("quick-commerce-api").and()
                 .subject(account.getId().toString())
@@ -179,27 +247,32 @@ class AccessTokenDecoderTest {
     }
 
     private JwtDecoder decoderAt(Instant now) {
-        return AccessTokenDecoder.create(PROPERTIES, signingKey(PROPERTIES), clockAt(now), authenticationService);
+        Clock clock = clockAt(now);
+        return AccessTokenDecoder.create(PROPERTIES, TestKeys.onlyKey(KEY_ID, TestKeys.RSA_2048, clock), clock,
+                authenticationService);
+    }
+
+    /** Our key signs until NOW, then 2026-11-key-2 takes over. */
+    private static JwtSigningKeys rotatingKeys(KeyPair nextPair, Clock clock) {
+        return new JwtSigningKeys(List.of(TestKeys.signingKey(KEY_ID, TestKeys.RSA_2048, null),
+                TestKeys.signingKey("2026-11-key-2", nextPair, NOW)), TestKeys.KEEP_AFTER_REPLACED, clock);
     }
 
     private static Clock clockAt(Instant now) {
         return Clock.fixed(now, ZoneOffset.UTC);
     }
 
-    private static JwtProperties properties(String issuer, String audience, String privateKeyPem) {
-        return new JwtProperties(issuer, audience, "2026-11-key-1", privateKeyPem,
-                Duration.ofMinutes(15), Duration.ofDays(30));
+    private static JwtProperties properties(String issuer, String audience) {
+        return new JwtProperties(issuer, audience, List.of(new JwtProperties.SigningKeyProperties(KEY_ID, "unused-here",
+                null)), Duration.ofMinutes(15), Duration.ofDays(30));
     }
 
     private static String base64Url(String json) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(json.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static JwtSigningKey signingKey(JwtProperties properties) {
-        return JwtSigningKey.fromPem(properties.keyId(), properties.privateKey());
-    }
-
-    private static JwtTokenIssuer issuerFor(JwtProperties properties) {
-        return new JwtTokenIssuer(properties, signingKey(properties), clockAt(NOW));
+    private static JwtTokenIssuer issuerFor(JwtProperties properties, KeyPair keyPair) {
+        Clock clock = clockAt(NOW);
+        return new JwtTokenIssuer(properties, TestKeys.onlyKey(KEY_ID, keyPair, clock), clock);
     }
 }

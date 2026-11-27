@@ -16,7 +16,8 @@ import java.util.Base64;
 /**
  * Starts one Postgres container, one Redis container and one app context, shared by every server test class. Every
  * MockMvc request comes from 127.0.0.1, so the per-IP limits for register and login are raised here; per-email limits
- * and the refresh limit keep their real values.
+ * and the refresh limit keep their real values. The app runs mid-rotation: {@link #SIGNING_KEY_ID} signs, and
+ * {@link #NEXT_KEY_ID} is published but starts signing only in 2100.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -30,7 +31,8 @@ abstract class ServerTestBase {
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
     private static final GenericContainer<?> REDIS =
             new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
-    private static final String PRIVATE_KEY_PEM = newPrivateKeyPem();
+    static final String SIGNING_KEY_ID = "test-key-1";
+    static final String NEXT_KEY_ID = "test-key-2";
 
     static {
         POSTGRES.start();
@@ -44,7 +46,11 @@ abstract class ServerTestBase {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
-        registry.add("identity.jwt.private-key", () -> PRIVATE_KEY_PEM);
+        registry.add("identity.jwt.signing-keys[0].key-id", () -> SIGNING_KEY_ID);
+        registry.add("identity.jwt.signing-keys[0].private-key", ServerTestBase::newPrivateKeyPem);
+        registry.add("identity.jwt.signing-keys[1].key-id", () -> NEXT_KEY_ID);
+        registry.add("identity.jwt.signing-keys[1].private-key", ServerTestBase::newPrivateKeyPem);
+        registry.add("identity.jwt.signing-keys[1].active-from", () -> "2100-01-01T00:00:00Z");
     }
 
     private static String newPrivateKeyPem() {

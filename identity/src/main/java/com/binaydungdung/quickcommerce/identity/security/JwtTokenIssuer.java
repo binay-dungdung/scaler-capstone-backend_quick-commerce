@@ -23,7 +23,7 @@ public class JwtTokenIssuer implements TokenIssuer {
 
     private static final int REFRESH_TOKEN_BYTES = 32;
 
-    private final JwtSigningKey signingKey;
+    private final JwtSigningKeys signingKeys;
     private final String issuer;
     private final String audience;
     private final Duration accessTokenTtl;
@@ -31,8 +31,8 @@ public class JwtTokenIssuer implements TokenIssuer {
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public JwtTokenIssuer(JwtProperties properties, JwtSigningKey signingKey, Clock clock) {
-        this.signingKey = signingKey;
+    public JwtTokenIssuer(JwtProperties properties, JwtSigningKeys signingKeys, Clock clock) {
+        this.signingKeys = signingKeys;
         this.issuer = properties.issuer();
         this.audience = properties.audience();
         this.accessTokenTtl = properties.accessTokenTtl();
@@ -45,6 +45,7 @@ public class JwtTokenIssuer implements TokenIssuer {
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         Instant expiresAt = now.plus(accessTokenTtl);
         List<String> roles = account.getRoles().stream().map(Enum::name).sorted().toList();
+        JwtSigningKey signingKey = signingKeys.signingKey();
 
         String token = Jwts.builder()
                 .header().keyId(signingKey.keyId()).and()

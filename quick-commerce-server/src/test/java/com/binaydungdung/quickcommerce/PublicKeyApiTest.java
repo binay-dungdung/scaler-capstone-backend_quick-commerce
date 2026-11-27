@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce;
 
 import com.jayway.jsonpath.JsonPath;
 import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
@@ -43,11 +44,20 @@ class PublicKeyApiTest extends ServerTestBase {
     }
 
     @Test
+    void theNextKeyIsPublishedNextToTheKeyThatSigns() throws Exception {
+        JWKSet keySet = JWKSet.parse(mockMvc.perform(get("/.well-known/jwks.json"))
+                .andReturn().getResponse().getContentAsString());
+
+        assertThat(keySet.getKeys()).extracting(JWK::getKeyID).containsExactlyInAnyOrder(SIGNING_KEY_ID, NEXT_KEY_ID);
+        assertThat(keySet.getKeys()).noneMatch(JWK::isPrivate);
+    }
+
+    @Test
     void anAccessTokenFromLoginIsCheckedByThePublishedKeyWithTheSameKeyId() throws Exception {
         String accessToken = JsonPath.read(mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email": "binay+api-keys@example.com", "password": "long-enough", "displayName": "Binay"}"""))
+                               {"email": "binay+api-keys@example.com", "password": "long-enough", "displayName": "Binay"}"""))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(), "$.accessToken");
         JWKSet keySet = JWKSet.parse(mockMvc.perform(get("/.well-known/jwks.json"))
@@ -57,6 +67,6 @@ class PublicKeyApiTest extends ServerTestBase {
         processor.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, new ImmutableJWKSet<>(keySet)));
 
         assertThat(processor.process(accessToken, null).getSubject()).isNotBlank();
-        assertThat(keySet.getKeyByKeyId(SignedJWT.parse(accessToken).getHeader().getKeyID())).isNotNull();
+        assertThat(SignedJWT.parse(accessToken).getHeader().getKeyID()).isEqualTo(SIGNING_KEY_ID);
     }
 }

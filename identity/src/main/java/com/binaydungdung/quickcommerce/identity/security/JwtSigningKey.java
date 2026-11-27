@@ -7,10 +7,14 @@ import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.RSAPublicKeySpec;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Objects;
 
-public record JwtSigningKey(String keyId, RSAPrivateCrtKey privateKey, RSAPublicKey publicKey) {
+/**
+ * One RSA key pair and the time it starts signing new tokens. A key without a start time signs from the start.
+ */
+public record JwtSigningKey(String keyId, RSAPrivateCrtKey privateKey, RSAPublicKey publicKey, Instant activeFrom) {
 
     static final int MIN_KEY_BITS = 2048;
 
@@ -21,14 +25,15 @@ public record JwtSigningKey(String keyId, RSAPrivateCrtKey privateKey, RSAPublic
         Objects.requireNonNull(keyId, "keyId must not be null");
         Objects.requireNonNull(privateKey, "privateKey must not be null");
         Objects.requireNonNull(publicKey, "publicKey must not be null");
+        activeFrom = activeFrom == null ? Instant.EPOCH : activeFrom;
     }
 
-    public static JwtSigningKey fromPem(String keyId, String pkcs8Pem) {
+    public static JwtSigningKey fromPem(String keyId, String pkcs8Pem, Instant activeFrom) {
         RSAPrivateCrtKey privateKey = parsePrivateKey(pkcs8Pem);
         if (privateKey.getModulus().bitLength() < MIN_KEY_BITS) {
             throw new IllegalArgumentException("JWT private key must be at least " + MIN_KEY_BITS + " bits");
         }
-        return new JwtSigningKey(keyId, privateKey, publicKeyOf(privateKey));
+        return new JwtSigningKey(keyId, privateKey, publicKeyOf(privateKey), activeFrom);
     }
 
     private static RSAPrivateCrtKey parsePrivateKey(String pem) {
@@ -59,6 +64,7 @@ public record JwtSigningKey(String keyId, RSAPrivateCrtKey privateKey, RSAPublic
 
     @Override
     public String toString() {
-        return "JwtSigningKey[keyId=" + keyId + ", bits=" + privateKey.getModulus().bitLength() + "]";
+        return "JwtSigningKey[keyId=" + keyId + ", bits=" + privateKey.getModulus().bitLength()
+                + ", activeFrom=" + activeFrom + "]";
     }
 }

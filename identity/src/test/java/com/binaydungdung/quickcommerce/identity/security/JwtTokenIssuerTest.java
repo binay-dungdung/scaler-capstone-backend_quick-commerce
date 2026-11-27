@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.security;
 
+import com.binaydungdung.quickcommerce.identity.MovableClock;
 import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
@@ -9,11 +10,13 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.SignatureException;
 import org.junit.jupiter.api.Test;
 
+import java.security.KeyPair;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -22,10 +25,12 @@ class JwtTokenIssuerTest {
 
     private static final Instant NOW = Instant.parse("2026-11-22T10:00:00Z");
     private static final JwtProperties PROPERTIES = new JwtProperties("https://auth.binaydungdung.test",
-            "quick-commerce-api", "2026-11-key-1", TestKeys.pem(TestKeys.RSA_2048),
+            "quick-commerce-api", List.of(new JwtProperties.SigningKeyProperties("2026-11-key-1", "unused-here", null)),
             Duration.ofMinutes(15), Duration.ofDays(30));
+    private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
-    private final JwtTokenIssuer issuer = new JwtTokenIssuer(PROPERTIES, signingKey(PROPERTIES), Clock.fixed(NOW, ZoneOffset.UTC));
+    private final JwtTokenIssuer issuer =
+            new JwtTokenIssuer(PROPERTIES, TestKeys.onlyKey("2026-11-key-1", TestKeys.RSA_2048, CLOCK), CLOCK);
 
     @Test
     void accessTokenIsSignedWithRs256AndNamesItsKey() {
@@ -33,6 +38,26 @@ class JwtTokenIssuerTest {
 
         assertThat(jws.getHeader().getAlgorithm()).isEqualTo("RS256");
         assertThat(jws.getHeader().getKeyId()).isEqualTo("2026-11-key-1");
+    }
+
+    @Test
+    void afterTheSwitchNewTokensAreSignedWithTheNextKey() {
+        KeyPair nextPair = TestKeys.generate(2048);
+        MovableClock clock = new MovableClock(NOW);
+        JwtSigningKeys keys = new JwtSigningKeys(List.of(
+                TestKeys.signingKey("2026-11-key-1", TestKeys.RSA_2048, null),
+                TestKeys.signingKey("2026-11-key-2", nextPair, NOW.plusSeconds(60))),
+                TestKeys.KEEP_AFTER_REPLACED, clock);
+        JwtTokenIssuer rotatingIssuer = new JwtTokenIssuer(PROPERTIES, keys, clock);
+
+        String before = rotatingIssuer.issueAccessToken(account(), SessionId.newId()).token();
+        clock.moveBy(Duration.ofSeconds(60));
+        String after = rotatingIssuer.issueAccessToken(account(), SessionId.newId()).token();
+
+        assertThat(parse(before).getHeader().getKeyId()).isEqualTo("2026-11-key-1");
+        Jws<Claims> afterJws = Jwts.parser().verifyWith(nextPair.getPublic())
+                .clock(() -> Date.from(NOW.plusSeconds(60))).build().parseSignedClaims(after);
+        assertThat(afterJws.getHeader().getKeyId()).isEqualTo("2026-11-key-2");
     }
 
     @Test
@@ -99,9 +124,5 @@ class JwtTokenIssuerTest {
 
     private static Account account() {
         return Account.register("binay@example.com", new PasswordHash("hashed"), "Binay", NOW);
-    }
-
-    private static JwtSigningKey signingKey(JwtProperties properties) {
-        return JwtSigningKey.fromPem(properties.keyId(), properties.privateKey());
     }
 }

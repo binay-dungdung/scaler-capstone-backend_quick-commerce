@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
 import com.binaydungdung.quickcommerce.identity.security.JwtProperties;
 import com.binaydungdung.quickcommerce.identity.security.JwtSigningKey;
+import com.binaydungdung.quickcommerce.identity.security.JwtSigningKeys;
 import com.binaydungdung.quickcommerce.identity.security.JwtTokenIssuer;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -28,8 +29,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -40,11 +43,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PublicKeyControllerTest {
 
     private static final Instant NOW = Instant.parse("2026-11-24T10:00:00Z");
-    private static final KeyPair KEY_PAIR = newKeyPair();
-    private static final JwtSigningKey SIGNING_KEY = new JwtSigningKey("2026-11-key-1",
-            (RSAPrivateCrtKey) KEY_PAIR.getPrivate(), (RSAPublicKey) KEY_PAIR.getPublic());
+    private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final Duration KEEP_AFTER_REPLACED = Duration.ofMinutes(15).plusSeconds(30);
+    private static final JwtSigningKey SIGNING_KEY = signingKey("2026-11-key-1", null);
+    private static final JwtSigningKeys ONE_KEY = new JwtSigningKeys(List.of(SIGNING_KEY), KEEP_AFTER_REPLACED, CLOCK);
 
-    private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new PublicKeyController(SIGNING_KEY)).build();
+    private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new PublicKeyController(ONE_KEY)).build();
 
     @Test
     void publishesThePublicKeyWithItsIdAlgorithmAndUse() throws Exception {
@@ -61,6 +65,19 @@ class PublicKeyControllerTest {
                 .andExpect(jsonPath("$.keys[0].use").value("sig"))
                 .andExpect(jsonPath("$.keys[0].n").value(Base64URL.encode(publicKey.getModulus()).toString()))
                 .andExpect(jsonPath("$.keys[0].e").value(Base64URL.encode(publicKey.getPublicExponent()).toString()));
+    }
+
+    @Test
+    void duringARotationPublishesTheNextKeyNextToTheCurrentOne() throws Exception {
+        JwtSigningKey next = signingKey("2026-11-key-2", NOW.plus(Duration.ofHours(1)));
+        JwtSigningKeys rotating = new JwtSigningKeys(List.of(SIGNING_KEY, next), KEEP_AFTER_REPLACED, CLOCK);
+        MockMvc rotatingMvc = MockMvcBuilders.standaloneSetup(new PublicKeyController(rotating)).build();
+
+        rotatingMvc.perform(get("/.well-known/jwks.json"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.keys", hasSize(2)))
+                .andExpect(jsonPath("$.keys[*].kid").value(containsInAnyOrder("2026-11-key-1", "2026-11-key-2")))
+                .andExpect(jsonPath("$.keys[*].d").isEmpty());
     }
 
     @Test
@@ -91,15 +108,18 @@ class PublicKeyControllerTest {
 
     private static JwtTokenIssuer issuer() {
         JwtProperties properties = new JwtProperties("https://auth.binaydungdung.test", "quick-commerce-api",
-                SIGNING_KEY.keyId(), "unused-here", Duration.ofMinutes(15), Duration.ofDays(30));
-        return new JwtTokenIssuer(properties, SIGNING_KEY, Clock.fixed(NOW, ZoneOffset.UTC));
+                List.of(new JwtProperties.SigningKeyProperties(SIGNING_KEY.keyId(), "unused-here", null)),
+                Duration.ofMinutes(15), Duration.ofDays(30));
+        return new JwtTokenIssuer(properties, ONE_KEY, CLOCK);
     }
 
-    private static KeyPair newKeyPair() {
+    private static JwtSigningKey signingKey(String keyId, Instant activeFrom) {
         try {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(2048);
-            return generator.generateKeyPair();
+            KeyPair keyPair = generator.generateKeyPair();
+            return new JwtSigningKey(keyId, (RSAPrivateCrtKey) keyPair.getPrivate(),
+                    (RSAPublicKey) keyPair.getPublic(), activeFrom);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

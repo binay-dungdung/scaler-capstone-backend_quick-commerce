@@ -6,10 +6,7 @@ import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache;
 import com.binaydungdung.quickcommerce.identity.ratelimit.AuthRateLimits;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimitProperties;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimiter;
-import com.binaydungdung.quickcommerce.identity.security.AccessTokenClaims;
-import com.binaydungdung.quickcommerce.identity.security.AccessTokenDecoder;
-import com.binaydungdung.quickcommerce.identity.security.JwtProperties;
-import com.binaydungdung.quickcommerce.identity.security.JwtSigningKey;
+import com.binaydungdung.quickcommerce.identity.security.*;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,15 +16,22 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 
 import java.time.Clock;
+import java.util.List;
 
 @Configuration
 @EnableConfigurationProperties({JwtProperties.class, SessionCacheProperties.class, RateLimitProperties.class})
 public class IdentityConfiguration {
 
-    /** Read once at startup, so a missing or weak key stops the app before it serves any request. */
+    /**
+     * Read once at startup, so a missing or weak key stops the app before it serves any request. A replaced key is kept
+     * until every token it signed has expired, including the clock skew the decoder allows.
+     */
     @Bean
-    JwtSigningKey jwtSigningKey(JwtProperties properties) {
-        return JwtSigningKey.fromPem(properties.keyId(), properties.privateKey());
+    JwtSigningKeys jwtSigningKeys(JwtProperties properties, Clock clock) {
+        List<JwtSigningKey> keys = properties.signingKeys().stream()
+                .map(key -> JwtSigningKey.fromPem(key.keyId(), key.privateKey(), key.activeFrom()))
+                .toList();
+        return new JwtSigningKeys(keys, properties.accessTokenTtl().plus(AccessTokenDecoder.CLOCK_SKEW), clock);
     }
 
     /** An "ended" entry must outlive every access token of the session, including the clock skew the decoder allows. */
@@ -44,9 +48,9 @@ public class IdentityConfiguration {
     }
 
     @Bean
-    JwtDecoder accessTokenDecoder(JwtProperties properties, JwtSigningKey signingKey, Clock clock,
+    JwtDecoder accessTokenDecoder(JwtProperties properties, JwtSigningKeys signingKeys, Clock clock,
                                   AuthenticationService authenticationService) {
-        return AccessTokenDecoder.create(properties, signingKey, clock, authenticationService);
+        return AccessTokenDecoder.create(properties, signingKeys, clock, authenticationService);
     }
 
     /** Turns the token's "roles" claim into authorities such as ROLE_CUSTOMER. The caller's name is the account id. */

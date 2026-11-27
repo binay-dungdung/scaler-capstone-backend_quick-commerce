@@ -52,8 +52,7 @@ import static org.mockito.Mockito.reset;
 @SpringBootTest(properties = {
         "identity.password.bcrypt-strength=10",
         "identity.jwt.issuer=https://auth.binaydungdung.test",
-        "identity.jwt.audience=quick-commerce-api",
-        "identity.jwt.key-id=test-key"
+        "identity.jwt.audience=quick-commerce-api"
 })
 class AuthenticationServiceDatabaseTest {
 
@@ -63,7 +62,8 @@ class AuthenticationServiceDatabaseTest {
     static void properties(DynamicPropertyRegistry registry) {
         TestPostgres.register(registry);
         TestRedis.register(registry);
-        registry.add("identity.jwt.private-key", AuthenticationServiceDatabaseTest::newPrivateKeyPem);
+        registry.add("identity.jwt.signing-keys[0].key-id", () -> "test-key");
+        registry.add("identity.jwt.signing-keys[0].private-key", AuthenticationServiceDatabaseTest::newPrivateKeyPem);
     }
 
     @Autowired

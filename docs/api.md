@@ -29,7 +29,13 @@ rejected attempt does not count. IPv6 callers share one limit per /64 network.
 ### `identity` — public key set
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/.well-known/jwks.json` | none | The public key that signs access tokens, as a JSON Web Key Set (`application/jwk-set+json`). Cacheable for 15 minutes. Match a token's `kid` header to a key's `kid` |
+| GET | `/.well-known/jwks.json` | none | The public keys that check access tokens, as a JSON Web Key Set (`application/jwk-set+json`). Cacheable for 15 minutes. Pick the key whose `kid` matches the token's `kid` header |
+
+The set usually holds one key. During a key rotation it holds two: the next key appears at least 15 minutes before it
+starts signing, and the previous key stays for 15 minutes 30 seconds after the switch (the access token lifetime plus
+30 seconds of clock skew), so every token it signed can still be checked until it expires. A client that caches the
+set and meets a `kid` it does not have should fetch the set again. A token with no `kid`, or a `kid` that is not in
+the set, gets 401.
 
 ### `customer` — `/api/v1/customer`
 | Method | Path | Auth | Purpose |
