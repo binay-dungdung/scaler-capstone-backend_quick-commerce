@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -90,6 +91,23 @@ class SessionRepositoryTest extends PostgresTestBase {
         repository.revoke(session.getId(), binay, later);
         repository.updateLastUsedAt(session.getId(), later.plusSeconds(60));
         assertThat(repository.findById(session.getId()).orElseThrow().getLastUsedAt()).isEqualTo(later);
+    }
+
+    @Test
+    void activeSessionsAreListedMostRecentlyUsedFirst() {
+        UUID other = saveAccount("other@example.com");
+        Session phone = repository.save(Session.start(binay, ClientInfo.unknown(), NOW));
+        Session laptop = repository.save(Session.start(binay, ClientInfo.unknown(), NOW.plusSeconds(60)));
+        Session tablet = repository.save(Session.start(binay, ClientInfo.unknown(), NOW.plusSeconds(120)));
+        Session loggedOut = repository.save(Session.start(binay, ClientInfo.unknown(), NOW.plusSeconds(180)));
+        repository.save(Session.start(other, ClientInfo.unknown(), NOW.plusSeconds(240)));
+        flushAndClear();
+        repository.updateLastUsedAt(phone.getId(), NOW.plusSeconds(300));
+        repository.revoke(loggedOut.getId(), binay, NOW.plusSeconds(300));
+
+        List<UUID> active = repository.findActiveIdsMostRecentFirst(binay);
+
+        assertThat(active).containsExactly(phone.getId(), tablet.getId(), laptop.getId());
     }
 
     @Test

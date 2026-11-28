@@ -26,6 +26,11 @@ header in seconds. Every allowed attempt counts, successful or not.
 Each limit is a sliding window: the full count can be used at once, and no more than that fits in any one period. A
 rejected attempt does not count. IPv6 callers share one limit per /64 network.
 
+An account can be logged in on at most 10 devices at once. Register or login on an 11th device ends the session that
+was used least recently (by its last refresh). That device's access token gets 401 on its next request and its
+refresh token gets 401 `INVALID_REFRESH_TOKEN`, so the app shows the login screen. The new login's response does not
+change.
+
 ### `identity` — public key set
 | Method | Path | Auth | Purpose |
 |---|---|---|---|

@@ -6,7 +6,11 @@ import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache;
 import com.binaydungdung.quickcommerce.identity.ratelimit.AuthRateLimits;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimitProperties;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimiter;
+import com.binaydungdung.quickcommerce.identity.repository.RefreshTokenRepository;
+import com.binaydungdung.quickcommerce.identity.repository.SessionRepository;
 import com.binaydungdung.quickcommerce.identity.security.*;
+import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
+import com.binaydungdung.quickcommerce.identity.session.SessionProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,7 +23,12 @@ import java.time.Clock;
 import java.util.List;
 
 @Configuration
-@EnableConfigurationProperties({JwtProperties.class, SessionCacheProperties.class, RateLimitProperties.class})
+@EnableConfigurationProperties({
+    JwtProperties.class,
+    SessionCacheProperties.class,
+    RateLimitProperties.class,
+    SessionProperties.class
+})
 public class IdentityConfiguration {
 
     /**
@@ -45,6 +54,14 @@ public class IdentityConfiguration {
     @Bean
     AuthRateLimits authRateLimits(StringRedisTemplate redis, RateLimitProperties limits, Clock clock) {
         return new AuthRateLimits(new RateLimiter(redis, limits.pauseAfterFailure(), clock), limits);
+    }
+
+    /** Runs on a schedule only where scheduling is turned on, which is the server. */
+    @Bean
+    ExpiredSessionCleanup expiredSessionCleanup(SessionRepository sessions, RefreshTokenRepository refreshTokens,
+                                                SessionProperties properties, Clock clock) {
+        return new ExpiredSessionCleanup(sessions, refreshTokens, properties.cleanup().keepFor(),
+                        properties.cleanup().batchSize(), clock);
     }
 
     @Bean

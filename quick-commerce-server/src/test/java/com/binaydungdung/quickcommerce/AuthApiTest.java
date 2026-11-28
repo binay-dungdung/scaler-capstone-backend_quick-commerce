@@ -184,6 +184,26 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
+    void theEleventhDeviceLogsOutTheDeviceUsedLeastRecently() throws Exception {
+        String email = "binay+api-cap@example.com";
+        MvcResult phone = register(email, PASSWORD, "Binay").andExpect(status().isCreated()).andReturn();
+        MvcResult laptop = login(email, PASSWORD).andExpect(status().isOk()).andReturn();
+        MvcResult phoneRefreshed = refresh(field(phone, "$.refreshToken")).andExpect(status().isOk()).andReturn();
+        for (int device = 3; device <= 11; device++) {
+            login(email, PASSWORD).andExpect(status().isOk());
+        }
+
+        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, bearer(laptop)))
+                .andExpect(status().isUnauthorized());
+        refresh(field(laptop, "$.refreshToken")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, bearer(phoneRefreshed)))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM identity.sessions s JOIN identity.accounts a ON a.id = s.account_id
+                WHERE a.email = ? AND s.revoked_at IS NULL""", Integer.class, email)).isEqualTo(10);
+    }
+
+    @Test
     void logoutNeedsAnAccessToken() throws Exception {
         mockMvc.perform(post("/api/v1/auth/logout"))
                 .andExpect(status().isUnauthorized())

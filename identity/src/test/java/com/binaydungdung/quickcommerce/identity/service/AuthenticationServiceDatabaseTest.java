@@ -47,10 +47,12 @@ import static org.mockito.Mockito.reset;
 
 /**
  * Runs the service against real Postgres. The race tests keep the first request's transaction open until the
- * second request is blocked on the same row, which forces the interleaving each race needs on every run.
+ * second request is blocked on the same row, which forces the interleaving each race needs on every run. An account
+ * can have at most two active sessions here.
  */
 @SpringBootTest(properties = {
         "identity.password.bcrypt-strength=10",
+        "identity.sessions.max-active-per-account=2",
         "identity.jwt.issuer=https://auth.binaydungdung.test",
         "identity.jwt.audience=quick-commerce-api"
 })
@@ -216,6 +218,39 @@ class AuthenticationServiceDatabaseTest {
         service.revokeAllSessions(new AccountId(accountId));
 
         assertThat(sessionIds).hasSize(2).allSatisfy(id -> assertThat(cachedStatus(id)).isEqualTo("ended"));
+    }
+
+    @Test
+    void aLoginPastTheCapEndsTheSessionUsedLeastRecently() {
+        TokenPair phone = successOf(service.register(
+                new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
+        successOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
+        UUID laptop = jdbc.queryForObject(
+                "SELECT id FROM identity.sessions ORDER BY created_at DESC LIMIT 1", UUID.class);
+        successOf(service.refresh(new RefreshCommand(phone.refreshToken())));
+
+        successOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
+
+        assertThat(count("identity.sessions WHERE revoked_at IS NULL")).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM identity.sessions WHERE id = ?",
+                Boolean.class, laptop)).isTrue();
+        assertThat(count("identity.refresh_tokens WHERE NOT revoked AND session_id = '" + laptop + "'")).isZero();
+        assertThat(cachedStatus(laptop)).isEqualTo("ended");
+    }
+
+    @Test
+    void twoLoginsAtOnceStillLeaveTheAccountAtTheCap() throws Exception {
+        successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
+        LoginCommand login = new LoginCommand("binay@example.com", "long-enough", PHONE);
+
+        Future<Result<TokenPair, AuthenticationFailure>> second = inOpenTransaction(() -> {
+            successOf(service.login(login));
+            return secondRequest.submit(() -> service.login(login));
+        });
+
+        successOf(second.get(10, TimeUnit.SECONDS));
+        assertThat(count("identity.sessions")).isEqualTo(3);
+        assertThat(count("identity.sessions WHERE revoked_at IS NULL")).isEqualTo(2);
     }
 
     private Map<String, UUID> onlySession() {

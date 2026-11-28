@@ -8,6 +8,7 @@ import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
 import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
 import com.binaydungdung.quickcommerce.identity.api.SessionId;
 import com.binaydungdung.quickcommerce.identity.api.TokenPair;
+import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,10 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor;
+import org.springframework.scheduling.config.FixedDelayTask;
+import org.springframework.scheduling.config.ScheduledTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.scheduling.config.Task;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -28,7 +33,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -136,7 +143,22 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     void identityMigrationsRunAtStartup() {
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM identity.flyway_schema_history WHERE version IS NOT NULL AND success",
-                Integer.class)).isEqualTo(2);
+                Integer.class)).isEqualTo(3);
+    }
+
+    @Test
+    void theSessionCleanupRunsEveryHourStartingAnHourAfterStartup() {
+        String cleanupMethod = ExpiredSessionCleanup.class.getName() + ".runOnSchedule";
+        List<Task> cleanupTasks = context.getBeansOfType(ScheduledTaskHolder.class).values().stream()
+                .flatMap(holder -> holder.getScheduledTasks().stream())
+                .map(ScheduledTask::getTask)
+                .filter(task -> task.getRunnable().toString().equals(cleanupMethod))
+                .toList();
+
+        assertThat(cleanupTasks).singleElement().isInstanceOfSatisfying(FixedDelayTask.class, task -> {
+            assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofHours(1));
+            assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofHours(1));
+        });
     }
 
     @Test

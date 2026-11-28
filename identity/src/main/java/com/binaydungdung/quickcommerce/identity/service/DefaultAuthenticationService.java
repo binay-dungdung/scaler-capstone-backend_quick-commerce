@@ -21,6 +21,7 @@ import com.binaydungdung.quickcommerce.identity.repository.SessionRepository;
 import com.binaydungdung.quickcommerce.identity.security.IssuedAccessToken;
 import com.binaydungdung.quickcommerce.identity.security.PasswordHasher;
 import com.binaydungdung.quickcommerce.identity.security.TokenIssuer;
+import com.binaydungdung.quickcommerce.identity.session.SessionProperties;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.hibernate.exception.ConstraintViolationException;
@@ -55,6 +56,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
     private final TokenIssuer tokenIssuer;
     private final DomainEventPublisher events;
     private final Clock clock;
+    private final int maxActiveSessions;
     private final PasswordHash unknownAccountHash;
 
     public DefaultAuthenticationService(AccountRepository accounts,
@@ -64,7 +66,8 @@ public class DefaultAuthenticationService implements AuthenticationService {
                                         PasswordHasher passwordHasher,
                                         TokenIssuer tokenIssuer,
                                         DomainEventPublisher events,
-                                        Clock clock) {
+                                        Clock clock,
+                                        SessionProperties sessionProperties) {
         this.accounts = accounts;
         this.refreshTokens = refreshTokens;
         this.sessions = sessions;
@@ -73,6 +76,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         this.tokenIssuer = tokenIssuer;
         this.events = events;
         this.clock = clock;
+        this.maxActiveSessions = sessionProperties.maxActivePerAccount();
         this.unknownAccountHash = passwordHasher.hash("unknown-account-placeholder");
     }
 
@@ -220,6 +224,9 @@ public class DefaultAuthenticationService implements AuthenticationService {
     }
 
     private TokenPair startSession(Account account, ClientInfo client) {
+        accounts.lockById(account.getId());
+        makeRoomForNewSession(account.getId());
+
         Instant now = clock.instant();
         Session session = sessions.save(Session.start(account.getId(), client, now));
 
@@ -229,6 +236,17 @@ public class DefaultAuthenticationService implements AuthenticationService {
                 tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt));
 
         return newTokenPair(account, session.getId(), rawRefreshToken, refreshExpiresAt);
+    }
+
+    /**
+     * Ends the least recently used sessions so that, with the new one, the account has at most maxActiveSessions.
+     * The caller holds the account lock, so a login running at the same time cannot count the same sessions.
+     */
+    private void makeRoomForNewSession(UUID accountId) {
+        List<UUID> active = sessions.findActiveIdsMostRecentFirst(accountId);
+        active.stream()
+            .skip(maxActiveSessions - 1)
+            .forEach(sessionId -> endSession(accountId, sessionId));
     }
 
     private boolean endSession(UUID accountId, UUID sessionId) {

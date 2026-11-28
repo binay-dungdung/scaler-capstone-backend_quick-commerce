@@ -21,6 +21,7 @@ import com.binaydungdung.quickcommerce.identity.repository.SessionRepository;
 import com.binaydungdung.quickcommerce.identity.security.IssuedAccessToken;
 import com.binaydungdung.quickcommerce.identity.security.PasswordHasher;
 import com.binaydungdung.quickcommerce.identity.security.TokenIssuer;
+import com.binaydungdung.quickcommerce.identity.session.SessionProperties;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.hibernate.exception.ConstraintViolationException;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -45,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -58,6 +61,7 @@ class DefaultAuthenticationServiceTest {
     private static final PasswordHash HASH = new PasswordHash("hashed");
     private static final PasswordHash UNKNOWN_ACCOUNT_HASH = new PasswordHash("unknown-account-hash");
     private static final ClientInfo PHONE = new ClientInfo("QuickCommerce-Android/3.2", "203.0.113.7");
+    private static final int MAX_ACTIVE_SESSIONS = 3;
 
     @Mock
     private AccountRepository accounts;
@@ -80,7 +84,8 @@ class DefaultAuthenticationServiceTest {
     void setUp() {
         when(passwordHasher.hash("unknown-account-placeholder")).thenReturn(UNKNOWN_ACCOUNT_HASH);
         service = new DefaultAuthenticationService(accounts, refreshTokens, sessions, sessionCache, passwordHasher,
-                tokenIssuer, events, Clock.fixed(NOW, ZoneOffset.UTC));
+                tokenIssuer, events, Clock.fixed(NOW, ZoneOffset.UTC),
+                new SessionProperties(MAX_ACTIVE_SESSIONS, null));
     }
 
     @Test
@@ -136,7 +141,7 @@ class DefaultAuthenticationServiceTest {
         when(accounts.saveAndFlush(any())).thenThrow(violation);
 
         assertThatThrownBy(() -> service.register(
-            new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)))
+                new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)))
                 .isSameAs(violation);
         verifyNoInteractions(events);
     }
@@ -248,6 +253,55 @@ class DefaultAuthenticationServiceTest {
         ArgumentCaptor<Session> saved = ArgumentCaptor.forClass(Session.class);
         verify(sessions, times(2)).save(saved.capture());
         assertThat(saved.getAllValues().get(0).getId()).isNotEqualTo(saved.getAllValues().get(1).getId());
+    }
+
+    @Test
+    void loginAtTheSessionCapEndsTheLeastRecentlyUsedSessions() {
+        Account account = activeAccount();
+        UUID newest = UUID.randomUUID();
+        UUID middle = UUID.randomUUID();
+        UUID older = UUID.randomUUID();
+        UUID oldest = UUID.randomUUID();
+        when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
+        when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        when(sessions.findActiveIdsMostRecentFirst(account.getId())).thenReturn(List.of(newest, middle, older, oldest));
+        when(sessions.revoke(older, account.getId(), NOW)).thenReturn(1);
+        when(sessions.revoke(oldest, account.getId(), NOW)).thenReturn(1);
+        stubSessionSave();
+        stubTokenIssuer("refresh-1");
+
+        successOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
+
+        InOrder order = inOrder(accounts, sessions);
+        order.verify(accounts).lockById(account.getId());
+        order.verify(sessions).findActiveIdsMostRecentFirst(account.getId());
+        order.verify(sessions).revoke(older, account.getId(), NOW);
+        order.verify(sessions).revoke(oldest, account.getId(), NOW);
+        order.verify(sessions).save(any());
+        verify(sessions, never()).revoke(eq(newest), any(), any());
+        verify(sessions, never()).revoke(eq(middle), any(), any());
+        verify(refreshTokens).revokeAllForSession(older);
+        verify(refreshTokens).revokeAllForSession(oldest);
+        verify(sessionCache).rememberEnded(older);
+        verify(sessionCache).rememberEnded(oldest);
+    }
+
+    @Test
+    void loginBelowTheSessionCapEndsNoSession() {
+        Account account = activeAccount();
+        when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
+        when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        when(sessions.findActiveIdsMostRecentFirst(account.getId()))
+                .thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
+        stubSessionSave();
+        stubTokenIssuer("refresh-1");
+
+        successOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
+
+        verify(accounts).lockById(account.getId());
+        verify(sessions, never()).revoke(any(), any(), any());
+        verify(refreshTokens, never()).revokeAllForSession(any());
+        verifyNoInteractions(sessionCache);
     }
 
     @Test
@@ -448,7 +502,7 @@ class DefaultAuthenticationServiceTest {
 
     private static DataIntegrityViolationException constraintViolation(String constraintName) {
         return new DataIntegrityViolationException("could not execute statement",
-            new ConstraintViolationException("insert failed", new SQLException("duplicate key", "23505"), constraintName));
+                new ConstraintViolationException("insert failed", new SQLException("duplicate key", "23505"), constraintName));
     }
 
     private void stubSessionSave() {

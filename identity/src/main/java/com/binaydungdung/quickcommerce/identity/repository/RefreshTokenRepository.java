@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,4 +32,14 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshTokenRecord
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update RefreshTokenRecord t set t.revoked = true where t.accountId = :accountId and t.revoked = false")
     int revokeAllForAccount(@Param("accountId") UUID accountId);
+
+    /** Deletes up to {@code limit} refresh tokens that expired before the cutoff. */
+    @Transactional
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            DELETE FROM identity.refresh_tokens WHERE id IN (
+                SELECT id FROM identity.refresh_tokens
+                WHERE expires_at < :cutoff
+                LIMIT :limit FOR UPDATE SKIP LOCKED)""")
+    int deleteExpiredBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 }

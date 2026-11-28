@@ -51,6 +51,12 @@ identity:
     refresh-token-ttl: P30D
   password:
     bcrypt-strength: 12
+  sessions:
+    max-active-per-account: 10
+    cleanup:
+      interval: PT1H
+      keep-for: P7D
+      batch-size: 1000
   session-cache:
     active-ttl: PT1M
     pause-after-failure: PT5S

@@ -158,6 +158,18 @@ Next time, start them again with :
 docker start quick-commerce-db quick-commerce-redis
 ```
 
+The server deletes expired sessions and refresh tokens every hour (first run one hour after startup), keeping them
+for 7 days after they stopped working. To watch it locally, start the server with a shorter interval and no history:
+
+```shell
+export IDENTITY_SESSIONS_CLEANUP_INTERVAL=PT10S
+export IDENTITY_SESSIONS_CLEANUP_KEEPFOR=PT0S
+```
+
+The log shows `session cleanup deleted sessions=1 refreshTokens=0` after a logout. Unset both variables afterwards.
+The session cap is `IDENTITY_SESSIONS_MAXACTIVEPERACCOUNT` (default 10). As with the key rotation variables, write
+these without dashes.
+
 ## Get an access token
 
 Every endpoint except health, info, the public key set, register, login and refresh needs an access token. Get one by
