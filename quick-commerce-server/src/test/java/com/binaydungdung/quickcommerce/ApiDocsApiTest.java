@@ -1,0 +1,230 @@
+package com.binaydungdung.quickcommerce;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@TestPropertySource(properties = "API_DOCS_ENABLED=true")
+class ApiDocsApiTest extends ServerTestBase {
+
+    private static final List<String> RATE_LIMITED_OPERATIONS = List.of(
+            "POST /api/v1/auth/register",
+            "POST /api/v1/auth/login",
+            "POST /api/v1/auth/refresh");
+    private static final List<String> PUBLIC_OPERATIONS = List.of(
+            "POST /api/v1/auth/register",
+            "POST /api/v1/auth/login",
+            "POST /api/v1/auth/refresh",
+            "GET /.well-known/jwks.json");
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private JsonNode docs;
+
+    @BeforeEach
+    void readDocs() throws Exception {
+        docs = objectMapper.readTree(mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andReturn().getResponse().getContentAsString());
+    }
+
+    @Test
+    void theDocsAreOpenApi3WithoutAnAccessToken() {
+        assertThat(docs.path("openapi").asText()).startsWith("3.0");
+        assertThat(docs.at("/info/title").asText()).isEqualTo("Quick Commerce API");
+    }
+
+    @Test
+    void theSwaggerUiIsServedWithoutAnAccessToken() throws Exception {
+        mockMvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/swagger-ui/index.html"));
+        mockMvc.perform(get("/swagger-ui/index.html"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/v3/api-docs/swagger-config"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void everyAuthEndpointAndThePublicKeySetAreListed() {
+        assertThat(operations()).containsKeys(
+                "POST /api/v1/auth/register",
+                "POST /api/v1/auth/login",
+                "POST /api/v1/auth/refresh",
+                "POST /api/v1/auth/logout",
+                "POST /api/v1/auth/logout-all",
+                "GET /.well-known/jwks.json");
+    }
+
+    @Test
+    void actuatorEndpointsAreNotListed() {
+        assertThat(operations().keySet()).noneMatch(operation -> operation.contains("/actuator"));
+    }
+
+    @Test
+    void accessTokensAreSentAsABearerJwt() {
+        JsonNode scheme = docs.at("/components/securitySchemes/bearerToken");
+
+        assertThat(scheme.path("type").asText()).isEqualTo("http");
+        assertThat(scheme.path("scheme").asText()).isEqualTo("bearer");
+        assertThat(scheme.path("bearerFormat").asText()).isEqualTo("JWT");
+        assertThat(docs.at("/security/0/bearerToken").isArray()).isTrue();
+    }
+
+    @Test
+    void onlyThePublicEndpointsAreDocumentedWithoutAToken() {
+        operations().forEach((name, operation) -> {
+            boolean documentedAsPublic = operation.has("security") && operation.path("security").isEmpty();
+            assertThat(documentedAsPublic).as(name).isEqualTo(PUBLIC_OPERATIONS.contains(name));
+        });
+    }
+
+    @Test
+    void everyOperationHasASummaryATagAndA500() {
+        operations().forEach((name, operation) -> {
+            assertThat(operation.path("summary").asText()).as(name).isNotBlank();
+            assertThat(operation.path("tags").isEmpty()).as(name).isFalse();
+            assertThat(operation.at("/responses/500/content/application~1problem+json/schema/$ref").asText())
+                    .as(name).isEqualTo("#/components/schemas/Problem");
+        });
+    }
+
+    @Test
+    void operationsThatNeedATokenDocumentThe401() {
+        operations().forEach((name, operation) -> {
+            if (!PUBLIC_OPERATIONS.contains(name)) {
+                assertThat(operation.at("/responses/401/headers/WWW-Authenticate").isMissingNode())
+                        .as(name).isFalse();
+            }
+        });
+    }
+
+    @Test
+    void operationsWithABodyDocumentThe400() {
+        operations().forEach((name, operation) -> {
+            if (operation.has("requestBody")) {
+                assertThat(operation.at("/responses/400/content/application~1problem+json").isMissingNode())
+                        .as(name).isFalse();
+            }
+        });
+    }
+
+    @Test
+    void registerLoginAndRefreshReturnATokenPair() {
+        String tokenResponse = "#/components/schemas/TokenResponse";
+
+        assertThat(responseSchema("POST /api/v1/auth/register", "201")).isEqualTo(tokenResponse);
+        assertThat(responseSchema("POST /api/v1/auth/login", "200")).isEqualTo(tokenResponse);
+        assertThat(responseSchema("POST /api/v1/auth/refresh", "200")).isEqualTo(tokenResponse);
+        assertThat(fieldNames(docs.at("/components/schemas/TokenResponse/required"))).containsExactlyInAnyOrder(
+                "tokenType", "accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt");
+    }
+
+    @Test
+    void theErrorCodesOfEachAuthEndpointAreDocumented() {
+        assertThat(description("POST /api/v1/auth/register", "409")).contains("EMAIL_ALREADY_REGISTERED");
+        assertThat(description("POST /api/v1/auth/register", "400")).contains("WEAK_PASSWORD");
+        assertThat(description("POST /api/v1/auth/login", "401")).contains("INVALID_CREDENTIALS");
+        assertThat(description("POST /api/v1/auth/login", "403")).contains("ACCOUNT_LOCKED");
+        assertThat(description("POST /api/v1/auth/refresh", "401")).contains("INVALID_REFRESH_TOKEN");
+        assertThat(operations().get("POST /api/v1/auth/logout").at("/responses/204").isMissingNode()).isFalse();
+    }
+
+    @Test
+    void rateLimitedEndpointsDocumentThe429WithRetryAfter() {
+        for (String name : RATE_LIMITED_OPERATIONS) {
+            JsonNode tooMany = operations().get(name).at("/responses/429");
+            assertThat(tooMany.path("description").asText()).as(name).contains("TOO_MANY_ATTEMPTS");
+            assertThat(tooMany.at("/headers/Retry-After/schema/type").asText()).as(name).isEqualTo("integer");
+        }
+    }
+
+    @Test
+    void requestFieldsAreMarkedRequired() {
+        assertThat(fieldNames(docs.at("/components/schemas/RegisterRequest/required")))
+                .containsExactlyInAnyOrder("email", "password", "displayName");
+        assertThat(fieldNames(docs.at("/components/schemas/LoginRequest/required")))
+                .containsExactlyInAnyOrder("email", "password");
+        assertThat(fieldNames(docs.at("/components/schemas/RefreshRequest/required")))
+                .containsExactly("refreshToken");
+        assertThat(docs.at("/components/schemas/RegisterRequest/properties/email/format").asText())
+                .isEqualTo("email");
+    }
+
+    @Test
+    void theProblemSchemaHasTheStableCode() {
+        JsonNode problem = docs.at("/components/schemas/Problem");
+
+        assertThat(fieldNames(problem.path("required"))).contains("code", "status");
+        assertThat(problem.at("/properties/errors/items/properties").has("field")).isTrue();
+    }
+
+    @Test
+    void everySchemaReferenceResolves() {
+        List<String> references = new ArrayList<>();
+        collectReferences(docs, references);
+
+        assertThat(references).isNotEmpty();
+        assertThat(references).allSatisfy(reference -> {
+            assertThat(reference).startsWith("#/components/schemas/");
+            assertThat(docs.at(reference.substring(1)).isMissingNode()).as(reference).isFalse();
+        });
+    }
+
+    /** Every operation in the document, keyed like "POST /api/v1/auth/login". */
+    private Map<String, JsonNode> operations() {
+        Map<String, JsonNode> operations = new TreeMap<>();
+        docs.path("paths").fields().forEachRemaining(path -> path.getValue().fields().forEachRemaining(
+                method -> operations.put(method.getKey().toUpperCase() + " " + path.getKey(), method.getValue())));
+        return operations;
+    }
+
+    private String responseSchema(String operation, String status) {
+        return operations().get(operation)
+                .at("/responses/" + status + "/content/application~1json/schema/$ref").asText();
+    }
+
+    private String description(String operation, String status) {
+        return operations().get(operation).at("/responses/" + status + "/description").asText();
+    }
+
+    private static List<String> fieldNames(JsonNode array) {
+        List<String> names = new ArrayList<>();
+        array.forEach(name -> names.add(name.asText()));
+        return names;
+    }
+
+    private static void collectReferences(JsonNode node, List<String> references) {
+        if (node.isObject()) {
+            node.fields().forEachRemaining(field -> {
+                if (field.getKey().equals("$ref")) {
+                    references.add(field.getValue().asText());
+                } else {
+                    collectReferences(field.getValue(), references);
+                }
+            });
+        } else if (node.isArray()) {
+            node.forEach(child -> collectReferences(child, references));
+        }
+    }
+}

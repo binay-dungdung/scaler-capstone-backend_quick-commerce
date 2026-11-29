@@ -30,6 +30,17 @@ server:
     remoteip:
       internal-proxies: ${TRUSTED_PROXIES:127\.0\.0\.1|0:0:0:0:0:0:0:1}
 
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
+    version: openapi_3_0
+  default-produces-media-type: application/json
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:false}
+    path: /swagger-ui.html
+  override-with-generic-response: false
+  writer-with-order-by-keys: true
+
 management:
   endpoints:
     web:

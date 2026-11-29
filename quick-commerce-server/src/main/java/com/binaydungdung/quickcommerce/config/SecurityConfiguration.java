@@ -20,17 +20,25 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
  * Rules for every HTTP request. The API is stateless and callers send a bearer access token, so there are no server
  * sessions, no login form, no basic auth and no CSRF tokens. Health and info stay open for load balancers and Kubernetes
  * probes, and register, login and refresh stay open because the caller has no access token yet. The public key set is
- * open too, since other services fetch it to check our tokens. Error dispatches are open so that a public request
- * that fails gets its real error instead of a 401. Every other request needs a valid access token, checked by the
- * decoder from the identity module. A missing or rejected token gets 401 with a WWW-Authenticate: Bearer header.
+ * open too, since other services fetch it to check our tokens. The API docs paths are open, but the docs are served
+ * only when API_DOCS_ENABLED is true, so by default those paths answer 404. Error dispatches are open so that a public
+ * request that fails gets its real error instead of a 401. Every other request needs a valid access token, checked by
+ * the decoder from the identity module. A missing or rejected token gets 401 with a WWW-Authenticate: Bearer header.
  */
 @Configuration
 public class SecurityConfiguration {
 
     static final String[] PUBLIC_AUTH_PATHS = {
-        "/api/v1/auth/register",
-        "/api/v1/auth/login",
-        "/api/v1/auth/refresh"
+            "/api/v1/auth/register",
+            "/api/v1/auth/login",
+            "/api/v1/auth/refresh"
+    };
+
+    static final String[] API_DOCS_PATHS = {
+            "/v3/api-docs",
+            "/v3/api-docs/**",
+            "/swagger-ui.html",
+            "/swagger-ui/**"
     };
 
     @Bean
@@ -46,6 +54,7 @@ public class SecurityConfiguration {
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class, InfoEndpoint.class)).permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_AUTH_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, PublicKeyController.PATH).permitAll()
+                        .requestMatchers(HttpMethod.GET, API_DOCS_PATHS).permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
                 .build();
