@@ -1,7 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.web;
 
-import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
-import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
+import com.binaydungdung.quickcommerce.identity.api.StartRegistrationCommand;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -24,7 +23,7 @@ public record RegisterRequest(
         @NotBlank @Size(max = 100) String displayName
 ) {
 
-    RegisterAccountCommand toCommand(ClientInfo client) {
-        return new RegisterAccountCommand(email, password, displayName, client);
+    StartRegistrationCommand toCommand() {
+        return new StartRegistrationCommand(email, password, displayName);
     }
 }

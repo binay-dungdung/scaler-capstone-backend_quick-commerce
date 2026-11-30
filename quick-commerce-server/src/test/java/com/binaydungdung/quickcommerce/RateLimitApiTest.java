@@ -8,6 +8,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -36,15 +37,16 @@ class RateLimitApiTest extends ServerTestBase {
     }
 
     @Test
-    void theSixthRegisterForOneEmailIsRejectedSoItCannotBeUsedToProbeEmails() throws Exception {
-        register("binay+limit-register@example.com").andExpect(status().isCreated());
-        for (int i = 0; i < 4; i++) {
-            register("binay+limit-register@example.com").andExpect(status().isConflict());
+    void theSixthRegisterForOneEmailIsRejectedSoNobodyCanFloodAnInbox() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            startRegistration("binay+limit-register@example.com", "long-enough", "Binay")
+                    .andExpect(status().isAccepted());
         }
 
-        register("binay+limit-register@example.com")
+        startRegistration("Binay+Limit-Register@Example.com", "long-enough", "Binay")
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"));
+        assertThat(emails.sentTo("binay+limit-register@example.com")).hasSize(5);
     }
 
     @Test
@@ -61,11 +63,6 @@ class RateLimitApiTest extends ServerTestBase {
         return mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"" + email + "\",\"password\":\"not-the-password\"}")
                 .with(from(ip)));
-    }
-
-    private ResultActions register(String email) throws Exception {
-        return mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"" + email + "\",\"password\":\"long-enough\",\"displayName\":\"Binay\"}"));
     }
 
     private ResultActions refresh(String ip) throws Exception {

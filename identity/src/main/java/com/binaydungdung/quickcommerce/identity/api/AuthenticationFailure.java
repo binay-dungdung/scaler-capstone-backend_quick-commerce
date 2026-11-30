@@ -19,4 +19,7 @@ public sealed interface AuthenticationFailure {
 
     record RefreshTokenReuseDetected(AccountId accountId) implements AuthenticationFailure {
     }
+
+    record InvalidOrExpiredRegistrationLink() implements AuthenticationFailure {
+    }
 }

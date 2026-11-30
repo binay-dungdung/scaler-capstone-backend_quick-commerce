@@ -11,7 +11,7 @@ import org.springframework.http.ResponseEntity;
 import java.time.Duration;
 
 /**
- * Turns a failed register, login or refresh into an RFC 9457 problem response with a stable "code" that clients can switch on.
+ * Turns a failed registration, login or refresh into an RFC 9457 problem response with a stable "code" that clients can switch on.
  * Wrong password and unknown email share one response so the API does not reveal which emails have accounts.
  * A reused refresh token gets the same response as an invalid one: in both cases the client must log in again, and the
  * details go to the log for monitoring instead.
@@ -43,6 +43,10 @@ final class AuthenticationFailureResponses {
         if (failure instanceof AuthenticationFailure.RefreshTokenReuseDetected reuse) {
             log.warn("Refresh token reuse detected for account {}; its session was ended", reuse.accountId().value());
             return invalidRefreshToken();
+        }
+        if (failure instanceof AuthenticationFailure.InvalidOrExpiredRegistrationLink) {
+            return problem(HttpStatus.BAD_REQUEST, "INVALID_REGISTRATION_LINK",
+                    "This registration link is invalid, used, replaced or expired. Register again to get a new one");
         }
         throw new IllegalStateException("No HTTP response defined for " + failure.getClass().getName());
     }

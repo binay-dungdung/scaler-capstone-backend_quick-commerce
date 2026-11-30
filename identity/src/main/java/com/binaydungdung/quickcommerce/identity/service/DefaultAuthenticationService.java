@@ -1,14 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.service;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.identity.api.AuthenticationFailure;
-import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
-import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
-import com.binaydungdung.quickcommerce.identity.api.LoginCommand;
-import com.binaydungdung.quickcommerce.identity.api.RefreshCommand;
-import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
-import com.binaydungdung.quickcommerce.identity.api.SessionId;
-import com.binaydungdung.quickcommerce.identity.api.TokenPair;
+import com.binaydungdung.quickcommerce.identity.api.*;
 import com.binaydungdung.quickcommerce.identity.api.event.AccountRegistered;
 import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
@@ -20,6 +12,7 @@ import com.binaydungdung.quickcommerce.identity.repository.RefreshTokenRepositor
 import com.binaydungdung.quickcommerce.identity.repository.SessionRepository;
 import com.binaydungdung.quickcommerce.identity.security.IssuedAccessToken;
 import com.binaydungdung.quickcommerce.identity.security.PasswordHasher;
+import com.binaydungdung.quickcommerce.identity.security.PasswordRules;
 import com.binaydungdung.quickcommerce.identity.security.TokenIssuer;
 import com.binaydungdung.quickcommerce.identity.session.SessionProperties;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
@@ -33,7 +26,6 @@ import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -44,8 +36,6 @@ import java.util.UUID;
 @Transactional
 public class DefaultAuthenticationService implements AuthenticationService {
 
-    static final int MIN_PASSWORD_LENGTH = 8;
-    static final int MAX_PASSWORD_BYTES = 72;
     static final String UNIQUE_EMAIL_CONSTRAINT = "uq_accounts_email";
 
     private final AccountRepository accounts;
@@ -59,15 +49,17 @@ public class DefaultAuthenticationService implements AuthenticationService {
     private final int maxActiveSessions;
     private final PasswordHash unknownAccountHash;
 
-    public DefaultAuthenticationService(AccountRepository accounts,
-                                        RefreshTokenRepository refreshTokens,
-                                        SessionRepository sessions,
-                                        SessionStatusCache sessionCache,
-                                        PasswordHasher passwordHasher,
-                                        TokenIssuer tokenIssuer,
-                                        DomainEventPublisher events,
-                                        Clock clock,
-                                        SessionProperties sessionProperties) {
+    public DefaultAuthenticationService(
+        AccountRepository accounts,
+        RefreshTokenRepository refreshTokens,
+        SessionRepository sessions,
+        SessionStatusCache sessionCache,
+        PasswordHasher passwordHasher,
+        TokenIssuer tokenIssuer,
+        DomainEventPublisher events,
+        Clock clock,
+        SessionProperties sessionProperties
+    ) {
         this.accounts = accounts;
         this.refreshTokens = refreshTokens;
         this.sessions = sessions;
@@ -82,22 +74,27 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
     @Override
     public Result<TokenPair, AuthenticationFailure> register(RegisterAccountCommand command) {
-        if (command.rawPassword() == null || command.rawPassword().length() < MIN_PASSWORD_LENGTH) {
-            return Result.failure(new AuthenticationFailure.WeakPassword(
-                    "Password must be at least " + MIN_PASSWORD_LENGTH + " characters"));
+        Optional<AuthenticationFailure.WeakPassword> weak = PasswordRules.check(command.rawPassword());
+        if (weak.isPresent()) {
+            return Result.failure(weak.get());
         }
-        if (command.rawPassword().getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
-            return Result.failure(new AuthenticationFailure.WeakPassword(
-                    "Password must be at most " + MAX_PASSWORD_BYTES + " bytes"));
-        }
-        String email = Account.normaliseEmail(command.email());
+        return registerWithPasswordHash(command.email(), passwordHasher.hash(command.rawPassword()),
+            command.displayName(), command.client());
+    }
+
+    /**
+     * Creates the account with a password that was checked and hashed earlier, and logs it in. Registration uses this
+     * once the emailed link is opened. It is not on AuthenticationService because no other module has a hash to pass.
+     */
+    public Result<TokenPair, AuthenticationFailure> registerWithPasswordHash(
+            String rawEmail, PasswordHash passwordHash, String displayName, ClientInfo client
+    ) {
+        String email = Account.normaliseEmail(rawEmail);
         if (accounts.existsByEmail(email)) {
             return Result.failure(new AuthenticationFailure.EmailAlreadyRegistered(email));
         }
-
         Instant now = clock.instant();
-        Account account = Account.register(email, passwordHasher.hash(command.rawPassword()),
-                command.displayName(), now);
+        Account account = Account.register(email, passwordHash, displayName, now);
         try {
             accounts.saveAndFlush(account);
         } catch (DataIntegrityViolationException e) {
@@ -109,8 +106,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         }
         events.publish(AccountRegistered.of(new AccountId(account.getId()), account.getEmail(),
                 account.getDisplayName(), now));
-
-        return Result.success(startSession(account, command.client()));
+        return Result.success(startSession(account, client));
     }
 
     @Override

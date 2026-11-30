@@ -26,35 +26,36 @@ class ClientAddressApiTest extends ServerTestBase {
     private JdbcTemplate jdbc;
 
     @Test
-    void withoutAProxyHeaderTheClientIsTheConnectingAddress() {
+    void withoutAProxyHeaderTheClientIsTheConnectingAddress() throws Exception {
         register("binay+address-direct@example.com", null);
 
         assertThat(sessionIp("binay+address-direct@example.com")).isEqualTo("127.0.0.1");
     }
 
     @Test
-    void behindATrustedProxyTheClientIsTheAddressTheProxyAdded() {
+    void behindATrustedProxyTheClientIsTheAddressTheProxyAdded() throws Exception {
         register("binay+address-proxied@example.com", "203.0.113.9");
 
         assertThat(sessionIp("binay+address-proxied@example.com")).isEqualTo("203.0.113.9");
     }
 
     @Test
-    void addressesTheClientPutInFrontOfTheProxysEntryAreIgnored() {
+    void addressesTheClientPutInFrontOfTheProxysEntryAreIgnored() throws Exception {
         register("binay+address-spoofed@example.com", "198.51.100.1, 203.0.113.10");
 
         assertThat(sessionIp("binay+address-spoofed@example.com")).isEqualTo("203.0.113.10");
     }
 
-    private void register(String email, String forwardedFor) {
+    /** The session is started by the confirm step, so only that request carries the proxy header. */
+    private void register(String email, String forwardedFor) throws Exception {
+        String token = registrationToken(email, "long-enough", "Binay");
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         if (forwardedFor != null) {
             headers.set("X-Forwarded-For", forwardedFor);
         }
-        String body = "{\"email\":\"" + email + "\",\"password\":\"long-enough\",\"displayName\":\"Binay\"}";
-        ResponseEntity<String> response =
-                http.postForEntity("/api/v1/auth/register", new HttpEntity<>(body, headers), String.class);
+        ResponseEntity<String> response = http.postForEntity("/api/v1/auth/register/confirm",
+                new HttpEntity<>(confirmRegistrationJson(token), headers), String.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     }
 

@@ -4,6 +4,10 @@ import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 
 public interface AuthenticationService {
 
+    /**
+     * Creates the account and logs it in. The caller must have checked that the person owns the email, which
+     * {@link RegistrationService} does with the emailed link. The HTTP API never calls this directly.
+     */
     Result<TokenPair, AuthenticationFailure> register(RegisterAccountCommand command);
 
     Result<TokenPair, AuthenticationFailure> login(LoginCommand command);

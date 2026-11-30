@@ -1,11 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.web;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.identity.api.AuthenticationFailure;
-import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
-import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
-import com.binaydungdung.quickcommerce.identity.api.SessionId;
-import com.binaydungdung.quickcommerce.identity.api.TokenPair;
+import com.binaydungdung.quickcommerce.identity.api.*;
 import com.binaydungdung.quickcommerce.identity.ratelimit.AuthRateLimits;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimiter.Decision;
 import com.binaydungdung.quickcommerce.identity.security.AccessTokenClaims;
@@ -33,10 +28,10 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * Register, login and refresh are open to anyone, so each is rate limited before it reaches the service. Logout and
- * logout-all need the caller's access token and act on the account and session named in it, never on ids sent in the
- * body. The caller's IP is the request's remote address, which the server sets from X-Forwarded-For only when the
- * request came through a trusted proxy.
+ * Register, confirming a registration, login and refresh are open to anyone, so each is rate limited before it
+ * reaches the service. Logout and logout-all need the caller's access token and act on the account and session named
+ * in it, never on ids sent in the body. The caller's IP is the request's remote address, which the server sets from
+ * X-Forwarded-For only when the request came through a trusted proxy.
  */
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -44,22 +39,29 @@ import java.util.function.Supplier;
 public class AuthController {
 
     private final AuthenticationService authenticationService;
+    private final RegistrationService registrationService;
     private final AuthRateLimits rateLimits;
 
-    public AuthController(AuthenticationService authenticationService, AuthRateLimits rateLimits) {
+    public AuthController(AuthenticationService authenticationService, RegistrationService registrationService, AuthRateLimits rateLimits) {
         this.authenticationService = authenticationService;
+        this.registrationService = registrationService;
         this.rateLimits = rateLimits;
     }
 
     @PostMapping("/register")
-    @Operation(summary = "Register a customer account",
-        description = "Creates the account and starts a session on this device. Rate limited per IP and per email.")
+    @Operation(
+        summary = "Register a customer account",
+        description = """
+            Stores the registration and emails a link that confirms the email. The account is created, and \
+            can log in, only once that link is opened. The answer is the same whether or not the email \
+            already has an account, so it cannot be used to find out who has one; an email that has an \
+            account gets a note saying so instead of a link. Registering again before confirming replaces \
+            the earlier registration, so only the newest link works. Rate limited per IP and per email. \
+        """
+    )
     @SecurityRequirements
-    @ApiResponse(responseCode = "201", description = "Account created and logged in",
-        content = @Content(schema = @Schema(implementation = TokenResponse.class)))
+    @ApiResponse(responseCode = "202", description = "Accepted; an email goes to the address", content = @Content)
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST or WEAK_PASSWORD",
-        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
-    @ApiResponse(responseCode = "409", description = "EMAIL_ALREADY_REGISTERED",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     @ApiResponse(responseCode = "429", description = "TOO_MANY_ATTEMPTS",
         headers = @Header(name = HttpHeaders.RETRY_AFTER, description = "Seconds to wait before trying again",
@@ -67,7 +69,34 @@ public class AuthController {
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request, HttpServletRequest http) {
         return ifAllowed(rateLimits.register(http.getRemoteAddr(), request.email()),
-                () -> respond(authenticationService.register(request.toCommand(clientInfo(http))), HttpStatus.CREATED));
+            () -> registrationService.startRegistration(request.toCommand()).<ResponseEntity<?>>fold(
+                started -> ResponseEntity.accepted().build(),
+                AuthenticationFailureResponses::of));
+    }
+
+    @PostMapping("/register/confirm")
+    @Operation(summary = "Confirm the email with the emailed link",
+        description = """
+            Creates the account registered with this link and starts a session on this device. A link works \
+            once and only until it expires. Rate limited per IP.""")
+    @SecurityRequirements
+    @ApiResponse(responseCode = "201", description = "Account created and logged in",
+        content = @Content(schema = @Schema(implementation = TokenResponse.class)))
+    @ApiResponse(responseCode = "400",
+        description = "VALIDATION_FAILED, MALFORMED_REQUEST or INVALID_REGISTRATION_LINK",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    @ApiResponse(responseCode = "409",
+        description = "EMAIL_ALREADY_REGISTERED: the email got an account after this link was sent",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    @ApiResponse(responseCode = "429", description = "TOO_MANY_ATTEMPTS",
+        headers = @Header(name = HttpHeaders.RETRY_AFTER, description = "Seconds to wait before trying again",
+            schema = @Schema(type = "integer")),
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    public ResponseEntity<?> confirmRegistration(
+            @Valid @RequestBody ConfirmRegistrationRequest request, HttpServletRequest http) {
+        return ifAllowed(rateLimits.confirmRegistration(http.getRemoteAddr()),
+            () -> respond(registrationService.confirmRegistration(request.toCommand(clientInfo(http))),
+                HttpStatus.CREATED));
     }
 
     @PostMapping("/login")

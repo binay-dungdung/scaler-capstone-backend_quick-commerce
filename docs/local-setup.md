@@ -183,13 +183,31 @@ Every endpoint except health, info, the public key set, register, login and refr
 registering once and then logging in. These commands use `jq`, which ships with macOS 15. Without it, copy the
 values from the JSON by hand.
 
-Register (only once; later runs answer 409 because the email is taken):
+Start the server with email logging at DEBUG, so the link is printed in the log (no email is really sent yet):
 
 ```shell
-curl -s -X POST http://localhost:8080/api/v1/auth/register \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"binay@example.com","password":"long-enough","displayName":"Binay"}'
+LOGGING_LEVEL_COM_BINAYDUNGDUNG_QUICKCOMMERCE_IDENTITY_EMAIL=DEBUG mvn -pl quick-commerce-server spring-boot:run
 ```
+`
+Register (answers 202 with no body every time; if the email already has an account, the log shows a "You already have a 
+Quick Commerce account" email instead of a link):
+
+```shell
+curl -i -X POST http://localhost:8080/api/v1/auth/register \
+-H 'Content-Type: application/json' \
+-d '{"email":"binay@example.com","password":"long-enough","displayName":"Binay"}'
+```
+
+Copy the part after #token= from the link in the log and confirm (answers 201 with a token pair):
+
+```shell
+curl -s -X POST http://localhost:8080/api/v1/auth/register/confirm \
+-H 'Content-Type: application/json' \
+-d '{"token":"PASTE_TOKEN"}'
+```
+
+The link in the log starts with http://localhost:3000/register/confirm, the page a web app will have. Set REGISTRATION_LINK_URL 
+to change it. Also add /register/confirm to the list of endpoints that need no access token, and to the rate limit sentence.
 
 Log in and keep both tokens:
 

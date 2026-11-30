@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce;
 
+import com.binaydungdung.quickcommerce.identity.email.EmailMessage;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +32,56 @@ class AuthApiTest extends ServerTestBase {
     private JdbcTemplate jdbc;
 
     @Test
-    void registerReturnsATokenPairThatIsNeverCached() throws Exception {
+    void registerAnswersTheSameWhetherOrNotTheEmailHasAnAccount() throws Exception {
+        register("binay+api-taken@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
+
+        MvcResult taken = startRegistration("Binay+Api-Taken@Example.com", PASSWORD, "Binay")
+                .andExpect(status().isAccepted()).andReturn();
+        MvcResult fresh = startRegistration("binay+api-fresh@example.com", PASSWORD, "Binay")
+                .andExpect(status().isAccepted()).andReturn();
+
+        assertThat(taken.getResponse().getContentAsString()).isEmpty();
+        assertThat(fresh.getResponse().getContentAsString()).isEmpty();
+        assertThat(emails.sentTo("binay+api-taken@example.com")).extracting(EmailMessage::subject)
+                .last().isEqualTo("You already have a Quick Commerce account");
+        assertThat(emails.sentTo("binay+api-fresh@example.com")).extracting(EmailMessage::subject)
+                .containsExactly("Confirm your email for Quick Commerce");
+    }
+
+    @Test
+    void registerWithBadFieldsListsEveryFieldAndNeverEchoesThePassword() throws Exception {
+        startRegistration("not-an-email", "x".repeat(300), " ")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[*].field").value(containsInAnyOrder(
+                        "email", "password", "displayName")))
+                .andExpect(content().string(not(containsString("xxxxxxxx"))));
+    }
+
+    @Test
+    void aShortPasswordIsAWeakPasswordAndNoEmailIsSent() throws Exception {
+        startRegistration("binay+api-weak@example.com", "short", "Binay")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("WEAK_PASSWORD"));
+
+        assertThat(emails.sentTo("binay+api-weak@example.com")).isEmpty();
+    }
+
+    @Test
+    void nobodyCanLogInUntilTheLinkIsOpened() throws Exception {
+        String token = registrationToken("binay+api-pending@example.com", PASSWORD, "Binay");
+
+        login("binay+api-pending@example.com", PASSWORD)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+
+        confirmRegistration(token).andExpect(status().isCreated());
+        login("binay+api-pending@example.com", PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test
+    void confirmingARegistrationReturnsATokenPairThatIsNeverCached() throws Exception {
         register("binay+api-register@example.com", PASSWORD, "Binay")
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -44,30 +94,43 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void registerWithBadFieldsListsEveryFieldAndNeverEchoesThePassword() throws Exception {
-        register("not-an-email", "x".repeat(300), " ")
+    void registeringAgainReplacesThePasswordAndOnlyTheNewestLinkWorks() throws Exception {
+        String first = registrationToken("binay+api-again@example.com", "first-password", "Binay");
+        String second = registrationToken("binay+api-again@example.com", "second-password", "Binay");
+
+        confirmRegistration(first)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REGISTRATION_LINK"));
+        confirmRegistration(second).andExpect(status().isCreated());
+
+        login("binay+api-again@example.com", "first-password").andExpect(status().isUnauthorized());
+        login("binay+api-again@example.com", "second-password").andExpect(status().isOk());
+    }
+
+    @Test
+    void aLinkWorksOnlyOnce() throws Exception {
+        String token = registrationToken("binay+api-once@example.com", PASSWORD, "Binay");
+        confirmRegistration(token).andExpect(status().isCreated());
+
+        confirmRegistration(token)
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors[*].field").value(containsInAnyOrder(
-                        "displayName", "email", "password")))
-                .andExpect(content().string(not(containsString("xxxxxxxx"))));
+                .andExpect(jsonPath("$.code").value("INVALID_REGISTRATION_LINK"));
     }
 
     @Test
-    void registerWithAShortPasswordIsAWeakPassword() throws Exception {
-        register("binay+api-weak@example.com", "short", "Binay")
+    void aMadeUpTokenIsAnInvalidLink() throws Exception {
+        confirmRegistration("made-up-token")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("WEAK_PASSWORD"));
+                .andExpect(jsonPath("$.code").value("INVALID_REGISTRATION_LINK"));
     }
 
     @Test
-    void registeringTheSameEmailTwiceIsAConflictWhateverTheCase() throws Exception {
-        register("binay+api-twice@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
-
-        register("Binay+Api-Twice@Example.com", PASSWORD, "Binay")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_REGISTERED"));
+    void confirmWithoutATokenIsAValidationFailure() throws Exception {
+        confirmRegistration(" ")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[*].field").value(containsInAnyOrder("token")));
     }
 
     @Test
@@ -220,14 +283,16 @@ class AuthApiTest extends ServerTestBase {
 
     @Test
     void theSessionRemembersTheClientsUserAgentAndAddress() throws Exception {
-        mockMvc.perform(post("/api/v1/auth/register")
+        String token = registrationToken("binay+api-device@example.com", PASSWORD, "Binay");
+
+        mockMvc.perform(post("/api/v1/auth/register/confirm")
                         .contentType(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.USER_AGENT, "QuickCommerce-Android/1.0")
                         .with(request -> {
                             request.setRemoteAddr("203.0.113.7");
                             return request;
                         })
-                        .content(registerJson("binay+api-device@example.com", PASSWORD, "Binay")))
+                        .content(confirmRegistrationJson(token)))
                 .andExpect(status().isCreated());
 
         assertThat(jdbc.queryForMap("""
@@ -235,12 +300,6 @@ class AuthApiTest extends ServerTestBase {
                 JOIN identity.accounts a ON a.id = s.account_id WHERE a.email = ?""", "binay+api-device@example.com"))
                 .containsEntry("user_agent", "QuickCommerce-Android/1.0")
                 .containsEntry("ip_address", "203.0.113.7");
-    }
-
-    private ResultActions register(String email, String password, String displayName) throws Exception {
-        return mockMvc.perform(post("/api/v1/auth/register")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(registerJson(email, password, displayName)));
     }
 
     private ResultActions login(String email, String password) throws Exception {
@@ -255,11 +314,6 @@ class AuthApiTest extends ServerTestBase {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"refreshToken": "%s"}""".formatted(refreshToken)));
-    }
-
-    private static String registerJson(String email, String password, String displayName) {
-        return """
-                {"email": "%s", "password": "%s", "displayName": "%s"}""".formatted(email, password, displayName);
     }
 
     private static String bearer(MvcResult tokens) throws Exception {

@@ -1,10 +1,18 @@
 package com.binaydungdung.quickcommerce;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -13,19 +21,26 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 /**
  * Starts one Postgres container, one Redis container and one app context, shared by every server test class. Every
- * MockMvc request comes from 127.0.0.1, so the per-IP limits for register and login are raised here; per-email limits
- * and the refresh limit keep their real values. The app runs mid-rotation: {@link #SIGNING_KEY_ID} signs, and
- * {@link #NEXT_KEY_ID} is published but starts signing only in 2100.
+ * MockMvc request comes from 127.0.0.1, so the per-IP limits for register, confirming a registration and login are
+ * raised here; per-email limits and the refresh limit keep their real values. Emails are kept by
+ * {@link RecordingEmailSender} instead of being sent, so a test registers the way a person does: it registers, reads
+ * the token from the emailed link and confirms the registration with it. The app runs mid-rotation:
+ * {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is published but starts signing only in 2100.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @TestPropertySource(properties = {
     "identity.password.bcrypt-strength=10",
     "identity.rate-limit.register-per-ip.requests=1000",
+    "identity.rate-limit.confirm-registration-per-ip.requests=1000",
     "identity.rate-limit.login-per-ip.requests=1000"
 })
+@Import(ServerTestBase.TestEmail.class)
 abstract class ServerTestBase {
 
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -38,6 +53,11 @@ abstract class ServerTestBase {
         POSTGRES.start();
         REDIS.start();
     }
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    RecordingEmailSender emails;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -62,6 +82,46 @@ abstract class ServerTestBase {
             return "-----BEGIN PRIVATE KEY-----\n" + base64 + "\n-----END PRIVATE KEY-----\n";
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /** Registers, confirms with the emailed link and returns the answer of the confirm request. */
+    ResultActions register(String email, String password, String displayName) throws Exception {
+        return confirmRegistration(registrationToken(email, password, displayName));
+    }
+
+    /** Registers and returns the token from the emailed link. */
+    String registrationToken(String email, String password, String displayName) throws Exception {
+        startRegistration(email, password, displayName).andExpect(status().isAccepted());
+        return emails.lastTokenSentTo(email);
+    }
+
+    ResultActions startRegistration(String email, String password, String displayName) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email": "%s", "password": "%s", "displayName": "%s"}"""
+                        .formatted(email, password, displayName)));
+    }
+
+    ResultActions confirmRegistration(String token) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/register/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(confirmRegistrationJson(token)));
+    }
+
+    static String confirmRegistrationJson(String token) {
+        return """
+                {"token": "%s"}""".formatted(token);
+    }
+
+    @TestConfiguration
+    static class TestEmail {
+
+        @Bean
+        @Primary
+        RecordingEmailSender recordingEmailSender() {
+            return new RecordingEmailSender();
         }
     }
 }

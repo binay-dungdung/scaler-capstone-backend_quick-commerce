@@ -1,20 +1,14 @@
 package com.binaydungdung.quickcommerce;
 
 import com.binaydungdung.quickcommerce.event.LoggingDomainEventPublisher;
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.identity.api.AuthenticationFailure;
-import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
-import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
-import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
-import com.binaydungdung.quickcommerce.identity.api.SessionId;
-import com.binaydungdung.quickcommerce.identity.api.TokenPair;
+import com.binaydungdung.quickcommerce.identity.api.*;
+import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
+import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,15 +20,9 @@ import org.springframework.scheduling.config.Task;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.testcontainers.containers.PostgreSQLContainer;
 
-import java.security.KeyPairGenerator;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -42,9 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class QuickCommerceApplicationTest extends ServerTestBase {
 
@@ -150,22 +136,22 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     void identityMigrationsRunAtStartup() {
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM identity.flyway_schema_history WHERE version IS NOT NULL AND success",
-                Integer.class)).isEqualTo(3);
+                Integer.class)).isEqualTo(4);
     }
 
     @Test
     void theSessionCleanupRunsEveryHourStartingAnHourAfterStartup() {
-        String cleanupMethod = ExpiredSessionCleanup.class.getName() + ".runOnSchedule";
-        List<Task> cleanupTasks = context.getBeansOfType(ScheduledTaskHolder.class).values().stream()
-                .flatMap(holder -> holder.getScheduledTasks().stream())
-                .map(ScheduledTask::getTask)
-                .filter(task -> task.getRunnable().toString().equals(cleanupMethod))
-                .toList();
+        assertRunsEveryHourStartingAnHourAfterStartup(ExpiredSessionCleanup.class.getName() + ".runOnSchedule");
+    }
 
-        assertThat(cleanupTasks).singleElement().isInstanceOfSatisfying(FixedDelayTask.class, task -> {
-            assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofHours(1));
-            assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofHours(1));
-        });
+    @Test
+    void thePendingRegistrationCleanupRunsEveryHourStartingAnHourAfterStartup() {
+        assertRunsEveryHourStartingAnHourAfterStartup(PendingRegistrationCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void theAppLogsEmailsUntilAnEmailProviderIsConnected() {
+        assertThat(context.getBean("emailSender")).isInstanceOf(LoggingEmailSender.class);
     }
 
     @Test
@@ -181,6 +167,19 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void eventsArePublishedThroughTheLoggingPublisher() {
         assertThat(domainEventPublisher).isInstanceOf(LoggingDomainEventPublisher.class);
+    }
+
+    private void assertRunsEveryHourStartingAnHourAfterStartup(String scheduledMethod) {
+        List<Task> tasks = context.getBeansOfType(ScheduledTaskHolder.class).values().stream()
+                .flatMap(holder -> holder.getScheduledTasks().stream())
+                .map(ScheduledTask::getTask)
+                .filter(task -> task.getRunnable().toString().equals(scheduledMethod))
+                .toList();
+
+        assertThat(tasks).as(scheduledMethod).singleElement().isInstanceOfSatisfying(FixedDelayTask.class, task -> {
+            assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofHours(1));
+            assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofHours(1));
+        });
     }
 
     private String registerAndGetAccessToken(String email) {

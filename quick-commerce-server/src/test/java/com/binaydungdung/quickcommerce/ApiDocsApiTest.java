@@ -25,10 +25,12 @@ class ApiDocsApiTest extends ServerTestBase {
 
     private static final List<String> RATE_LIMITED_OPERATIONS = List.of(
             "POST /api/v1/auth/register",
+            "POST /api/v1/auth/register/confirm",
             "POST /api/v1/auth/login",
             "POST /api/v1/auth/refresh");
     private static final List<String> PUBLIC_OPERATIONS = List.of(
             "POST /api/v1/auth/register",
+            "POST /api/v1/auth/register/confirm",
             "POST /api/v1/auth/login",
             "POST /api/v1/auth/refresh",
             "GET /.well-known/jwks.json");
@@ -69,6 +71,7 @@ class ApiDocsApiTest extends ServerTestBase {
     void everyAuthEndpointAndThePublicKeySetAreListed() {
         assertThat(operations()).containsKeys(
                 "POST /api/v1/auth/register",
+                "POST /api/v1/auth/register/confirm",
                 "POST /api/v1/auth/login",
                 "POST /api/v1/auth/refresh",
                 "POST /api/v1/auth/logout",
@@ -130,10 +133,18 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void registerLoginAndRefreshReturnATokenPair() {
+    void registerAnswers202WithoutABody() {
+        JsonNode accepted = operations().get("POST /api/v1/auth/register").at("/responses/202");
+
+        assertThat(accepted.isMissingNode()).isFalse();
+        assertThat(accepted.has("content")).isFalse();
+    }
+
+    @Test
+    void confirmingARegistrationLoginAndRefreshReturnATokenPair() {
         String tokenResponse = "#/components/schemas/TokenResponse";
 
-        assertThat(responseSchema("POST /api/v1/auth/register", "201")).isEqualTo(tokenResponse);
+        assertThat(responseSchema("POST /api/v1/auth/register/confirm", "201")).isEqualTo(tokenResponse);
         assertThat(responseSchema("POST /api/v1/auth/login", "200")).isEqualTo(tokenResponse);
         assertThat(responseSchema("POST /api/v1/auth/refresh", "200")).isEqualTo(tokenResponse);
         assertThat(fieldNames(docs.at("/components/schemas/TokenResponse/required"))).containsExactlyInAnyOrder(
@@ -142,8 +153,10 @@ class ApiDocsApiTest extends ServerTestBase {
 
     @Test
     void theErrorCodesOfEachAuthEndpointAreDocumented() {
-        assertThat(description("POST /api/v1/auth/register", "409")).contains("EMAIL_ALREADY_REGISTERED");
+        assertThat(operations().get("POST /api/v1/auth/register").at("/responses/409").isMissingNode()).isTrue();
         assertThat(description("POST /api/v1/auth/register", "400")).contains("WEAK_PASSWORD");
+        assertThat(description("POST /api/v1/auth/register/confirm", "400")).contains("INVALID_REGISTRATION_LINK");
+        assertThat(description("POST /api/v1/auth/register/confirm", "409")).contains("EMAIL_ALREADY_REGISTERED");
         assertThat(description("POST /api/v1/auth/login", "401")).contains("INVALID_CREDENTIALS");
         assertThat(description("POST /api/v1/auth/login", "403")).contains("ACCOUNT_LOCKED");
         assertThat(description("POST /api/v1/auth/refresh", "401")).contains("INVALID_REFRESH_TOKEN");
@@ -163,6 +176,8 @@ class ApiDocsApiTest extends ServerTestBase {
     void requestFieldsAreMarkedRequired() {
         assertThat(fieldNames(docs.at("/components/schemas/RegisterRequest/required")))
                 .containsExactlyInAnyOrder("email", "password", "displayName");
+        assertThat(fieldNames(docs.at("/components/schemas/ConfirmRegistrationRequest/required")))
+                .containsExactly("token");
         assertThat(fieldNames(docs.at("/components/schemas/LoginRequest/required")))
                 .containsExactlyInAnyOrder("email", "password");
         assertThat(fieldNames(docs.at("/components/schemas/RefreshRequest/required")))

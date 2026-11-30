@@ -68,6 +68,13 @@ identity:
       interval: PT1H
       keep-for: P7D
       batch-size: 1000
+  registration:
+    link-url: ${REGISTRATION_LINK_URL:http://localhost:3000/register/confirm}
+    link-valid-for: PT24H
+    cleanup:
+      interval: PT1H
+      keep-for: P7D
+      batch-size: 1000
   session-cache:
     active-ttl: PT1M
     pause-after-failure: PT5S
@@ -87,4 +94,7 @@ identity:
     refresh-per-ip:
       requests: 60
       period: PT1M
+    confirm-registration-per-ip:
+      requests: 20
+      period: PT1H
     pause-after-failure: PT5S

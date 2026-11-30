@@ -14,8 +14,8 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * Decides whether a register, login or refresh request may go ahead. Every attempt counts, successful or not. The IP
- * limit is checked first, so a blocked machine does not count against the email.
+ * Decides whether a register, confirm-registration, login or refresh request may go ahead. Every attempt counts,
+ * successful or not. The IP limit is checked first, so a blocked machine does not count against the email.
  *
  * <p>Emails are stored in Redis only as a SHA-256 hash of the normalised email, so key names never hold an address.
  * IPv6 callers are grouped by their /64 network, because one home or phone usually gets a whole /64 and could
@@ -45,6 +45,10 @@ public class AuthRateLimits {
         return byIp.allowed()
                 ? limiter.tryAcquire("login:email:" + emailKey(email), limits.loginPerEmail())
                 : byIp;
+    }
+
+    public Decision confirmRegistration(String ipAddress) {
+        return limiter.tryAcquire("register-confirm:ip:" + addressKey(ipAddress), limits.confirmRegistrationPerIp());
     }
 
     public Decision refresh(String ipAddress) {

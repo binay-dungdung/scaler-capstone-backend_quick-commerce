@@ -18,7 +18,7 @@ class AuthRateLimitsTest {
     private static final Decision DENIED = Decision.denied(Duration.ofSeconds(30));
 
     private final RateLimiter limiter = mock(RateLimiter.class);
-    private final RateLimitProperties limits = new RateLimitProperties(null, null, null, null, null, null);
+    private final RateLimitProperties limits = new RateLimitProperties(null, null, null, null, null, null, null);
     private final AuthRateLimits rateLimits = new AuthRateLimits(limiter, limits);
 
     @Test
@@ -58,6 +58,15 @@ class AuthRateLimitsTest {
         verify(limiter).tryAcquire("register:ip:198.51.100.4", limits.registerPerIp());
         verify(limiter).tryAcquire("register:email:" + AuthRateLimits.emailKey("binay@example.com"),
                 limits.registerPerEmail());
+    }
+
+    @Test
+    void confirmingARegistrationIsLimitedByIpOnly() {
+        when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
+
+        rateLimits.confirmRegistration("198.51.100.4");
+
+        verify(limiter).tryAcquire("register-confirm:ip:198.51.100.4", limits.confirmRegistrationPerIp());
     }
 
     @Test

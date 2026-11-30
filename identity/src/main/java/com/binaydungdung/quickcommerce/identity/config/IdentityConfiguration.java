@@ -3,9 +3,14 @@ package com.binaydungdung.quickcommerce.identity.config;
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
 import com.binaydungdung.quickcommerce.identity.cache.SessionCacheProperties;
 import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache;
+import com.binaydungdung.quickcommerce.identity.email.EmailSender;
+import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
 import com.binaydungdung.quickcommerce.identity.ratelimit.AuthRateLimits;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimitProperties;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimiter;
+import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
+import com.binaydungdung.quickcommerce.identity.registration.RegistrationProperties;
+import com.binaydungdung.quickcommerce.identity.repository.PendingRegistrationRepository;
 import com.binaydungdung.quickcommerce.identity.repository.RefreshTokenRepository;
 import com.binaydungdung.quickcommerce.identity.repository.SessionRepository;
 import com.binaydungdung.quickcommerce.identity.security.*;
@@ -27,7 +32,8 @@ import java.util.List;
     JwtProperties.class,
     SessionCacheProperties.class,
     RateLimitProperties.class,
-    SessionProperties.class
+    SessionProperties.class,
+    RegistrationProperties.class
 })
 public class IdentityConfiguration {
 
@@ -62,6 +68,22 @@ public class IdentityConfiguration {
                                                 SessionProperties properties, Clock clock) {
         return new ExpiredSessionCleanup(sessions, refreshTokens, properties.cleanup().keepFor(),
                         properties.cleanup().batchSize(), clock);
+    }
+
+    /** Runs on a schedule only where scheduling is turned on, which is the server. */
+    @Bean
+    PendingRegistrationCleanup pendingRegistrationCleanup(
+        PendingRegistrationRepository pendingRegistrations,
+        RegistrationProperties properties, Clock clock
+    ) {
+        return new PendingRegistrationCleanup(pendingRegistrations, properties.cleanup().keepFor(),
+            properties.cleanup().batchSize(), clock);
+    }
+
+    /** Nothing is sent until the app is connected to an email provider. See LoggingEmailSender. */
+    @Bean
+    EmailSender emailSender() {
+        return new LoggingEmailSender();
     }
 
     @Bean

@@ -4,10 +4,12 @@ import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationFailure;
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
 import com.binaydungdung.quickcommerce.identity.api.ClientInfo;
+import com.binaydungdung.quickcommerce.identity.api.ConfirmRegistrationCommand;
 import com.binaydungdung.quickcommerce.identity.api.LoginCommand;
 import com.binaydungdung.quickcommerce.identity.api.RefreshCommand;
-import com.binaydungdung.quickcommerce.identity.api.RegisterAccountCommand;
+import com.binaydungdung.quickcommerce.identity.api.RegistrationService;
 import com.binaydungdung.quickcommerce.identity.api.SessionId;
+import com.binaydungdung.quickcommerce.identity.api.StartRegistrationCommand;
 import com.binaydungdung.quickcommerce.identity.api.TokenPair;
 import com.binaydungdung.quickcommerce.identity.ratelimit.AuthRateLimits;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimiter.Decision;
@@ -51,32 +53,58 @@ class AuthControllerTest {
 
     private static final TokenPair TOKENS = new TokenPair("access-token", Instant.parse("2026-11-24T10:15:00Z"),
             "refresh-token", Instant.parse("2026-12-24T10:00:00Z"));
+    private static final String REGISTER_BODY = """
+            {"email": "binay@example.com", "password": "long-enough", "displayName": "Binay"}""";
+    private static final String CONFIRM_BODY = """
+            {"token": "link-token"}""";
 
     @Autowired
     private MockMvc mockMvc;
     @MockitoBean
     private AuthenticationService authenticationService;
     @MockitoBean
+    private RegistrationService registrationService;
+    @MockitoBean
     private AuthRateLimits rateLimits;
 
     @BeforeEach
     void allowEveryRequest() {
         when(rateLimits.register(any(), any())).thenReturn(Decision.ALLOWED);
+        when(rateLimits.confirmRegistration(any())).thenReturn(Decision.ALLOWED);
         when(rateLimits.login(any(), any())).thenReturn(Decision.ALLOWED);
         when(rateLimits.refresh(any())).thenReturn(Decision.ALLOWED);
     }
 
     @Test
-    void registerPassesTheFieldsAndTheClientToTheServiceAndReturns201() throws Exception {
-        when(authenticationService.register(any())).thenReturn(Result.success(TOKENS));
+    void registerStartsARegistrationAndAnswers202WithoutABody() throws Exception {
+        when(registrationService.startRegistration(any())).thenReturn(Result.success(null));
 
-        mockMvc.perform(json(post("/api/v1/auth/register"), """
-                        {"email": "binay@example.com", "password": "long-enough", "displayName": "Binay"}""")
+        mockMvc.perform(json(post("/api/v1/auth/register"), REGISTER_BODY))
+                .andExpect(status().isAccepted())
+                .andExpect(content().string(""));
+
+        verify(registrationService).startRegistration(
+                new StartRegistrationCommand("binay@example.com", "long-enough", "Binay"));
+        verifyNoInteractions(authenticationService);
+    }
+
+    @Test
+    void aWeakPasswordAtRegisterIs400() throws Exception {
+        when(registrationService.startRegistration(any())).thenReturn(Result.failure(
+                new AuthenticationFailure.WeakPassword("Password must be at least 8 characters")));
+
+        mockMvc.perform(json(post("/api/v1/auth/register"), REGISTER_BODY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("WEAK_PASSWORD"));
+    }
+
+    @Test
+    void confirmRegistrationPassesTheTokenAndTheClientToTheServiceAndReturns201() throws Exception {
+        when(registrationService.confirmRegistration(any())).thenReturn(Result.success(TOKENS));
+
+        mockMvc.perform(json(post("/api/v1/auth/register/confirm"), CONFIRM_BODY)
                         .header(HttpHeaders.USER_AGENT, "QuickCommerce-iOS/2.3")
-                        .with(request -> {
-                            request.setRemoteAddr("198.51.100.4");
-                            return request;
-                        }))
+                        .with(remoteAddress("198.51.100.4")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.accessToken").value("access-token"))
@@ -84,8 +112,8 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.refreshToken").value("refresh-token"))
                 .andExpect(jsonPath("$.refreshTokenExpiresAt").value("2026-12-24T10:00:00Z"));
 
-        verify(authenticationService).register(new RegisterAccountCommand("binay@example.com", "long-enough",
-                "Binay", new ClientInfo("QuickCommerce-iOS/2.3", "198.51.100.4")));
+        verify(registrationService).confirmRegistration(new ConfirmRegistrationCommand("link-token",
+                new ClientInfo("QuickCommerce-iOS/2.3", "198.51.100.4")));
     }
 
     @Test
@@ -118,7 +146,10 @@ class AuthControllerTest {
     @Test
     void invalidFieldsAreRejectedBeforeTheServiceIsCalled() throws Exception {
         mockMvc.perform(json(post("/api/v1/auth/register"), """
-                        {"email": "not-an-email", "displayName": ""}"""))
+                        {"email": "not-an-email", "password": "long-enough", "displayName": ""}"""))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(json(post("/api/v1/auth/register/confirm"), """
+                        {"token": ""}"""))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(json(post("/api/v1/auth/login"), """
                         {"email": "", "password": "long-enough"}"""))
@@ -126,17 +157,19 @@ class AuthControllerTest {
         mockMvc.perform(json(post("/api/v1/auth/refresh"), "{}"))
                 .andExpect(status().isBadRequest());
 
-        verifyNoInteractions(authenticationService);
+        verifyNoInteractions(authenticationService, registrationService);
     }
 
     @Test
     void eachOpenEndpointChecksItsLimitWithTheCallersIpAndEmail() throws Exception {
-        when(authenticationService.register(any())).thenReturn(Result.success(TOKENS));
+        when(registrationService.startRegistration(any())).thenReturn(Result.success(null));
+        when(registrationService.confirmRegistration(any())).thenReturn(Result.success(TOKENS));
         when(authenticationService.login(any())).thenReturn(Result.success(TOKENS));
         when(authenticationService.refresh(any())).thenReturn(Result.success(TOKENS));
 
-        mockMvc.perform(json(post("/api/v1/auth/register"), """
-                        {"email": "binay@example.com", "password": "long-enough", "displayName": "Binay"}""")
+        mockMvc.perform(json(post("/api/v1/auth/register"), REGISTER_BODY)
+                .with(remoteAddress("198.51.100.4")));
+        mockMvc.perform(json(post("/api/v1/auth/register/confirm"), CONFIRM_BODY)
                 .with(remoteAddress("198.51.100.4")));
         mockMvc.perform(json(post("/api/v1/auth/login"), """
                         {"email": "binay@example.com", "password": "long-enough"}""")
@@ -146,6 +179,7 @@ class AuthControllerTest {
                 .with(remoteAddress("198.51.100.4")));
 
         verify(rateLimits).register("198.51.100.4", "binay@example.com");
+        verify(rateLimits).confirmRegistration("198.51.100.4");
         verify(rateLimits).login("198.51.100.4", "binay@example.com");
         verify(rateLimits).refresh("198.51.100.4");
     }
@@ -163,6 +197,17 @@ class AuthControllerTest {
                 .andExpect(content().string(not(containsString("binay@example.com"))));
 
         verifyNoInteractions(authenticationService);
+    }
+
+    @Test
+    void aRateLimitedRegisterNeverStartsARegistration() throws Exception {
+        when(rateLimits.register(anyString(), anyString())).thenReturn(Decision.denied(Duration.ofMinutes(5)));
+
+        mockMvc.perform(json(post("/api/v1/auth/register"), REGISTER_BODY))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "300"));
+
+        verifyNoInteractions(registrationService);
     }
 
     @Test
@@ -185,7 +230,9 @@ class AuthControllerTest {
                 Arguments.of(new AuthenticationFailure.AccountLocked(), 403, "ACCOUNT_LOCKED"),
                 Arguments.of(new AuthenticationFailure.InvalidOrExpiredRefreshToken(), 401, "INVALID_REFRESH_TOKEN"),
                 Arguments.of(new AuthenticationFailure.RefreshTokenReuseDetected(new AccountId(UUID.randomUUID())),
-                        401, "INVALID_REFRESH_TOKEN"));
+                        401, "INVALID_REFRESH_TOKEN"),
+                Arguments.of(new AuthenticationFailure.InvalidOrExpiredRegistrationLink(), 400,
+                        "INVALID_REGISTRATION_LINK"));
     }
 
     @ParameterizedTest
@@ -204,11 +251,10 @@ class AuthControllerTest {
 
     @Test
     void theConflictDoesNotRepeatTheEmail() throws Exception {
-        when(authenticationService.register(any())).thenReturn(
+        when(registrationService.confirmRegistration(any())).thenReturn(
                 Result.failure(new AuthenticationFailure.EmailAlreadyRegistered("binay@example.com")));
 
-        mockMvc.perform(json(post("/api/v1/auth/register"), """
-                        {"email": "binay@example.com", "password": "long-enough", "displayName": "Binay"}"""))
+        mockMvc.perform(json(post("/api/v1/auth/register/confirm"), CONFIRM_BODY))
                 .andExpect(status().isConflict())
                 .andExpect(content().string(not(containsString("binay@example.com"))));
     }

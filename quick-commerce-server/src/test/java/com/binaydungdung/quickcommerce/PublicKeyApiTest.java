@@ -12,7 +12,6 @@ import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,10 +53,7 @@ class PublicKeyApiTest extends ServerTestBase {
 
     @Test
     void anAccessTokenFromLoginIsCheckedByThePublishedKeyWithTheSameKeyId() throws Exception {
-        String accessToken = JsonPath.read(mockMvc.perform(post("/api/v1/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                               {"email": "binay+api-keys@example.com", "password": "long-enough", "displayName": "Binay"}"""))
+        String accessToken = JsonPath.read(register("binay+api-keys@example.com", "long-enough", "Binay")
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(), "$.accessToken");
         JWKSet keySet = JWKSet.parse(mockMvc.perform(get("/.well-known/jwks.json"))
