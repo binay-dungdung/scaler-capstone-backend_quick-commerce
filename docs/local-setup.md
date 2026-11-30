@@ -93,12 +93,13 @@ Tests don't need this Redis. They start their own in Docker.
 ## Run the server
 
 The app is the `quick-commerce-server` module (main class `com.binaydungdung.quickcommerce.QuickCommerceApplication`).
-Start the Postgres and Redis containers first, then set the three variables in the same terminal:
+Start the Postgres and Redis containers first, then set the four variables in the same terminal:
 
 ```shell
 export IDENTITY_JWT_PRIVATE_KEY="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/jwt-private.pem)"
 export DB_USERNAME=pg-quick_commerce
 export DB_PASSWORD=pg-quick_commerce
+export API_DOCS_ENABLED=true
 ```
 
 From the repo root:
@@ -111,27 +112,29 @@ mvn -pl quick-commerce-server spring-boot:run
 The first command puts `shared-domain` and `identity` in the local Maven repository, because running one module on its 
 own picks up the other modules from there. Run it again after changing either of them.
 
-From IntelliJ
-One-time setup:
+From IntelliJ  One-time setup:
 
-File > Open, pick the repo folder, and let IntelliJ load it as a Maven project.
-File > Project Structure > Project: set the SDK to Java 17.
-Settings > Build, Execution, Deployment > Compiler > Annotation Processors: tick Enable annotation processing (Lombok needs it).
+`File > Open`, pick the repo folder, and let IntelliJ load it as a Maven project.
+`File > Project Structure > Project`: set the SDK to Java 17.
+`Settings > Build, Execution, Deployment > Compiler > Annotation Processors`: tick Enable annotation processing (Lombok needs it).
 Copy the private key as one line, since the environment variable field takes no line breaks. The app ignores the spaces 
 and line breaks inside the key, so one line works:
+
 ```shell
 tr -d '\n' < ~/Documents/workspaces/scaler/.scaler-capstone/secrets/jwt-private.pem | pbcopy
 ```
 
-Open quick-commerce-server/src/main/java/com/binaydungdung/quickcommerce/QuickCommerceApplication.java, click the green 
+Open `quick-commerce-server/src/main/java/com/binaydungdung/quickcommerce/QuickCommerceApplication.java`, click the green 
 run icon next to the class and choose Modify Run Configuration.
 Check that the module (classpath) is quick-commerce-server and the JDK is 17.
-Click the icon at the end of the Environment variables field and add three rows:
+Click the icon at the end of the Environment variables field and add four rows:
+
+| Name | Value |
 | --- | --- |
-| Name |	Value |
-| IDENTITY_JWT_PRIVATE_KEY |	paste the line from step 4 |
-| DB_USERNAME |	pg-quick_commerce |
-| DB_PASSWORD |	pg-quick_commerce |
+| IDENTITY_JWT_PRIVATE_KEY | paste the line from step 4 |
+| DB_USERNAME | pg-quick_commerce |
+| DB_PASSWORD | pg-quick_commerce |
+| API_DOCS_ENABLED | true |
 Click OK. IntelliJ keeps these values in .idea/workspace.xml, which .gitignore already leaves out of git.
 
 Each time: start the Postgres and Redis containers, then run or debug the QuickCommerceApplication configuration. IntelliJ builds 
@@ -146,6 +149,10 @@ curl -i http://localhost:8080/.well-known/jwks.json
 ```
 
 The first returns {"status":"UP"}, the second the public key set.
+
+With API_DOCS_ENABLED=true, open http://localhost:8080/swagger-ui.html in a browser. Call login or register there,
+copy the accessToken, click Authorize and paste it (without "Bearer ") to try logout. The raw document is at
+http://localhost:8080/v3/api-docs. Without the variable, both paths return 404.
 
 Stop the server with Ctrl+C, the database with docker stop quick-commerce-db and Redis with :
 

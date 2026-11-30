@@ -1,5 +1,9 @@
 # API Design
 
+The running server describes itself as an OpenAPI 3.0 document at GET /v3/api-docs, with a Swagger UI at
+/swagger-ui.html. Both are served only when API_DOCS_ENABLED=true (local, dev and staging); otherwise those paths
+return 404. This file explains the design and the reasons; the generated document is the exact contract and wins if
+the two ever differ.
 
 ---
 
