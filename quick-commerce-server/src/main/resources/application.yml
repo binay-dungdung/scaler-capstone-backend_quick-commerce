@@ -100,6 +100,7 @@ identity:
       max-attempts: 8
       first-retry-after: PT30S
       max-retry-after: PT30M
+      pause-after-failure: PT30S
       cleanup:
         interval: PT1H
         keep-for: P7D

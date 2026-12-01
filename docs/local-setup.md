@@ -313,10 +313,21 @@ Other environments set these variables:
 | `MAIL_STARTTLS` | `true` | Require STARTTLS before login and sending |
 | `MAIL_CONNECT_TIMEOUT_MS`, `MAIL_READ_TIMEOUT_MS`, `MAIL_WRITE_TIMEOUT_MS` | `5000`, `10000`, `10000` | Timeouts |
 
-An email the server refuses for good, for example an unknown recipient (5xx), is given up on at once. Anything else,
-such as the server being down, a timeout or a wrong password, is tried again as described in "Email outbox". Try it:
-stop Mailpit with `docker stop quick-commerce-mailpit`, register, and the log shows `email outbox send failed`.
-Start it again with `docker start quick-commerce-mailpit`, and the email arrives on the next attempt (30 seconds).
+An email the server refuses for good, for example an unknown recipient (5xx), is given up on at once. When the server
+cannot be reached, drops the connection or refuses the sender address, the outbox stops, puts the emails it has not
+tried back without using up their attempts, and tries again after 30 seconds (`pause-after-failure`). Try it: stop
+Mailpit with `docker stop quick-commerce-mailpit`, register, and the log shows
+`email outbox paused until ... because the email provider could not be reached putBack=1`. Start it again with
+`docker start quick-commerce-mailpit`, and the email arrives within 30 seconds, still on attempt 1.
+
+The outbox counters are under `/actuator/metrics` (send an access token as for any other endpoint):
+`identity.email.outbox.sent`, `identity.email.outbox.retries`, `identity.email.outbox.given.up` (tag `reason`:
+`rejected` or `no-attempts-left`) and `identity.email.outbox.pauses`:
+
+```shell
+curl -s -H "Authorization: Bearer $TOKEN" \
+  'http://localhost:8080/actuator/metrics/identity.email.outbox.given.up?tag=reason:rejected' | jq .measurements
+```
 
 Tests don't need this Mailpit. They start their own in Docker.
 

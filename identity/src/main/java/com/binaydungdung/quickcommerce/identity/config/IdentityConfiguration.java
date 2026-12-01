@@ -16,6 +16,7 @@ import com.binaydungdung.quickcommerce.identity.repository.SessionRepository;
 import com.binaydungdung.quickcommerce.identity.security.*;
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
 import com.binaydungdung.quickcommerce.identity.session.SessionProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -92,14 +93,14 @@ public class IdentityConfiguration {
      * without a host it would connect to localhost, so smtp without spring.mail.host stops the app at startup.
      */
     @Bean
-    EmailSender emailSender(EmailProperties properties, Optional<JavaMailSenderImpl> mailSender) {
+    EmailSender emailSender(EmailProperties properties, Optional<JavaMailSenderImpl> mailSender, Clock clock) {
         return switch (properties.sender()) {
             case LOG -> new LoggingEmailSender();
             case SMTP -> new SmtpEmailSender(
                     mailSender.filter(sender -> StringUtils.hasText(sender.getHost()))
                             .orElseThrow(() -> new IllegalStateException(
                                     "identity.email.sender is smtp, so spring.mail.host must be set")),
-                    properties.fromAddress());
+                    properties.fromAddress(), clock);
         };
     }
 
@@ -110,10 +111,10 @@ public class IdentityConfiguration {
 
     @Bean
     EmailOutboxSender emailOutboxSender(OutboxEmailRepository outbox, EmailSender emailSender,
-        PlatformTransactionManager transactionManager,
-        EmailOutboxProperties properties, Clock clock) {
+                                        PlatformTransactionManager transactionManager,
+                                        EmailOutboxProperties properties, MeterRegistry meters, Clock clock) {
         return new EmailOutboxSender(outbox, emailSender, new TransactionTemplate(transactionManager),
-            properties, clock);
+            properties, meters, clock);
     }
 
     /** Runs on a schedule only where scheduling is turned on, which is the server. */

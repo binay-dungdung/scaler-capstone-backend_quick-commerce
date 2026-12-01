@@ -43,6 +43,18 @@ public interface OutboxEmailRepository extends JpaRepository<OutboxEmail, UUID> 
     int scheduleRetry(@Param("id") UUID id, @Param("attempts") int attempts,
                       @Param("nextAttemptAt") Instant nextAttemptAt, @Param("error") String error);
 
+    /**
+     * Puts back a claimed email that was never tried, because the email provider could not be reached: takes back the
+     * attempt the claim counted and makes it due at {@code dueAt}. A sender whose earlier lease ended may then find
+     * its own attempt count again and write its result, which is still true, because that sender did try the email.
+     */
+    @Transactional
+    @Modifying
+    @Query("""
+            update OutboxEmail e set e.attempts = e.attempts - 1, e.nextAttemptAt = :dueAt
+            where e.id = :id and e.attempts = :attempts""")
+    int putBack(@Param("id") UUID id, @Param("attempts") int attempts, @Param("dueAt") Instant dueAt);
+
     /** Erases the body, because it can hold a one-time link, and keeps the rest so the failure can be looked into. */
     @Transactional
     @Modifying

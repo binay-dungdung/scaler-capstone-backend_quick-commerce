@@ -10,6 +10,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -61,7 +62,7 @@ public final class TestMailpit {
             email.path("To").forEach(recipient -> to.add(recipient.path("Address").asText()));
             emails.add(new ReceivedEmail(email.path("From").path("Name").asText(),
                     email.path("From").path("Address").asText(), to, email.path("Subject").asText(),
-                    email.path("Text").asText()));
+                    email.path("Text").asText(), Instant.parse(email.path("Date").asText())));
         }
         return emails;
     }
@@ -113,7 +114,8 @@ public final class TestMailpit {
         }
     }
 
-    public record ReceivedEmail(String fromName, String fromAddress, List<String> to, String subject, String text) {
+    public record ReceivedEmail(String fromName, String fromAddress, List<String> to, String subject, String text,
+                                Instant date) {
     }
 
     private static final class Open {

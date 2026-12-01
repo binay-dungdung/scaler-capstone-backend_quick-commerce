@@ -10,12 +10,20 @@ import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.security.cert.CertPathBuilderException;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,6 +41,8 @@ class SmtpEmailSenderTest {
             "Confirm your email for Quick Commerce",
             "Open this link to finish creating your account: https://app.binaydungdung.test/register/confirm#token=abc");
     private static final int TIMEOUT_MILLIS = 500;
+    private static final Instant NOW = Instant.parse("2026-12-01T10:00:00Z");
+    private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
     private final TestMailpit mailpit = TestMailpit.open();
 
@@ -53,7 +63,35 @@ class SmtpEmailSenderTest {
             assertThat(email.to()).containsExactly("binay@example.com");
             assertThat(email.subject()).isEqualTo("Confirm your email for Quick Commerce");
             assertThat(email.text().strip()).isEqualTo(EMAIL.body());
+            assertThat(email.date()).isEqualTo(NOW);
         });
+    }
+
+    @Test
+    void severalEmailsGoOutOnOneConnection() throws Exception {
+        try (EmailConnection connection = sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).connect()) {
+            for (int i = 1; i <= 3; i++) {
+                connection.send(new EmailMessage("binay+" + i + "@example.com", "Email " + i, "Body " + i));
+            }
+            assertThat(connection.isOpen()).isTrue();
+        }
+
+        assertThat(mailpit.emails()).extracting(ReceivedEmail::subject)
+                .containsExactlyInAnyOrder("Email 1", "Email 2", "Email 3");
+    }
+
+    @Test
+    void aRejectedRecipientLeavesTheConnectionOpenForTheNextEmail() throws Exception {
+        try (EmailConnection connection = sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).connect()) {
+            mailpit.answerRecipientsWith(550);
+            assertThatThrownBy(() -> connection.send(EMAIL)).isInstanceOf(EmailRejectedException.class);
+            assertThat(connection.isOpen()).isTrue();
+
+            mailpit.answerNormally();
+            connection.send(new EmailMessage("binay+2@example.com", "Next email", "Body"));
+        }
+
+        assertThat(mailpit.emails()).extracting(ReceivedEmail::subject).containsExactly("Next email");
     }
 
     @Test
@@ -89,6 +127,16 @@ class SmtpEmailSenderTest {
     }
 
     @Test
+    void aRecipientRefusedWithA4xxCodeLeavesTheConnectionOpen() throws Exception {
+        mailpit.answerRecipientsWith(451);
+
+        try (EmailConnection connection = sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).connect()) {
+            assertThatThrownBy(() -> connection.send(EMAIL)).isInstanceOf(MailSendException.class);
+            assertThat(connection.isOpen()).isTrue();
+        }
+    }
+
+    @Test
     void aRefusedSenderPointsAtOurSettingsSoItMayWorkLater() throws Exception {
         mailpit.answerSenderWith(550);
 
@@ -96,6 +144,34 @@ class SmtpEmailSenderTest {
                 () -> sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).send(EMAIL));
 
         assertThat(failure).isInstanceOf(MailSendException.class).isNotInstanceOf(EmailRejectedException.class);
+    }
+
+    @Test
+    void aRefusedSenderClosesTheConnectionBecauseEveryEmailWouldBeRefused() throws Exception {
+        mailpit.answerSenderWith(451);
+
+        try (EmailConnection connection = sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).connect()) {
+            assertThatThrownBy(() -> connection.send(EMAIL)).isInstanceOf(MailSendException.class)
+                    .isNotInstanceOf(EmailRejectedException.class);
+            assertThat(connection.isOpen()).isFalse();
+            assertThatThrownBy(() -> connection.send(EMAIL)).isInstanceOf(IllegalStateException.class)
+                    .hasMessage("The connection to the email server is closed");
+        }
+    }
+
+    @Test
+    void aServerThatHangsUpClosesTheConnection() throws Exception {
+        try (ServerSocket server = new ServerSocket(0)) {
+            Thread hangUp = new Thread(() -> greetThenHangUp(server));
+            hangUp.setDaemon(true);
+            hangUp.start();
+
+            try (EmailConnection connection = sender(mailSender("localhost", server.getLocalPort(), false)).connect()) {
+                assertThatThrownBy(() -> connection.send(EMAIL)).isInstanceOf(MailSendException.class)
+                        .isNotInstanceOf(EmailRejectedException.class);
+                assertThat(connection.isOpen()).isFalse();
+            }
+        }
     }
 
     @Test
@@ -191,7 +267,8 @@ class SmtpEmailSenderTest {
     }
 
     private static SmtpEmailSender sender(JavaMailSenderImpl mailSender) throws Exception {
-        return new SmtpEmailSender(mailSender, new InternetAddress("Quick Commerce <no-reply@binaydungdung.test>"));
+        return new SmtpEmailSender(mailSender, new InternetAddress("Quick Commerce <no-reply@binaydungdung.test>"),
+                CLOCK);
     }
 
     /** The same mail.smtp settings as application.yml, with short timeouts. */
@@ -208,6 +285,23 @@ class SmtpEmailSenderTest {
         properties.put("mail.smtp.writetimeout", String.valueOf(TIMEOUT_MILLIS));
         mailSender.setJavaMailProperties(properties);
         return mailSender;
+    }
+
+    /** Answers the greeting and EHLO like an SMTP server, then closes the connection at the next command. */
+    private static void greetThenHangUp(ServerSocket server) {
+        try (Socket socket = server.accept();
+             BufferedReader in = new BufferedReader(
+                     new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+             Writer out = new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.US_ASCII)) {
+            out.write("220 localhost ESMTP\r\n");
+            out.flush();
+            in.readLine();
+            out.write("250 localhost\r\n");
+            out.flush();
+            in.readLine();
+        } catch (IOException e) {
+            // the test closed the server
+        }
     }
 
     /** Accepts connections and never says anything, like a server that hangs. */

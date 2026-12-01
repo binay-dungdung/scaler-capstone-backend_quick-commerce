@@ -12,7 +12,7 @@ class EmailOutboxPropertiesTest {
 
     @Test
     void unsetValuesFallBackToTheDefaults() {
-        EmailOutboxProperties properties = new EmailOutboxProperties(null, null, null, null, null, null, null);
+        EmailOutboxProperties properties = new EmailOutboxProperties(null, null, null, null, null, null, null, null);
 
         assertThat(properties.interval()).isEqualTo(Duration.ofSeconds(2));
         assertThat(properties.batchSize()).isEqualTo(20);
@@ -20,12 +20,13 @@ class EmailOutboxPropertiesTest {
         assertThat(properties.maxAttempts()).isEqualTo(8);
         assertThat(properties.firstRetryAfter()).isEqualTo(Duration.ofSeconds(30));
         assertThat(properties.maxRetryAfter()).isEqualTo(Duration.ofMinutes(30));
+        assertThat(properties.pauseAfterFailure()).isEqualTo(Duration.ofSeconds(30));
         assertThat(properties.cleanup()).isEqualTo(new Cleanup(Duration.ofHours(1), Duration.ofDays(7), 1000));
     }
 
     @Test
     void theWaitDoublesAfterEachFailedAttemptUpToTheMaximum() {
-        EmailOutboxProperties properties = new EmailOutboxProperties(null, null, null, null, null, null, null);
+        EmailOutboxProperties properties = new EmailOutboxProperties(null, null, null, null, null, null, null, null);
 
         assertThat(properties.retryAfter(1)).isEqualTo(Duration.ofSeconds(30));
         assertThat(properties.retryAfter(2)).isEqualTo(Duration.ofMinutes(1));
@@ -37,22 +38,25 @@ class EmailOutboxPropertiesTest {
 
     @Test
     void durationsMustBePositiveAndCountsAtLeastOne() {
-        assertThatThrownBy(() -> new EmailOutboxProperties(Duration.ZERO, null, null, null, null, null, null))
+        assertThatThrownBy(() -> new EmailOutboxProperties(Duration.ZERO, null, null, null, null, null, null, null))
                 .hasMessage("identity.email.outbox.interval must be positive");
-        assertThatThrownBy(() -> new EmailOutboxProperties(null, 0, null, null, null, null, null))
+        assertThatThrownBy(() -> new EmailOutboxProperties(null, 0, null, null, null, null, null, null))
                 .hasMessage("identity.email.outbox.batch-size must be at least 1");
-        assertThatThrownBy(() -> new EmailOutboxProperties(null, null, Duration.ofSeconds(-1), null, null, null, null))
+        assertThatThrownBy(() -> new EmailOutboxProperties(null, null, Duration.ofSeconds(-1), null, null, null, null,
+                null))
                 .hasMessage("identity.email.outbox.lease-for must be positive");
-        assertThatThrownBy(() -> new EmailOutboxProperties(null, null, null, 0, null, null, null))
+        assertThatThrownBy(() -> new EmailOutboxProperties(null, null, null, 0, null, null, null, null))
                 .hasMessage("identity.email.outbox.max-attempts must be at least 1");
-        assertThatThrownBy(() -> new EmailOutboxProperties(null, null, null, null, Duration.ZERO, null, null))
+        assertThatThrownBy(() -> new EmailOutboxProperties(null, null, null, null, Duration.ZERO, null, null, null))
                 .hasMessage("identity.email.outbox.first-retry-after must be positive");
+        assertThatThrownBy(() -> new EmailOutboxProperties(null, null, null, null, null, null, Duration.ZERO, null))
+                .hasMessage("identity.email.outbox.pause-after-failure must be positive");
     }
 
     @Test
     void theLongestWaitCannotBeShorterThanTheFirst() {
         assertThatThrownBy(() -> new EmailOutboxProperties(null, null, null, null,
-                Duration.ofMinutes(2), Duration.ofMinutes(1), null))
+                Duration.ofMinutes(2), Duration.ofMinutes(1), null, null))
                 .hasMessage("identity.email.outbox.max-retry-after must not be shorter than first-retry-after");
     }
 

@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -170,6 +171,23 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void anEmailServerOutageDoesNotMarkTheAppDown() {
         assertThat(context.getBeanNamesForType(MailHealthIndicator.class)).isEmpty();
+    }
+
+    @Test
+    void theEmailOutboxCountersAreListedInMetrics() throws Exception {
+        String accessToken = registerAndGetAccessToken("binay+metrics@example.com");
+
+        mockMvc.perform(get("/actuator/metrics/identity.email.outbox.given.up")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availableTags[0].tag").value("reason"))
+                .andExpect(jsonPath("$.availableTags[0].values",
+                        containsInAnyOrder("rejected", "no-attempts-left")));
+        for (String counter : List.of("sent", "retries", "pauses")) {
+            mockMvc.perform(get("/actuator/metrics/identity.email.outbox." + counter)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                    .andExpect(status().isOk());
+        }
     }
 
     @Test

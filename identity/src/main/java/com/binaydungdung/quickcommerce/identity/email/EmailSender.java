@@ -7,4 +7,27 @@ package com.binaydungdung.quickcommerce.identity.email;
 public interface EmailSender {
 
     void send(EmailMessage message);
+
+    /**
+     * Opens a connection for sending several emails. A failure to connect is thrown and means no email can be sent
+     * right now. The default sends each email on its own and stays open.
+     */
+    default EmailConnection connect() {
+        return new EmailConnection() {
+
+            @Override
+            public void send(EmailMessage message) {
+                EmailSender.this.send(message);
+            }
+
+            @Override
+            public boolean isOpen() {
+                return true;
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+    }
 }

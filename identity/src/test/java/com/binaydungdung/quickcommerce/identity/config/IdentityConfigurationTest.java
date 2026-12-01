@@ -10,6 +10,7 @@ import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class IdentityConfigurationTest {
 
     private static final String FROM = "Quick Commerce <no-reply@binaydungdung.test>";
+    private static final Clock CLOCK = Clock.systemUTC();
 
     @Test
     void rolesClaimBecomesRoleAuthoritiesAndTheCallerIsTheAccount() {
@@ -38,14 +40,14 @@ class IdentityConfigurationTest {
 
     @Test
     void emailsAreLoggedByDefault() {
-        assertThat(new IdentityConfiguration().emailSender(new EmailProperties(null, null), Optional.empty()))
+        assertThat(new IdentityConfiguration().emailSender(new EmailProperties(null, null), Optional.empty(), CLOCK))
                 .isInstanceOf(LoggingEmailSender.class);
     }
 
     @Test
     void smtpSendsThroughTheMailSenderSpringBootBuilt() {
         assertThat(new IdentityConfiguration().emailSender(new EmailProperties(Sender.SMTP, FROM),
-                Optional.of(mailSender("smtp.binaydungdung.test"))))
+                Optional.of(mailSender("smtp.binaydungdung.test")), CLOCK))
                 .isInstanceOf(SmtpEmailSender.class);
     }
 
@@ -54,9 +56,9 @@ class IdentityConfigurationTest {
         IdentityConfiguration configuration = new IdentityConfiguration();
         EmailProperties smtp = new EmailProperties(Sender.SMTP, FROM);
 
-        assertThatThrownBy(() -> configuration.emailSender(smtp, Optional.empty()))
+        assertThatThrownBy(() -> configuration.emailSender(smtp, Optional.empty(), CLOCK))
                 .hasMessage("identity.email.sender is smtp, so spring.mail.host must be set");
-        assertThatThrownBy(() -> configuration.emailSender(smtp, Optional.of(mailSender(""))))
+        assertThatThrownBy(() -> configuration.emailSender(smtp, Optional.of(mailSender("")), CLOCK))
                 .hasMessage("identity.email.sender is smtp, so spring.mail.host must be set");
     }
 

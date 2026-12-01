@@ -8,8 +8,10 @@ import java.time.Duration;
  * Every interval, the sender claims up to batchSize due emails and sends them, and repeats while it finds full
  * batches. A claimed email is left alone by other senders for leaseFor, which must be longer than sending a whole batch
  * takes. A failed send is tried again after firstRetryAfter, then after twice as long each time up to maxRetryAfter,
- * and the outbox gives up after maxAttempts. Every cleanup interval, emails given up on longer than keepFor ago are
- * deleted, batchSize rows per transaction.
+ * and the outbox gives up after maxAttempts. When the email provider cannot be reached, or drops the connection or
+ * refuses our sender address, the emails not tried yet go back to the outbox and the sender waits pauseAfterFailure
+ * before it claims more. Every cleanup interval, emails given up on longer than keepFor ago are deleted, batchSize
+ * rows per transaction.
  */
 @ConfigurationProperties("identity.email.outbox")
 public record EmailOutboxProperties(
@@ -19,6 +21,7 @@ public record EmailOutboxProperties(
     Integer maxAttempts,
     Duration firstRetryAfter,
     Duration maxRetryAfter,
+    Duration pauseAfterFailure,
     Cleanup cleanup
 ) {
 
@@ -29,10 +32,12 @@ public record EmailOutboxProperties(
         maxAttempts = maxAttempts == null ? 8 : maxAttempts;
         firstRetryAfter = firstRetryAfter == null ? Duration.ofSeconds(30) : firstRetryAfter;
         maxRetryAfter = maxRetryAfter == null ? Duration.ofMinutes(30) : maxRetryAfter;
+        pauseAfterFailure = pauseAfterFailure == null ? Duration.ofSeconds(30) : pauseAfterFailure;
         cleanup = cleanup == null ? new Cleanup(null, null, null) : cleanup;
         requirePositive(interval, "interval");
         requirePositive(leaseFor, "lease-for");
         requirePositive(firstRetryAfter, "first-retry-after");
+        requirePositive(pauseAfterFailure, "pause-after-failure");
         if (batchSize < 1) {
             throw new IllegalArgumentException("identity.email.outbox.batch-size must be at least 1");
         }
