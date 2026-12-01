@@ -2,6 +2,8 @@ package com.binaydungdung.quickcommerce;
 
 import com.binaydungdung.quickcommerce.event.LoggingDomainEventPublisher;
 import com.binaydungdung.quickcommerce.identity.api.*;
+import com.binaydungdung.quickcommerce.identity.email.EmailOutboxCleanup;
+import com.binaydungdung.quickcommerce.identity.email.EmailOutboxSender;
 import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
 import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
@@ -136,7 +138,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     void identityMigrationsRunAtStartup() {
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM identity.flyway_schema_history WHERE version IS NOT NULL AND success",
-                Integer.class)).isEqualTo(4);
+                Integer.class)).isEqualTo(5);
     }
 
     @Test
@@ -147,6 +149,16 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void thePendingRegistrationCleanupRunsEveryHourStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(PendingRegistrationCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void theEmailOutboxCleanupRunsEveryHourStartingAnHourAfterStartup() {
+        assertRunsEveryHourStartingAnHourAfterStartup(EmailOutboxCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void theEmailOutboxIsSentOnTheConfiguredSchedule() {
+        assertRunsEvery(EmailOutboxSender.class.getName() + ".runOnSchedule", Duration.ofHours(1));
     }
 
     @Test
@@ -170,6 +182,11 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     private void assertRunsEveryHourStartingAnHourAfterStartup(String scheduledMethod) {
+        assertRunsEvery(scheduledMethod, Duration.ofHours(1));
+    }
+
+    /** The first run comes one interval after startup, so a starting instance is not busy with jobs at once. */
+    private void assertRunsEvery(String scheduledMethod, Duration interval) {
         List<Task> tasks = context.getBeansOfType(ScheduledTaskHolder.class).values().stream()
                 .flatMap(holder -> holder.getScheduledTasks().stream())
                 .map(ScheduledTask::getTask)
@@ -177,8 +194,8 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 .toList();
 
         assertThat(tasks).as(scheduledMethod).singleElement().isInstanceOfSatisfying(FixedDelayTask.class, task -> {
-            assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofHours(1));
-            assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofHours(1));
+            assertThat(task.getIntervalDuration()).isEqualTo(interval);
+            assertThat(task.getInitialDelayDuration()).isEqualTo(interval);
         });
     }
 

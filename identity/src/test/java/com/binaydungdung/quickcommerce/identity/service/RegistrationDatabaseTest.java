@@ -14,6 +14,8 @@ import com.binaydungdung.quickcommerce.identity.api.RegistrationService;
 import com.binaydungdung.quickcommerce.identity.api.StartRegistrationCommand;
 import com.binaydungdung.quickcommerce.identity.api.TokenPair;
 import com.binaydungdung.quickcommerce.identity.email.EmailMessage;
+import com.binaydungdung.quickcommerce.identity.email.EmailOutbox;
+import com.binaydungdung.quickcommerce.identity.email.EmailOutboxSender;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +28,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -34,23 +37,25 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Runs registration against real Postgres, because what matters here is what is committed: no account until the link
- * is opened, only the newest link working, an email going out only after a commit, and two requests with one link
- * creating one account.
+ * is opened, only the newest link working, an email queued only with a commit, and two requests with one link creating
+ * one account. Scheduling is off in this context, so a test sends the queued emails itself before it reads them.
  */
 @SpringBootTest(properties = {
-        "identity.password.bcrypt-strength=10",
-        "identity.jwt.issuer=https://auth.binaydungdung.test",
-        "identity.jwt.audience=quick-commerce-api",
-        "identity.registration.link-url=https://app.binaydungdung.test/register/confirm"
+    "identity.password.bcrypt-strength=10",
+    "identity.jwt.issuer=https://auth.binaydungdung.test",
+    "identity.jwt.audience=quick-commerce-api",
+    "identity.registration.link-url=https://app.binaydungdung.test/register/confirm"
 })
 class RegistrationDatabaseTest {
 
@@ -72,6 +77,10 @@ class RegistrationDatabaseTest {
     @Autowired
     private RecordingEmailSender emails;
     @Autowired
+    private EmailOutboxSender emailOutboxSender;
+    @Autowired
+    private EmailOutbox emailOutbox;
+    @Autowired
     private MovableClock clock;
     @Autowired
     private JdbcTemplate jdbc;
@@ -83,7 +92,7 @@ class RegistrationDatabaseTest {
     @AfterEach
     void cleanUp() {
         secondRequest.shutdownNow();
-        jdbc.update("TRUNCATE identity.accounts, identity.pending_registrations CASCADE");
+        jdbc.update("TRUNCATE identity.accounts, identity.pending_registrations, identity.email_outbox CASCADE");
         emails.clear();
     }
 
@@ -95,7 +104,7 @@ class RegistrationDatabaseTest {
         assertThat(failureOf(authenticationService.login(new LoginCommand(EMAIL, "long-enough", PHONE))))
                 .isEqualTo(new AuthenticationFailure.InvalidCredentials());
 
-        successOf(service.confirmRegistration(new ConfirmRegistrationCommand(emails.lastTokenSentTo(EMAIL), PHONE)));
+        successOf(service.confirmRegistration(new ConfirmRegistrationCommand(lastTokenSentTo(EMAIL), PHONE)));
 
         assertThat(jdbc.queryForObject("SELECT email FROM identity.accounts", String.class)).isEqualTo(EMAIL);
         assertThat(count("identity.sessions")).isOne();
@@ -106,9 +115,9 @@ class RegistrationDatabaseTest {
     @Test
     void registeringAgainReplacesThePasswordAndOnlyTheNewestLinkWorks() {
         register(EMAIL, "first-password");
-        String first = emails.lastTokenSentTo(EMAIL);
+        String first = lastTokenSentTo(EMAIL);
         register(EMAIL, "second-password");
-        String second = emails.lastTokenSentTo(EMAIL);
+        String second = lastTokenSentTo(EMAIL);
 
         assertThat(failureOf(service.confirmRegistration(new ConfirmRegistrationCommand(first, PHONE))))
                 .isEqualTo(new AuthenticationFailure.InvalidOrExpiredRegistrationLink());
@@ -122,11 +131,11 @@ class RegistrationDatabaseTest {
     @Test
     void aRegisteredEmailGetsANoteAndNothingIsStored() {
         register(EMAIL, "long-enough");
-        successOf(service.confirmRegistration(new ConfirmRegistrationCommand(emails.lastTokenSentTo(EMAIL), PHONE)));
+        successOf(service.confirmRegistration(new ConfirmRegistrationCommand(lastTokenSentTo(EMAIL), PHONE)));
 
         register(EMAIL, "another-password");
 
-        assertThat(emails.sentTo(EMAIL)).extracting(EmailMessage::subject).containsExactly(
+        assertThat(sentTo(EMAIL)).extracting(EmailMessage::subject).containsExactly(
                 "Confirm your email for Quick Commerce", "You already have a Quick Commerce account");
         assertThat(count("identity.pending_registrations")).isOne();
         successOf(authenticationService.login(new LoginCommand(EMAIL, "long-enough", PHONE)));
@@ -135,7 +144,7 @@ class RegistrationDatabaseTest {
     @Test
     void aLinkWorksOnlyOnce() {
         register(EMAIL, "long-enough");
-        ConfirmRegistrationCommand confirm = new ConfirmRegistrationCommand(emails.lastTokenSentTo(EMAIL), PHONE);
+        ConfirmRegistrationCommand confirm = new ConfirmRegistrationCommand(lastTokenSentTo(EMAIL), PHONE);
         successOf(service.confirmRegistration(confirm));
 
         assertThat(failureOf(service.confirmRegistration(confirm)))
@@ -146,7 +155,7 @@ class RegistrationDatabaseTest {
     @Test
     void anExpiredLinkIsRejectedAndRegisteringAgainSendsOneThatWorks() {
         register(EMAIL, "long-enough");
-        String expired = emails.lastTokenSentTo(EMAIL);
+        String expired = lastTokenSentTo(EMAIL);
         clock.moveBy(Duration.ofHours(24));
 
         assertThat(failureOf(service.confirmRegistration(new ConfirmRegistrationCommand(expired, PHONE))))
@@ -154,13 +163,13 @@ class RegistrationDatabaseTest {
         assertThat(count("identity.accounts")).isZero();
 
         register(EMAIL, "long-enough");
-        successOf(service.confirmRegistration(new ConfirmRegistrationCommand(emails.lastTokenSentTo(EMAIL), PHONE)));
+        successOf(service.confirmRegistration(new ConfirmRegistrationCommand(lastTokenSentTo(EMAIL), PHONE)));
     }
 
     @Test
     void aLinkForAnEmailThatGotAnAccountMeanwhileIsAConflictAndRollsBack() {
         register(EMAIL, "long-enough");
-        String token = emails.lastTokenSentTo(EMAIL);
+        String token = lastTokenSentTo(EMAIL);
         successOf(authenticationService.register(new RegisterAccountCommand(EMAIL, "other-password", "Binay", PHONE)));
 
         assertThat(failureOf(service.confirmRegistration(new ConfirmRegistrationCommand(token, PHONE))))
@@ -170,21 +179,39 @@ class RegistrationDatabaseTest {
     }
 
     @Test
-    void noEmailIsSentWhenTheRequestRollsBack() {
+    void noEmailIsQueuedWhenTheRequestRollsBack() {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             register(EMAIL, "long-enough");
-            assertThat(emails.sentTo(EMAIL)).isEmpty();
             status.setRollbackOnly();
         });
 
-        assertThat(emails.sentTo(EMAIL)).isEmpty();
+        assertThat(count("identity.email_outbox")).isZero();
         assertThat(count("identity.pending_registrations")).isZero();
+        assertThat(sentTo(EMAIL)).isEmpty();
+    }
+
+    @Test
+    void theEmailIsInTheOutboxUntilItIsSent() {
+        register(EMAIL, "long-enough");
+
+        assertThat(emails.sentTo(EMAIL)).isEmpty();
+        assertThat(count("identity.email_outbox WHERE recipient = '" + EMAIL + "'")).isOne();
+
+        assertThat(emailOutboxSender.sendDue()).isOne();
+        assertThat(emails.sentTo(EMAIL)).hasSize(1);
+        assertThat(count("identity.email_outbox")).isZero();
+    }
+
+    @Test
+    void theOutboxRefusesAnEmailOutsideATransaction() {
+        assertThatThrownBy(() -> emailOutbox.add(new EmailMessage(EMAIL, "Subject", "Body")))
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
     @Test
     void twoRequestsWithTheSameLinkCreateOneAccount() throws Exception {
         register(EMAIL, "long-enough");
-        ConfirmRegistrationCommand confirm = new ConfirmRegistrationCommand(emails.lastTokenSentTo(EMAIL), PHONE);
+        ConfirmRegistrationCommand confirm = new ConfirmRegistrationCommand(lastTokenSentTo(EMAIL), PHONE);
 
         Future<Result<TokenPair, AuthenticationFailure>> second =
                 new TransactionTemplate(transactionManager).execute(status -> {
@@ -205,6 +232,16 @@ class RegistrationDatabaseTest {
         Result<Void, AuthenticationFailure> result =
                 service.startRegistration(new StartRegistrationCommand(email, password, "Binay"));
         assertThat(result.isSuccess()).as("register %s", result).isTrue();
+    }
+
+    private String lastTokenSentTo(String email) {
+        emailOutboxSender.sendDue();
+        return emails.lastTokenSentTo(email);
+    }
+
+    private List<EmailMessage> sentTo(String email) {
+        emailOutboxSender.sendDue();
+        return emails.sentTo(email);
     }
 
     private void awaitBlockedQuery() {

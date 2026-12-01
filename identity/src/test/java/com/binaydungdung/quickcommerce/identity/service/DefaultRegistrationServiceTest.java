@@ -8,7 +8,7 @@ import com.binaydungdung.quickcommerce.identity.api.TokenPair;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
 import com.binaydungdung.quickcommerce.identity.domain.PendingRegistration;
 import com.binaydungdung.quickcommerce.identity.email.EmailMessage;
-import com.binaydungdung.quickcommerce.identity.email.EmailSender;
+import com.binaydungdung.quickcommerce.identity.email.EmailOutbox;
 import com.binaydungdung.quickcommerce.identity.registration.RegistrationProperties;
 import com.binaydungdung.quickcommerce.identity.repository.AccountRepository;
 import com.binaydungdung.quickcommerce.identity.repository.PendingRegistrationRepository;
@@ -33,7 +33,6 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -61,7 +60,7 @@ class DefaultRegistrationServiceTest {
     @Mock
     private PasswordHasher passwordHasher;
     @Mock
-    private EmailSender emailSender;
+    private EmailOutbox emailOutbox;
 
     private DefaultRegistrationService service;
 
@@ -71,7 +70,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void aNewEmailIsStoredAsPendingAndGetsALinkWhoseTokenIsStoredOnlyAsAHash() {
+    void aNewEmailIsStoredAsPendingAndALinkIsQueuedWhoseTokenIsStoredOnlyAsAHash() {
         when(passwordHasher.hash("long-enough")).thenReturn(HASH);
         when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
 
@@ -105,12 +104,12 @@ class DefaultRegistrationServiceTest {
         service.startRegistration(new StartRegistrationCommand("binay@example.com", "long-enough", "Binay"));
 
         ArgumentCaptor<EmailMessage> sent = ArgumentCaptor.forClass(EmailMessage.class);
-        verify(emailSender, times(2)).send(sent.capture());
+        verify(emailOutbox, times(2)).add(sent.capture());
         assertThat(tokenIn(sent.getAllValues().get(0))).isNotEqualTo(tokenIn(sent.getAllValues().get(1)));
     }
 
     @Test
-    void aRegisteredEmailGetsANoteInsteadOfALinkAndThePasswordIsStillHashed() {
+    void aRegisteredEmailIsQueuedANoteInsteadOfALinkAndThePasswordIsStillHashed() {
         when(passwordHasher.hash("long-enough")).thenReturn(HASH);
         when(accounts.existsByEmail("binay@example.com")).thenReturn(true);
 
@@ -133,20 +132,7 @@ class DefaultRegistrationServiceTest {
 
         assertThat(result).isEqualTo(Result.failure(
                 new AuthenticationFailure.WeakPassword("Password must be at least 8 characters")));
-        verifyNoInteractions(accounts, pendingRegistrations, passwordHasher, emailSender);
-    }
-
-    @Test
-    void aFailedSendIsNotPassedOnToTheCaller() {
-        when(passwordHasher.hash("long-enough")).thenReturn(HASH);
-        when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
-        doThrow(new IllegalStateException("mail server down")).when(emailSender).send(any());
-
-        Result<Void, AuthenticationFailure> result =
-                service.startRegistration(new StartRegistrationCommand("binay@example.com", "long-enough", "Binay"));
-
-        assertThat(result.isSuccess()).isTrue();
-        verify(pendingRegistrations).saveReplacingUnconfirmed(any());
+        verifyNoInteractions(accounts, pendingRegistrations, passwordHasher, emailOutbox);
     }
 
     @Test
@@ -228,13 +214,13 @@ class DefaultRegistrationServiceTest {
 
     private DefaultRegistrationService service(Duration linkValidFor) {
         return new DefaultRegistrationService(accounts, pendingRegistrations, authenticationService, passwordHasher,
-                emailSender, Clock.fixed(NOW, ZoneOffset.UTC),
+                emailOutbox, Clock.fixed(NOW, ZoneOffset.UTC),
                 new RegistrationProperties(LINK_URL, linkValidFor, null));
     }
 
     private EmailMessage sentEmail() {
         ArgumentCaptor<EmailMessage> sent = ArgumentCaptor.forClass(EmailMessage.class);
-        verify(emailSender).send(sent.capture());
+        verify(emailOutbox).add(sent.capture());
         return sent.getValue();
     }
 

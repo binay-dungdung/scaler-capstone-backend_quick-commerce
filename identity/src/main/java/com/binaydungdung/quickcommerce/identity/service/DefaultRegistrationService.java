@@ -9,6 +9,7 @@ import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.domain.PasswordHash;
 import com.binaydungdung.quickcommerce.identity.domain.PendingRegistration;
 import com.binaydungdung.quickcommerce.identity.email.EmailMessage;
+import com.binaydungdung.quickcommerce.identity.email.EmailOutbox;
 import com.binaydungdung.quickcommerce.identity.email.EmailSender;
 import com.binaydungdung.quickcommerce.identity.registration.RegistrationProperties;
 import com.binaydungdung.quickcommerce.identity.repository.AccountRepository;
@@ -42,13 +43,11 @@ import java.util.Optional;
 @Transactional
 public class DefaultRegistrationService implements RegistrationService {
 
-    private static final Logger log = LoggerFactory.getLogger(DefaultRegistrationService.class);
-
     private final AccountRepository accounts;
     private final PendingRegistrationRepository pendingRegistrations;
     private final DefaultAuthenticationService authenticationService;
     private final PasswordHasher passwordHasher;
-    private final EmailSender emailSender;
+    private final EmailOutbox emailOutbox;
     private final Clock clock;
     private final URI linkUrl;
     private final Duration linkValidFor;
@@ -58,7 +57,7 @@ public class DefaultRegistrationService implements RegistrationService {
         PendingRegistrationRepository pendingRegistrations,
         DefaultAuthenticationService authenticationService,
         PasswordHasher passwordHasher,
-        EmailSender emailSender,
+        EmailOutbox emailOutbox,
         Clock clock,
         RegistrationProperties properties
     ) {
@@ -66,7 +65,7 @@ public class DefaultRegistrationService implements RegistrationService {
         this.pendingRegistrations = pendingRegistrations;
         this.authenticationService = authenticationService;
         this.passwordHasher = passwordHasher;
-        this.emailSender = emailSender;
+        this.emailOutbox = emailOutbox;
         this.clock = clock;
         this.linkUrl = properties.linkUrl();
         this.linkValidFor = properties.linkValidFor();
@@ -81,7 +80,7 @@ public class DefaultRegistrationService implements RegistrationService {
         PasswordHash passwordHash = passwordHasher.hash(command.rawPassword());
         String email = Account.normaliseEmail(command.email());
         if (accounts.existsByEmail(email)) {
-            sendAfterCommit(alreadyRegisteredEmail(email));
+            emailOutbox.add(alreadyRegisteredEmail(email));
             return Result.success(null);
         }
 
@@ -89,7 +88,7 @@ public class DefaultRegistrationService implements RegistrationService {
         Instant now = clock.instant();
         pendingRegistrations.saveReplacingUnconfirmed(PendingRegistration.create(email, passwordHash,
                 command.displayName(), RandomTokens.hash(rawToken), now, now.plus(linkValidFor)));
-        sendAfterCommit(confirmationEmail(email, rawToken));
+        emailOutbox.add(confirmationEmail(email, rawToken));
         return Result.success(null);
     }
 
@@ -145,31 +144,6 @@ public class DefaultRegistrationService implements RegistrationService {
         }
         long minutes = duration.toMinutes();
         return minutes == 1 ? "1 minute" : minutes + " minutes";
-    }
-
-    /**
-     * The email goes out only once the transaction is committed, so a rolled-back request never sends a link that does
-     * not work. A failed send is logged and not passed on: the response must look the same whatever happened, and the
-     * person can register again.
-     */
-    private void sendAfterCommit(EmailMessage message) {
-        Runnable send = () -> {
-            try {
-                emailSender.send(message);
-            } catch (RuntimeException e) {
-                log.error("Could not send the email \"{}\"", message.subject(), e);
-            }
-        };
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            send.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                send.run();
-            }
-        });
     }
 
     /** Unit tests call the service without a transaction. */

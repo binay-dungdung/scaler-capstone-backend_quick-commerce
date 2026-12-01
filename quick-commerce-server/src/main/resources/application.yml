@@ -75,6 +75,18 @@ identity:
       interval: PT1H
       keep-for: P7D
       batch-size: 1000
+  email:
+    outbox:
+      interval: PT2S
+      batch-size: 20
+      lease-for: PT5M
+      max-attempts: 8
+      first-retry-after: PT30S
+      max-retry-after: PT30M
+      cleanup:
+        interval: PT1H
+        keep-for: P7D
+        batch-size: 1000
   session-cache:
     active-ttl: PT1M
     pause-after-failure: PT5S

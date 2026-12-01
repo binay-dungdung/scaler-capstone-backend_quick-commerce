@@ -3,13 +3,13 @@ package com.binaydungdung.quickcommerce.identity.config;
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
 import com.binaydungdung.quickcommerce.identity.cache.SessionCacheProperties;
 import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache;
-import com.binaydungdung.quickcommerce.identity.email.EmailSender;
-import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
+import com.binaydungdung.quickcommerce.identity.email.*;
 import com.binaydungdung.quickcommerce.identity.ratelimit.AuthRateLimits;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimitProperties;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimiter;
 import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
 import com.binaydungdung.quickcommerce.identity.registration.RegistrationProperties;
+import com.binaydungdung.quickcommerce.identity.repository.OutboxEmailRepository;
 import com.binaydungdung.quickcommerce.identity.repository.PendingRegistrationRepository;
 import com.binaydungdung.quickcommerce.identity.repository.RefreshTokenRepository;
 import com.binaydungdung.quickcommerce.identity.repository.SessionRepository;
@@ -23,6 +23,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.util.List;
@@ -33,7 +35,8 @@ import java.util.List;
     SessionCacheProperties.class,
     RateLimitProperties.class,
     SessionProperties.class,
-    RegistrationProperties.class
+    RegistrationProperties.class,
+    EmailOutboxProperties.class
 })
 public class IdentityConfiguration {
 
@@ -87,8 +90,27 @@ public class IdentityConfiguration {
     }
 
     @Bean
+    EmailOutbox emailOutbox(OutboxEmailRepository outbox, Clock clock) {
+        return new EmailOutbox(outbox, clock);
+    }
+
+    @Bean
+    EmailOutboxSender emailOutboxSender(OutboxEmailRepository outbox, EmailSender emailSender,
+        PlatformTransactionManager transactionManager,
+        EmailOutboxProperties properties, Clock clock) {
+        return new EmailOutboxSender(outbox, emailSender, new TransactionTemplate(transactionManager),
+            properties, clock);
+    }
+
+    /** Runs on a schedule only where scheduling is turned on, which is the server. */
+    @Bean
+    EmailOutboxCleanup emailOutboxCleanup(OutboxEmailRepository outbox, EmailOutboxProperties properties, Clock clock) {
+        return new EmailOutboxCleanup(outbox, properties.cleanup().keepFor(), properties.cleanup().batchSize(), clock);
+    }
+
+    @Bean
     JwtDecoder accessTokenDecoder(JwtProperties properties, JwtSigningKeys signingKeys, Clock clock,
-                                  AuthenticationService authenticationService) {
+                                        AuthenticationService authenticationService) {
         return AccessTokenDecoder.create(properties, signingKeys, clock, authenticationService);
     }
 

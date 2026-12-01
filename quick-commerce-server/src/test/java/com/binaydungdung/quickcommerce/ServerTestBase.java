@@ -1,5 +1,7 @@
 package com.binaydungdung.quickcommerce;
 
+import com.binaydungdung.quickcommerce.identity.email.EmailMessage;
+import com.binaydungdung.quickcommerce.identity.email.EmailOutboxSender;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,6 +22,7 @@ import org.testcontainers.utility.DockerImageName;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.List;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -29,7 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * MockMvc request comes from 127.0.0.1, so the per-IP limits for register, confirming a registration and login are
  * raised here; per-email limits and the refresh limit keep their real values. Emails are kept by
  * {@link RecordingEmailSender} instead of being sent, so a test registers the way a person does: it registers, reads
- * the token from the emailed link and confirms the registration with it. The app runs mid-rotation:
+ * the token from the emailed link and confirms the registration with it. The outbox runs only when a test reads the
+ * emails, so a scheduled run never races a test; its schedule is pushed to an hour here. The app runs mid-rotation:
  * {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is published but starts signing only in 2100.
  */
 @SpringBootTest
@@ -38,7 +42,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
     "identity.password.bcrypt-strength=10",
     "identity.rate-limit.register-per-ip.requests=1000",
     "identity.rate-limit.confirm-registration-per-ip.requests=1000",
-    "identity.rate-limit.login-per-ip.requests=1000"
+    "identity.rate-limit.login-per-ip.requests=1000",
+    "identity.email.outbox.interval=PT1H"
 })
 @Import(ServerTestBase.TestEmail.class)
 abstract class ServerTestBase {
@@ -57,7 +62,9 @@ abstract class ServerTestBase {
     @Autowired
     private MockMvc mockMvc;
     @Autowired
-    RecordingEmailSender emails;
+    private RecordingEmailSender emails;
+    @Autowired
+    private EmailOutboxSender emailOutboxSender;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -93,7 +100,14 @@ abstract class ServerTestBase {
     /** Registers and returns the token from the emailed link. */
     String registrationToken(String email, String password, String displayName) throws Exception {
         startRegistration(email, password, displayName).andExpect(status().isAccepted());
+        emailOutboxSender.sendDue();
         return emails.lastTokenSentTo(email);
+    }
+
+    /** Sends what is in the outbox, then returns every email sent to the address. */
+    List<EmailMessage> emailsSentTo(String email) {
+        emailOutboxSender.sendDue();
+        return emails.sentTo(email);
     }
 
     ResultActions startRegistration(String email, String password, String displayName) throws Exception {

@@ -183,7 +183,8 @@ Every endpoint except health, info, the public key set, register, login and refr
 registering once and then logging in. These commands use `jq`, which ships with macOS 15. Without it, copy the
 values from the JSON by hand.
 
-Start the server with email logging at DEBUG, so the link is printed in the log (no email is really sent yet):
+Start the server with email logging at DEBUG, so the link is printed in the log (no email is really sent yet).
+Emails go through an outbox table and are picked up within 2 seconds:
 
 ```shell
 LOGGING_LEVEL_COM_BINAYDUNGDUNG_QUICKCOMMERCE_IDENTITY_EMAIL=DEBUG mvn -pl quick-commerce-server spring-boot:run
@@ -248,6 +249,26 @@ After a request with the token, Redis holds the session's status. It is `active`
 docker exec quick-commerce-redis redis-cli --scan --pattern 'identity:session-status:*'
 docker exec quick-commerce-redis redis-cli get identity:session-status:<session id from the line above>
 ```
+
+## Email outbox
+
+Register stores its email in `identity.email_outbox` in the same transaction, and a job sends it every 2 seconds.
+A sent email is deleted. A failed one is tried again after 30 seconds, then twice as long each time up to 30 minutes,
+and after 8 attempts it is kept with `failed_at` set and its body erased. To watch an email wait, slow the job down:
+
+```shell
+IDENTITY_EMAIL_OUTBOX_INTERVAL=PT1M LOGGING_LEVEL_COM_BINAYDUNGDUNG_QUICKCOMMERCE_IDENTITY_EMAIL=DEBUG \
+      mvn -pl quick-commerce-server spring-boot:run
+```
+
+Register, then look at the table before the minute is up:
+
+```shell
+docker exec quick-commerce-db psql -U pg-quick_commerce -d quick_commerce \
+      -c 'SELECT recipient, subject, attempts, next_attempt_at, failed_at FROM identity.email_outbox'
+```
+
+After the job runs, the log shows `email outbox sent id=... attempt=1` and the table is empty.
 
 ## Rate limits
 

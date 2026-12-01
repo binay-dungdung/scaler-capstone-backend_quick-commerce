@@ -1,0 +1,64 @@
+package com.binaydungdung.quickcommerce.identity.repository;
+
+import com.binaydungdung.quickcommerce.identity.domain.OutboxEmail;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * The sender writes the result of an attempt only while the row still shows that attempt. If its lease ran out and
+ * another sender claimed the email again, the attempt count has moved on and the late write changes nothing.
+ */
+public interface OutboxEmailRepository extends JpaRepository<OutboxEmail, UUID> {
+
+    /**
+     * Locks up to {@code limit} due emails, oldest first, and skips rows another sender has locked. Must run in the
+     * transaction that claims them.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Query(nativeQuery = true, value = """
+            SELECT * FROM identity.email_outbox
+            WHERE failed_at IS NULL AND next_attempt_at <= :now
+            ORDER BY next_attempt_at
+            LIMIT :limit FOR UPDATE SKIP LOCKED""")
+    List<OutboxEmail> lockDue(@Param("now") Instant now, @Param("limit") int limit);
+
+    @Transactional
+    @Modifying
+    @Query("delete from OutboxEmail e where e.id = :id and e.attempts = :attempts")
+    int deleteSent(@Param("id") UUID id, @Param("attempts") int attempts);
+
+    @Transactional
+    @Modifying
+    @Query("""
+            update OutboxEmail e set e.nextAttemptAt = :nextAttemptAt, e.lastError = :error
+            where e.id = :id and e.attempts = :attempts""")
+    int scheduleRetry(@Param("id") UUID id, @Param("attempts") int attempts,
+                      @Param("nextAttemptAt") Instant nextAttemptAt, @Param("error") String error);
+
+    /** Erases the body, because it can hold a one-time link, and keeps the rest so the failure can be looked into. */
+    @Transactional
+    @Modifying
+    @Query("""
+            update OutboxEmail e set e.failedAt = :now, e.lastError = :error, e.body = null
+            where e.id = :id and e.attempts = :attempts""")
+    int markFailed(@Param("id") UUID id, @Param("attempts") int attempts, @Param("now") Instant now,
+                   @Param("error") String error);
+
+    /** Deletes up to {@code limit} emails the outbox gave up on before the cutoff. */
+    @Transactional
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            DELETE FROM identity.email_outbox WHERE id IN (
+                SELECT id FROM identity.email_outbox
+                WHERE failed_at < :cutoff
+                LIMIT :limit FOR UPDATE SKIP LOCKED)""")
+    int deleteFailedBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
+}

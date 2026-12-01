@@ -42,9 +42,9 @@ class AuthApiTest extends ServerTestBase {
 
         assertThat(taken.getResponse().getContentAsString()).isEmpty();
         assertThat(fresh.getResponse().getContentAsString()).isEmpty();
-        assertThat(emails.sentTo("binay+api-taken@example.com")).extracting(EmailMessage::subject)
+        assertThat(emailsSentTo("binay+api-taken@example.com")).extracting(EmailMessage::subject)
                 .last().isEqualTo("You already have a Quick Commerce account");
-        assertThat(emails.sentTo("binay+api-fresh@example.com")).extracting(EmailMessage::subject)
+        assertThat(emailsSentTo("binay+api-fresh@example.com")).extracting(EmailMessage::subject)
                 .containsExactly("Confirm your email for Quick Commerce");
     }
 
@@ -65,7 +65,7 @@ class AuthApiTest extends ServerTestBase {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("WEAK_PASSWORD"));
 
-        assertThat(emails.sentTo("binay+api-weak@example.com")).isEmpty();
+        assertThat(emailsSentTo("binay+api-weak@example.com")).isEmpty();
     }
 
     @Test

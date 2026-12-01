@@ -46,7 +46,7 @@ class RateLimitApiTest extends ServerTestBase {
         startRegistration("Binay+Limit-Register@Example.com", "long-enough", "Binay")
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"));
-        assertThat(emails.sentTo("binay+limit-register@example.com")).hasSize(5);
+        assertThat(emailsSentTo("binay+limit-register@example.com")).hasSize(5);
     }
 
     @Test
