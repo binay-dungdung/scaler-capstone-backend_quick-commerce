@@ -20,14 +20,17 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.StringUtils;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
 
 @Configuration
 @EnableConfigurationProperties({
@@ -36,6 +39,7 @@ import java.util.List;
     RateLimitProperties.class,
     SessionProperties.class,
     RegistrationProperties.class,
+    EmailProperties.class,
     EmailOutboxProperties.class
 })
 public class IdentityConfiguration {
@@ -83,10 +87,20 @@ public class IdentityConfiguration {
             properties.cleanup().batchSize(), clock);
     }
 
-    /** Nothing is sent until the app is connected to an email provider. See LoggingEmailSender. */
+    /**
+     * Logs emails unless identity.email.sender is smtp. Spring Boot builds the JavaMailSender from spring.mail, and
+     * without a host it would connect to localhost, so smtp without spring.mail.host stops the app at startup.
+     */
     @Bean
-    EmailSender emailSender() {
-        return new LoggingEmailSender();
+    EmailSender emailSender(EmailProperties properties, Optional<JavaMailSenderImpl> mailSender) {
+        return switch (properties.sender()) {
+            case LOG -> new LoggingEmailSender();
+            case SMTP -> new SmtpEmailSender(
+                    mailSender.filter(sender -> StringUtils.hasText(sender.getHost()))
+                            .orElseThrow(() -> new IllegalStateException(
+                                    "identity.email.sender is smtp, so spring.mail.host must be set")),
+                    properties.fromAddress());
+        };
     }
 
     @Bean

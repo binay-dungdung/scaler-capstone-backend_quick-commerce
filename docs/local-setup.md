@@ -270,6 +270,56 @@ docker exec quick-commerce-db psql -U pg-quick_commerce -d quick_commerce \
 
 After the job runs, the log shows `email outbox sent id=... attempt=1` and the table is empty.
 
+## Send real email with Mailpit
+
+By default the app only logs emails. To see them as real emails, run Mailpit, a local mail server with a web inbox.
+It sends nothing to the internet.
+
+```shell
+docker run -d --name quick-commerce-mailpit \
+      -p 127.0.0.1:1025:1025 \
+      -p 127.0.0.1:8025:8025 \
+      axllent/mailpit:v1.27.11
+```
+
+Start the server with these variables in the same terminal:
+
+```shell
+export EMAIL_SENDER=smtp
+export EMAIL_FROM='Quick Commerce <no-reply@binaydungdung.example>'
+export MAIL_HOST=localhost
+export MAIL_PORT=1025
+export MAIL_STARTTLS=false
+mvn -pl quick-commerce-server spring-boot:run
+```
+
+`MAIL_STARTTLS=false` is only for Mailpit, which has no TLS here. Everywhere else leave it out: the default `true`
+refuses to send without STARTTLS.
+
+Register as in "Get an access token" and open http://localhost:8025. The email with the registration link is there,
+and the log shows `email outbox sent id=... attempt=1`.
+
+With `EMAIL_SENDER=smtp` the server refuses to start without `MAIL_HOST` or with a missing or invalid `EMAIL_FROM`.
+
+Other environments set these variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `EMAIL_SENDER` | `log` | `log` or `smtp` |
+| `EMAIL_FROM` | none | From address, required for `smtp` |
+| `MAIL_HOST` | none | SMTP server, required for `smtp` |
+| `MAIL_PORT` | `587` | SMTP submission port |
+| `MAIL_USERNAME`, `MAIL_PASSWORD` | none | Login, when the server needs one |
+| `MAIL_STARTTLS` | `true` | Require STARTTLS before login and sending |
+| `MAIL_CONNECT_TIMEOUT_MS`, `MAIL_READ_TIMEOUT_MS`, `MAIL_WRITE_TIMEOUT_MS` | `5000`, `10000`, `10000` | Timeouts |
+
+An email the server refuses for good, for example an unknown recipient (5xx), is given up on at once. Anything else,
+such as the server being down, a timeout or a wrong password, is tried again as described in "Email outbox". Try it:
+stop Mailpit with `docker stop quick-commerce-mailpit`, register, and the log shows `email outbox send failed`.
+Start it again with `docker start quick-commerce-mailpit`, and the email arrives on the next attempt (30 seconds).
+
+Tests don't need this Mailpit. They start their own in Docker.
+
 ## Rate limits
 
 Register, login and refresh are rate limited per IP and per email (see `docs/api.md` for the numbers). The counts live

@@ -11,6 +11,7 @@ import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.actuate.mail.MailHealthIndicator;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -162,8 +163,13 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void theAppLogsEmailsUntilAnEmailProviderIsConnected() {
+    void emailsAreLoggedUnlessSmtpIsChosen() {
         assertThat(context.getBean("emailSender")).isInstanceOf(LoggingEmailSender.class);
+    }
+
+    @Test
+    void anEmailServerOutageDoesNotMarkTheAppDown() {
+        assertThat(context.getBeanNamesForType(MailHealthIndicator.class)).isEmpty();
     }
 
     @Test

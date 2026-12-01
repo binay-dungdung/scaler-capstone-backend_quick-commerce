@@ -15,7 +15,9 @@ import java.util.List;
  * Sends the emails in the outbox. Every instance runs it. Claiming is a short transaction that locks due rows with
  * SKIP LOCKED and moves them forward by a lease, so two instances never claim the same email and no transaction stays
  * open while the email provider is called. Each result is written in its own statement. Delivery is at least once: if
- * an instance stops after sending but before writing the result, the email is sent again when the lease ends.
+ * an instance stops after sending but before writing the result, the email is sent again when the lease ends. An
+ * email the server refused for good ({@link EmailRejectedException}) is given up on at once, without using up the
+ * remaining attempts.
  */
 public class EmailOutboxSender {
 
@@ -69,6 +71,9 @@ public class EmailOutboxSender {
     private boolean send(OutboxEmail email) {
         try {
             emailSender.send(email.toMessage());
+        } catch (EmailRejectedException e) {
+            giveUp(email, e, "the email was rejected");
+            return false;
         } catch (RuntimeException e) {
             recordFailure(email, e);
             return false;
@@ -79,18 +84,21 @@ public class EmailOutboxSender {
     }
 
     private void recordFailure(OutboxEmail email, RuntimeException e) {
-        Instant now = clock.instant();
-        String error = describe(e);
         if (email.getAttempts() >= properties.maxAttempts()) {
-            outbox.markFailed(email.getId(), email.getAttempts(), now, error);
-            log.error("email outbox gave up id={} subject=\"{}\" attempts={}", email.getId(), email.getSubject(),
-                    email.getAttempts(), e);
+            giveUp(email, e, "no attempts are left");
             return;
         }
-        Instant nextAttemptAt = now.plus(properties.retryAfter(email.getAttempts()));
+        String error = describe(e);
+        Instant nextAttemptAt = clock.instant().plus(properties.retryAfter(email.getAttempts()));
         outbox.scheduleRetry(email.getId(), email.getAttempts(), nextAttemptAt, error);
         log.warn("email outbox send failed id={} attempt={} nextAttemptAt={} error=\"{}\"", email.getId(),
                 email.getAttempts(), nextAttemptAt, error);
+    }
+
+    private void giveUp(OutboxEmail email, RuntimeException e, String reason) {
+        outbox.markFailed(email.getId(), email.getAttempts(), clock.instant(), describe(e));
+        log.error("email outbox gave up id={} subject=\"{}\" attempts={} because {}", email.getId(),
+            email.getSubject(), email.getAttempts(), reason, e);
     }
 
     private static String describe(RuntimeException e) {

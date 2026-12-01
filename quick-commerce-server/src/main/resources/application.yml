@@ -16,6 +16,18 @@ spring:
         enabled: ${REDIS_SSL:false}
       timeout: 250ms
       connect-timeout: 250ms
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      "[mail.smtp.starttls.enable]": ${MAIL_STARTTLS:true}
+      "[mail.smtp.starttls.required]": ${MAIL_STARTTLS:true}
+      "[mail.smtp.ssl.checkserveridentity]": true
+      "[mail.smtp.connectiontimeout]": ${MAIL_CONNECT_TIMEOUT_MS:5000}
+      "[mail.smtp.timeout]": ${MAIL_READ_TIMEOUT_MS:10000}
+      "[mail.smtp.writetimeout]": ${MAIL_WRITE_TIMEOUT_MS:10000}
   jpa:
     open-in-view: false
     hibernate:
@@ -50,6 +62,9 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    mail:
+      enabled: false
 
 identity:
   jwt:
@@ -76,6 +91,8 @@ identity:
       keep-for: P7D
       batch-size: 1000
   email:
+    sender: ${EMAIL_SENDER:log}
+    from: ${EMAIL_FROM:}
     outbox:
       interval: PT2S
       batch-size: 20

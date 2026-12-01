@@ -137,6 +137,26 @@ class EmailOutboxSenderTest {
     }
 
     @Test
+    void anEmailTheServerRejectedIsGivenUpOnAtOnce() {
+        OutboxEmail email = queue("binay@example.com", NOW);
+        emailSender.rejectNext();
+        EmailOutboxSender sender = sender(20, 8);
+
+        assertThat(sender.sendDue()).isZero();
+
+        OutboxEmail failed = outbox.findById(email.getId()).orElseThrow();
+        assertThat(failed.getAttempts()).isEqualTo(1);
+        assertThat(failed.getFailedAt()).isEqualTo(NOW);
+        assertThat(failed.getBody()).isNull();
+        assertThat(failed.getLastError())
+                .isEqualTo("EmailRejectedException: Refused by the email server: 550 5.1.1 mailbox unavailable");
+
+        clock.moveBy(Duration.ofDays(1));
+        assertThat(sender.sendDue()).isZero();
+        assertThat(emailSender.attempts).isEqualTo(1);
+    }
+
+    @Test
     void anotherSenderSkipsAnEmailThatIsBeingSent() {
         queue("binay@example.com", NOW);
         EmailOutboxSender other = sender(20, 8);
@@ -189,10 +209,14 @@ class EmailOutboxSenderTest {
                 new EmailMessage(to, "Confirm your email for Quick Commerce", "Open this link"), now));
     }
 
-    /** Fails a set number of sends, then records the rest, and can run something in the middle of a send. */
+    /**
+     * Fails a set number of sends, then records the rest, and can run something in the middle of a send. It can also
+     * reject the next send for good, as an email server does for a recipient that does not exist.
+     */
     private static class ScriptedEmailSender implements EmailSender {
 
         private final List<EmailMessage> sent = new ArrayList<>();
+        private boolean rejectNext;
         private int failuresLeft;
         private int attempts;
         private Runnable whileSending = () -> {
@@ -200,6 +224,10 @@ class EmailOutboxSenderTest {
 
         void failNext(int failures) {
             failuresLeft = failures;
+        }
+
+        void rejectNext() {
+            rejectNext = true;
         }
 
         void whileSending(Runnable action) {
@@ -210,6 +238,10 @@ class EmailOutboxSenderTest {
         public void send(EmailMessage message) {
             attempts++;
             whileSending.run();
+            if (rejectNext) {
+                rejectNext = false;
+                throw new EmailRejectedException("Refused by the email server: 550 5.1.1 mailbox unavailable", null);
+            }
             if (failuresLeft > 0) {
                 failuresLeft--;
                 throw new IllegalStateException("mail server down");
