@@ -307,7 +307,7 @@ class EmailOutboxSenderTest {
 
     private EmailOutboxSender sender(int batchSize, int maxAttempts) {
         EmailOutboxProperties properties =
-                new EmailOutboxProperties(null, batchSize, LEASE, maxAttempts, null, null, PAUSE, null);
+                new EmailOutboxProperties(null, batchSize, LEASE, maxAttempts, null, null, PAUSE, null, null);
         return new EmailOutboxSender(outbox, emailSender, new TransactionTemplate(transactionManager), properties,
                 meters, clock);
     }

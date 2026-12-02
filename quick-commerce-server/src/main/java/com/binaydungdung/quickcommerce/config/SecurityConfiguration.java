@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.config;
 
+import com.binaydungdung.quickcommerce.identity.api.Role;
 import com.binaydungdung.quickcommerce.identity.web.PublicKeyController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
@@ -22,8 +23,10 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
  * probes, and register (both steps), login and refresh stay open because the caller has no access token yet. The public
  * key set is open too, since other services fetch it to check our tokens. The API docs paths are open, but the docs are
  * served only when API_DOCS_ENABLED is true, so by default those paths answer 404. Error dispatches are open so that a
- * public request that fails gets its real error instead of a 401. Every other request needs a valid access token, checked by
- * the decoder from the identity module. A missing or rejected token gets 401 with a WWW-Authenticate: Bearer header.
+ * public request that fails gets its real error instead of a 401. Every other actuator endpoint, such as metrics, is
+ * for platform admins only, because it shows how the system is doing and can grow to show more. Every other request
+ * needs a valid access token, checked by the decoder from the identity module. A missing or rejected token gets 401
+ * with a WWW-Authenticate: Bearer header, and a valid token without the role an endpoint needs gets 403.
  */
 @Configuration
 public class SecurityConfiguration {
@@ -53,6 +56,7 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class, InfoEndpoint.class)).permitAll()
+                        .requestMatchers(EndpointRequest.toAnyEndpoint()).hasRole(Role.PLATFORM_ADMIN.name())
                         .requestMatchers(HttpMethod.POST, PUBLIC_AUTH_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, PublicKeyController.PATH).permitAll()
                         .requestMatchers(HttpMethod.GET, API_DOCS_PATHS).permitAll()

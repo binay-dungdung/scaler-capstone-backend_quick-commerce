@@ -64,6 +64,15 @@ public interface OutboxEmailRepository extends JpaRepository<OutboxEmail, UUID> 
     int markFailed(@Param("id") UUID id, @Param("attempts") int attempts, @Param("now") Instant now,
                    @Param("error") String error);
 
+    /**
+     * How many emails are not sent yet and not given up on, and when the oldest of them was queued. The partial index
+     * on next_attempt_at already holds only these rows, so the query does not read the emails that were given up on.
+     */
+    @Query("""
+            select count(e) as total, min(e.createdAt) as oldestCreatedAt
+            from OutboxEmail e where e.failedAt is null""")
+    WaitingEmails findWaiting();
+
     /** Deletes up to {@code limit} emails the outbox gave up on before the cutoff. */
     @Transactional
     @Modifying
@@ -73,4 +82,12 @@ public interface OutboxEmailRepository extends JpaRepository<OutboxEmail, UUID> 
                 WHERE failed_at < :cutoff
                 LIMIT :limit FOR UPDATE SKIP LOCKED)""")
     int deleteFailedBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
+
+    /** The oldest is null when nothing is waiting. */
+    interface WaitingEmails {
+
+        long getTotal();
+
+        Instant getOldestCreatedAt();
+    }
 }

@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce;
 
 import com.binaydungdung.quickcommerce.event.LoggingDomainEventPublisher;
 import com.binaydungdung.quickcommerce.identity.api.*;
+import com.binaydungdung.quickcommerce.identity.email.EmailOutboxBacklog;
 import com.binaydungdung.quickcommerce.identity.email.EmailOutboxCleanup;
 import com.binaydungdung.quickcommerce.identity.email.EmailOutboxSender;
 import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
@@ -80,9 +81,24 @@ class QuickCommerceApplicationTest extends ServerTestBase {
 
     @Test
     void aValidAccessTokenIsAccepted() throws Exception {
-        String accessToken = registerAndGetAccessToken("binay+valid@example.com");
+        String accessToken = adminAccessToken("binay+valid@example.com");
 
         mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void actuatorEndpointsOtherThanHealthAndInfoAreForPlatformAdminsOnly() throws Exception {
+        String accessToken = registerAndGetAccessToken("binay+customer@example.com");
+
+        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/actuator/metrics/identity.email.outbox.waiting")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/actuator").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/actuator/health").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isOk());
     }
 
@@ -113,9 +129,9 @@ class QuickCommerceApplicationTest extends ServerTestBase {
 
     @Test
     void metricsIsExposedButEnvIsNot() throws Exception {
-        mockMvc.perform(get("/actuator/metrics").with(user("binay")))
+        mockMvc.perform(get("/actuator/metrics").with(user("binay").roles("PLATFORM_ADMIN")))
                 .andExpect(status().isOk());
-        mockMvc.perform(get("/actuator/env").with(user("binay")))
+        mockMvc.perform(get("/actuator/env").with(user("binay").roles("PLATFORM_ADMIN")))
                 .andExpect(status().isNotFound());
     }
 
@@ -164,6 +180,11 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
+    void theEmailOutboxBacklogIsCheckedEveryThirtySeconds() {
+        assertRunsEvery(EmailOutboxBacklog.class.getName() + ".runOnSchedule", Duration.ofSeconds(30));
+    }
+
+    @Test
     void emailsAreLoggedUnlessSmtpIsChosen() {
         assertThat(context.getBean("emailSender")).isInstanceOf(LoggingEmailSender.class);
     }
@@ -174,8 +195,8 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void theEmailOutboxCountersAreListedInMetrics() throws Exception {
-        String accessToken = registerAndGetAccessToken("binay+metrics@example.com");
+    void theEmailOutboxCountersAndGaugesAreListedInMetrics() throws Exception {
+        String accessToken = adminAccessToken("binay+metrics@example.com");
 
         mockMvc.perform(get("/actuator/metrics/identity.email.outbox.given.up")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
@@ -183,8 +204,8 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 .andExpect(jsonPath("$.availableTags[0].tag").value("reason"))
                 .andExpect(jsonPath("$.availableTags[0].values",
                         containsInAnyOrder("rejected", "no-attempts-left")));
-        for (String counter : List.of("sent", "retries", "pauses")) {
-            mockMvc.perform(get("/actuator/metrics/identity.email.outbox." + counter)
+        for (String meter : List.of("sent", "retries", "pauses", "waiting", "waiting.oldest.age")) {
+            mockMvc.perform(get("/actuator/metrics/identity.email.outbox." + meter)
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                     .andExpect(status().isOk());
         }
@@ -230,4 +251,14 @@ class QuickCommerceApplicationTest extends ServerTestBase {
         return result.fold(TokenPair::accessToken, failure -> "");
     }
 
+    /** No endpoint grants roles yet, so the role is added in the database and the account logs in again. */
+    private String adminAccessToken(String email) {
+        String accountId = jwtDecoder.decode(registerAndGetAccessToken(email)).getSubject();
+        jdbc.update("INSERT INTO identity.account_roles (account_id, role) VALUES (?, 'PLATFORM_ADMIN')",
+                UUID.fromString(accountId));
+        Result<TokenPair, AuthenticationFailure> result = authenticationService.login(
+                new LoginCommand(email, "long-enough", ClientInfo.unknown()));
+        assertThat(result.isSuccess()).isTrue();
+        return result.fold(TokenPair::accessToken, failure -> "");
+    }
 }

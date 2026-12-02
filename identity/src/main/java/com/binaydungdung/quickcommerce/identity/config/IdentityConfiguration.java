@@ -117,6 +117,12 @@ public class IdentityConfiguration {
             properties, meters, clock);
     }
 
+    /** Checks on a schedule only where scheduling is turned on, which is the server. */
+    @Bean
+    EmailOutboxBacklog emailOutboxBacklog(OutboxEmailRepository outbox, MeterRegistry meters, Clock clock) {
+        return new EmailOutboxBacklog(outbox, meters, clock);
+    }
+
     /** Runs on a schedule only where scheduling is turned on, which is the server. */
     @Bean
     EmailOutboxCleanup emailOutboxCleanup(OutboxEmailRepository outbox, EmailOutboxProperties properties, Clock clock) {

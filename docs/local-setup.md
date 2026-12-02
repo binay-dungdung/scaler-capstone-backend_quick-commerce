@@ -196,7 +196,7 @@ Quick Commerce account" email instead of a link):
 ```shell
 curl -i -X POST http://localhost:8080/api/v1/auth/register \
 -H 'Content-Type: application/json' \
--d '{"email":"binay@example.com","password":"long-enough","displayName":"Binay"}'
+-d '{"email":"binay@gmail1.com","password":"long-enough","displayName":"Binay"}'
 ```
 
 Copy the part after #token= from the link in the log and confirm (answers 201 with a token pair):
@@ -320,13 +320,32 @@ Mailpit with `docker stop quick-commerce-mailpit`, register, and the log shows
 `email outbox paused until ... because the email provider could not be reached putBack=1`. Start it again with
 `docker start quick-commerce-mailpit`, and the email arrives within 30 seconds, still on attempt 1.
 
-The outbox counters are under `/actuator/metrics` (send an access token as for any other endpoint):
-`identity.email.outbox.sent`, `identity.email.outbox.retries`, `identity.email.outbox.given.up` (tag `reason`:
-`rejected` or `no-attempts-left`) and `identity.email.outbox.pauses`:
+### Outbox metrics
+
+`/actuator/metrics` is for platform admins only; health and info stay open. To get an admin token locally, register
+and confirm as usual, add the role and log in again, because the role goes into the token at login:
 
 ```shell
-curl -s -H "Authorization: Bearer $TOKEN" \
-  'http://localhost:8080/actuator/metrics/identity.email.outbox.given.up?tag=reason:rejected' | jq .measurements
+psql -h localhost -U quick_commerce quick_commerce -c \
+  "INSERT INTO identity.account_roles (account_id, role)
+   SELECT id, 'PLATFORM_ADMIN' FROM identity.accounts WHERE email = 'binay@example.com';"
+```
+
+| Metric | What it shows |
+| --- | --- |
+| `identity.email.outbox.waiting.oldest.age` | Seconds since the oldest email not sent yet was queued. Alert when it stays above 300 for 5 minutes. |
+| `identity.email.outbox.waiting` | Emails not sent yet and not given up on |
+| `identity.email.outbox.sent` | Emails the server took |
+| `identity.email.outbox.retries` | Failed attempts that will be tried again |
+| `identity.email.outbox.given.up` | Emails the outbox stopped trying, tag `reason`: `rejected` or `no-attempts-left` |
+| `identity.email.outbox.pauses` | Times sending stopped because the server could not be used |
+
+The two `waiting` gauges are read from the database every 30 seconds (`backlog-check-interval`) and show `NaN`
+until the first read after startup.
+
+```shell
+curl -s -H "Authorization: Bearer $ADMIN_TOKEN" \
+  http://localhost:8080/actuator/metrics/identity.email.outbox.waiting.oldest.age | jq .measurements
 ```
 
 Tests don't need this Mailpit. They start their own in Docker.

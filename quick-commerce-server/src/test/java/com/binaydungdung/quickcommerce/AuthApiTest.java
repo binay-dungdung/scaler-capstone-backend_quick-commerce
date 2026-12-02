@@ -150,8 +150,7 @@ class AuthApiTest extends ServerTestBase {
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andReturn(), "$.accessToken");
 
-        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
-                .andExpect(status().isOk());
+        assertAccepted("Bearer " + accessToken);
     }
 
     @Test
@@ -203,8 +202,7 @@ class AuthApiTest extends ServerTestBase {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
         refresh(secondRefreshToken).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, "Bearer " + secondAccessToken))
-                .andExpect(status().isUnauthorized());
+        assertRejected("Bearer " + secondAccessToken);
     }
 
     @Test
@@ -223,11 +221,9 @@ class AuthApiTest extends ServerTestBase {
         mockMvc.perform(post("/api/v1/auth/logout").header(HttpHeaders.AUTHORIZATION, bearer(phone)))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, bearer(phone)))
-                .andExpect(status().isUnauthorized());
+        assertRejected(bearer(phone));
         refresh(field(phone, "$.refreshToken")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, bearer(laptop)))
-                .andExpect(status().isOk());
+        assertAccepted(bearer(laptop));
     }
 
     @Test
@@ -239,10 +235,8 @@ class AuthApiTest extends ServerTestBase {
         mockMvc.perform(post("/api/v1/auth/logout-all").header(HttpHeaders.AUTHORIZATION, bearer(phone)))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, bearer(phone)))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, bearer(laptop)))
-                .andExpect(status().isUnauthorized());
+        assertRejected(bearer(phone));
+        assertRejected(bearer(laptop));
         refresh(field(laptop, "$.refreshToken")).andExpect(status().isUnauthorized());
     }
 
@@ -256,11 +250,9 @@ class AuthApiTest extends ServerTestBase {
             login(email, PASSWORD).andExpect(status().isOk());
         }
 
-        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, bearer(laptop)))
-                .andExpect(status().isUnauthorized());
+        assertRejected(bearer(laptop));
         refresh(field(laptop, "$.refreshToken")).andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, bearer(phoneRefreshed)))
-                .andExpect(status().isOk());
+        assertAccepted(bearer(phoneRefreshed));
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM identity.sessions s JOIN identity.accounts a ON a.id = s.account_id
                 WHERE a.email = ? AND s.revoked_at IS NULL""", Integer.class, email)).isEqualTo(10);
@@ -314,6 +306,20 @@ class AuthApiTest extends ServerTestBase {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"refreshToken": "%s"}""".formatted(refreshToken)));
+    }
+
+    /**
+     * Calls /actuator/metrics, which needs an access token and is for platform admins only. A customer's token that is
+     * accepted gets 403 there, so 403 shows the token was accepted, and 401 shows it was not.
+     */
+    private void assertAccepted(String authorization) throws Exception {
+        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isForbidden());
+    }
+
+    private void assertRejected(String authorization) throws Exception {
+        mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isUnauthorized());
     }
 
     private static String bearer(MvcResult tokens) throws Exception {
