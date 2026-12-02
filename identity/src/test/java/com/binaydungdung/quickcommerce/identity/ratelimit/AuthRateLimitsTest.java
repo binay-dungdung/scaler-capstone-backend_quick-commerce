@@ -18,7 +18,7 @@ class AuthRateLimitsTest {
     private static final Decision DENIED = Decision.denied(Duration.ofSeconds(30));
 
     private final RateLimiter limiter = mock(RateLimiter.class);
-    private final RateLimitProperties limits = new RateLimitProperties(null, null, null, null, null, null, null);
+    private final RateLimitProperties limits = new RateLimitProperties(null, null, null, null, null, null, null, null, null, null);
     private final AuthRateLimits rateLimits = new AuthRateLimits(limiter, limits);
 
     @Test
@@ -67,6 +67,35 @@ class AuthRateLimitsTest {
         rateLimits.confirmRegistration("198.51.100.4");
 
         verify(limiter).tryAcquire("register-confirm:ip:198.51.100.4", limits.confirmRegistrationPerIp());
+    }
+
+    @Test
+    void aPasswordResetChecksTheIpThenTheEmailWithItsOwnLimits() {
+        when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
+
+        rateLimits.passwordReset("198.51.100.4", "binay@example.com");
+
+        verify(limiter).tryAcquire("password-reset:ip:198.51.100.4", limits.passwordResetPerIp());
+        verify(limiter).tryAcquire("password-reset:email:" + AuthRateLimits.emailKey("binay@example.com"),
+                limits.passwordResetPerEmail());
+    }
+
+    @Test
+    void aBlockedIpDoesNotCountAPasswordResetAgainstTheEmail() {
+        when(limiter.tryAcquire(startsWith("password-reset:ip:"), any())).thenReturn(DENIED);
+
+        assertThat(rateLimits.passwordReset("198.51.100.4", "binay@example.com")).isEqualTo(DENIED);
+
+        verify(limiter, never()).tryAcquire(startsWith("password-reset:email:"), any());
+    }
+
+    @Test
+    void settingANewPasswordWithALinkIsLimitedByIpOnly() {
+        when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
+
+        rateLimits.confirmPasswordReset("198.51.100.4");
+
+        verify(limiter).tryAcquire("password-reset-confirm:ip:198.51.100.4", limits.confirmPasswordResetPerIp());
     }
 
     @Test

@@ -22,4 +22,7 @@ public sealed interface AuthenticationFailure {
 
     record InvalidOrExpiredRegistrationLink() implements AuthenticationFailure {
     }
+
+    record InvalidOrExpiredPasswordResetLink() implements AuthenticationFailure {
+    }
 }

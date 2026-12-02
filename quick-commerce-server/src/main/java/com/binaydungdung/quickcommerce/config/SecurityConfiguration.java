@@ -35,7 +35,9 @@ public class SecurityConfiguration {
             "/api/v1/auth/register",
             "/api/v1/auth/register/confirm",
             "/api/v1/auth/login",
-            "/api/v1/auth/refresh"
+            "/api/v1/auth/refresh",
+            "/api/v1/auth/password-reset",
+            "/api/v1/auth/password-reset/confirm"
     };
 
     static final String[] API_DOCS_PATHS = {

@@ -200,11 +200,26 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
+    void loginFailsWhenThePasswordIsChangedWhileItIsChecked() {
+        Account account = activeAccount();
+        when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
+        when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        when(accounts.lockAndGetPasswordHash(account.getId())).thenReturn(Optional.of("hash-set-by-a-reset"));
+
+        AuthenticationFailure failure = failureOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
+
+        assertThat(failure).isEqualTo(new AuthenticationFailure.InvalidCredentials());
+        verify(accounts, never()).save(any());
+        verifyNoInteractions(refreshTokens, sessions, tokenIssuer);
+    }
+
+    @Test
     void loginRehashesAPasswordStoredWithAnOlderCost() {
         Account account = activeAccount();
         PasswordHash stronger = new PasswordHash("stronger-hash");
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        stubPasswordUnchanged(account);
         when(passwordHasher.needsRehash(HASH)).thenReturn(true);
         when(passwordHasher.hash("long-enough")).thenReturn(stronger);
         stubSessionSave();
@@ -221,6 +236,7 @@ class DefaultAuthenticationServiceTest {
         Account account = activeAccount();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        stubPasswordUnchanged(account);
         stubSessionSave();
         stubTokenIssuer("refresh-1");
 
@@ -244,6 +260,7 @@ class DefaultAuthenticationServiceTest {
         Account account = activeAccount();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        stubPasswordUnchanged(account);
         stubSessionSave();
         stubTokenIssuer("refresh-1");
 
@@ -264,6 +281,7 @@ class DefaultAuthenticationServiceTest {
         UUID oldest = UUID.randomUUID();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        stubPasswordUnchanged(account);
         when(sessions.findActiveIdsMostRecentFirst(account.getId())).thenReturn(List.of(newest, middle, older, oldest));
         when(sessions.revoke(older, account.getId(), NOW)).thenReturn(1);
         when(sessions.revoke(oldest, account.getId(), NOW)).thenReturn(1);
@@ -291,6 +309,7 @@ class DefaultAuthenticationServiceTest {
         Account account = activeAccount();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
+        stubPasswordUnchanged(account);
         when(sessions.findActiveIdsMostRecentFirst(account.getId()))
                 .thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
         stubSessionSave();
@@ -503,6 +522,10 @@ class DefaultAuthenticationServiceTest {
     private static DataIntegrityViolationException constraintViolation(String constraintName) {
         return new DataIntegrityViolationException("could not execute statement",
                 new ConstraintViolationException("insert failed", new SQLException("duplicate key", "23505"), constraintName));
+    }
+
+    private void stubPasswordUnchanged(Account account) {
+        when(accounts.lockAndGetPasswordHash(account.getId())).thenReturn(Optional.of(HASH.encodedValue()));
     }
 
     private void stubSessionSave() {

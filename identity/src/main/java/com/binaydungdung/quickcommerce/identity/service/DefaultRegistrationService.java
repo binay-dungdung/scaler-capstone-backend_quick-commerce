@@ -137,7 +137,7 @@ public class DefaultRegistrationService implements RegistrationService {
                 """);
     }
 
-    private static String describe(Duration duration) {
+     static String describe(Duration duration) {
         long hours = duration.toHours();
         if (hours > 0 && duration.equals(Duration.ofHours(hours))) {
             return hours == 1 ? "1 hour" : hours + " hours";

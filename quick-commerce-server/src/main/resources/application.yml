@@ -90,6 +90,13 @@ identity:
       interval: PT1H
       keep-for: P7D
       batch-size: 1000
+  password-reset:
+    link-url: ${PASSWORD_RESET_LINK_URL:http://localhost:3000/password-reset}
+    link-valid-for: PT30M
+    cleanup:
+      interval: PT1H
+      keep-for: P7D
+      batch-size: 1000
   email:
     sender: ${EMAIL_SENDER:log}
     from: ${EMAIL_FROM:}
@@ -126,6 +133,15 @@ identity:
       requests: 60
       period: PT1M
     confirm-registration-per-ip:
+      requests: 20
+      period: PT1H
+    password-reset-per-ip:
+      requests: 20
+      period: PT1H
+    password-reset-per-email:
+      requests: 5
+      period: PT1H
+    confirm-password-reset-per-ip:
       requests: 20
       period: PT1H
     pause-after-failure: PT5S

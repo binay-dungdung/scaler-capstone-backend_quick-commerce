@@ -179,9 +179,8 @@ these without dashes.
 
 ## Get an access token
 
-Every endpoint except health, info, the public key set, register, login and refresh needs an access token. Get one by
-registering once and then logging in. These commands use `jq`, which ships with macOS 15. Without it, copy the
-values from the JSON by hand.
+Every endpoint except health, info, the public key set, register, confirming a registration, login, refresh, asking
+for a password reset and confirming one needs an access token. Get one by registering once and then logging in.
 
 Start the server with email logging at DEBUG, so the link is printed in the log (no email is really sent yet).
 Emails go through an outbox table and are picked up within 2 seconds:
@@ -208,7 +207,7 @@ curl -s -X POST http://localhost:8080/api/v1/auth/register/confirm \
 ```
 
 The link in the log starts with http://localhost:3000/register/confirm, the page a web app will have. Set REGISTRATION_LINK_URL 
-to change it. Also add /register/confirm to the list of endpoints that need no access token, and to the rate limit sentence.
+to change it.
 
 Log in and keep both tokens:
 
@@ -249,6 +248,42 @@ After a request with the token, Redis holds the session's status. It is `active`
 docker exec quick-commerce-redis redis-cli --scan --pattern 'identity:session-status:*'
 docker exec quick-commerce-redis redis-cli get identity:session-status:<session id from the line above>
 ```
+
+## Reset a forgotten password
+
+Start the server with email logging at DEBUG, as in "Get an access token". Ask for a link (answers 202 with no body
+every time; an email without an account gets a note saying so, and a locked account a note that it is locked):
+
+```shell
+curl -i -X POST http://localhost:8080/api/v1/auth/password-reset \
+    -H 'Content-Type: application/json' \
+    -d '{"email":"binay@example.com"}'
+```
+
+The log shows a "Reset your Quick Commerce password" email. Copy the part after #token= from the link and set a new
+password (answers 204):
+
+```shell
+curl -i -X POST http://localhost:8080/api/v1/auth/password-reset/confirm \
+    -H 'Content-Type: application/json' \
+    -d '{"token":"PASTE_TOKEN","password":"new-long-enough"}'
+```
+
+The log then shows a "Your Quick Commerce password was changed" email. Every session of the account has ended, so an
+access token from before gets 401, and the refresh token gets 401 INVALID_REFRESH_TOKEN:
+
+```shell
+curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8080/actuator/health/liveness
+curl -i -X POST http://localhost:8080/api/v1/auth/refresh \
+    -H 'Content-Type: application/json' \
+    -d "{\"refreshToken\":\"$REFRESH\"}"
+```
+
+The old password now gets 401 INVALID_CREDENTIALS and the new one logs in. Using the same link again gets 400
+INVALID_PASSWORD_RESET_LINK. A link lasts 30 minutes, and asking again makes the earlier link stop working.
+
+The link starts with http://localhost:3000/password-reset, the page a web app will have. Set PASSWORD_RESET_LINK_URL
+to change it. Every hour, links that expired more than 7 days ago are deleted, used or not.
 
 ## Email outbox
 
@@ -352,9 +387,8 @@ Tests don't need this Mailpit. They start their own in Docker.
 
 ## Rate limits
 
-Register, login and refresh are rate limited per IP and per email (see `docs/api.md` for the numbers). The counts live
-in Redis, so every server instance shares them. If Redis is down, requests go ahead without a limit and the app logs
-one warning every 5 seconds.
+Register, confirming a registration, login, refresh, asking for a password reset and confirming one are rate limited
+per IP, and register, login and asking for a password reset also per email (see `docs/api.md` for the numbers).
 
 Try it with a wrong password. The first 10 attempts get 401, the 11th gets 429:
 

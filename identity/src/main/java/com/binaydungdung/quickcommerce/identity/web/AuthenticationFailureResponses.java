@@ -48,6 +48,10 @@ final class AuthenticationFailureResponses {
             return problem(HttpStatus.BAD_REQUEST, "INVALID_REGISTRATION_LINK",
                     "This registration link is invalid, used, replaced or expired. Register again to get a new one");
         }
+        if (failure instanceof AuthenticationFailure.InvalidOrExpiredPasswordResetLink) {
+            return problem(HttpStatus.BAD_REQUEST, "INVALID_PASSWORD_RESET_LINK",
+                    "This password reset link is invalid, used, replaced or expired. Ask for a new one");
+        }
         throw new IllegalStateException("No HTTP response defined for " + failure.getClass().getName());
     }
 

@@ -18,16 +18,20 @@ the two ever differ.
 | POST | `/refresh`          | none | Rotates the refresh token. Reusing an old one ends the whole session |
 | POST | `/logout`           | authenticated | Ends the session of the access token used. 204 |
 | POST | `/logout-all`       | authenticated | Ends every session of the caller's account. 204 |
+| POST | `/password-reset`         | none | Takes an email and emails a link to set a new password. 202 with no body, the same whether or not the email has an account. Nothing changes until the link is used |
+| POST | `/password-reset/confirm` | none | Takes the token from the emailed link and a new password. 204. Every session of the account ends, and an email says the password was changed. A link works once, for 30 minutes, and only the newest link for an account works |
 
-Register, confirming a registration, login and refresh are rate limited. Over the limit they return 429 `TOO_MANY_ATTEMPTS` with a `Retry-After`
+Register, confirming a registration, login, refresh, asking for a password reset and confirming one are rate limited. Over the limit they return 429 `TOO_MANY_ATTEMPTS` with a `Retry-After`
 header in seconds. Every allowed attempt counts, successful or not.
 
-| Endpoint            | Per IP | Per email         |
-|---------------------|---|-------------------|
-| `/register`         | 20 per hour | 5 per hour        |
-| `/register/confirm` | 20 per hour | -                 |
-| `/login`            | 30 per minute | 10 per 15 minutes |
-| `/refresh`          | 60 per minute | —                 |
+| Endpoint                  | Per IP        | Per email         |
+|---------------------------|---------------|-------------------|
+| `/register`               | 20 per hour   | 5 per hour        |
+| `/register/confirm`       | 20 per hour   | -                 |
+| `/login`                  | 30 per minute | 10 per 15 minutes |
+| `/refresh`                | 60 per minute | -                 |
+| `/password-reset`         | 20 per hour   | 5 per hour        |
+| `/password-reset/confirm` | 20 per hour   | -                 |
 
 Each limit is a sliding window: the full count can be used at once, and no more than that fits in any one period. A
 rejected attempt does not count. IPv6 callers share one limit per /64 network.
@@ -147,13 +151,14 @@ Every error body is an RFC 9457 problem (`application/problem+json`) with a `cod
 |---|---|---|
 | 400 | `VALIDATION_FAILED` | A field is missing or has the wrong shape. `errors` lists each field |
 | 400 | `MALFORMED_REQUEST` | The body is missing or is not valid JSON |
-| 400 | `WEAK_PASSWORD` | Register with a password under 8 characters or over 72 bytes |
 | 400 | `INVALID_REGISTRATION_LINK` | Confirm with a token that is unknown, already used, replaced by a newer registration, or expired |
+| 400 | `WEAK_PASSWORD` | Register or set a new password with a password under 8 characters or over 72 bytes |
+| 400 | `INVALID_PASSWORD_RESET_LINK` | Confirm a password reset with a token that is unknown, already used, replaced by a newer link, or expired |
 | 401 | `INVALID_CREDENTIALS` | Login with a wrong password or an unknown email (same answer for both) |
 | 401 | `INVALID_REFRESH_TOKEN` | Refresh with an unknown, expired, reused or logged-out token |
-| 403 | `ACCOUNT_LOCKED` | Login to a locked account with the right password |
+| 403 | `ACCOUNT_LOCKED` | Login to a locked account with the right password, or confirm a password reset for a locked account |
 | 409 | `EMAIL_ALREADY_REGISTERED` | Confirm a registration for an email that got an account after the link was sent |
-| 429 | `TOO_MANY_ATTEMPTS` | Register, confirm, login or refresh over a rate limit. Wait for the Retry-After seconds |
+| 429 | `TOO_MANY_ATTEMPTS` | Register, confirm a registration, login, refresh, ask for a password reset or confirm one over a rate limit. Wait for the Retry-After seconds |
 | 500 | `INTERNAL_ERROR` | A bug on our side. Details are only in the server log |
 
 A missing or rejected access token gets 401 with an empty body and a `WWW-Authenticate: Bearer` header.

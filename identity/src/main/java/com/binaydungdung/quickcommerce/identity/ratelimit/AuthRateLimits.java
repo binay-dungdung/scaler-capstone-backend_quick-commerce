@@ -14,7 +14,7 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * Decides whether a register, confirm-registration, login or refresh request may go ahead. Every attempt counts,
+ * Decides whether a request to an open auth endpoint may go ahead. Every attempt counts,
  * successful or not. The IP limit is checked first, so a blocked machine does not count against the email.
  *
  * <p>Emails are stored in Redis only as a SHA-256 hash of the normalised email, so key names never hold an address.
@@ -49,6 +49,18 @@ public class AuthRateLimits {
 
     public Decision confirmRegistration(String ipAddress) {
         return limiter.tryAcquire("register-confirm:ip:" + addressKey(ipAddress), limits.confirmRegistrationPerIp());
+    }
+
+    public Decision passwordReset(String ipAddress, String email) {
+        Decision byIp = limiter.tryAcquire("password-reset:ip:" + addressKey(ipAddress), limits.passwordResetPerIp());
+        return byIp.allowed()
+                ? limiter.tryAcquire("password-reset:email:" + emailKey(email), limits.passwordResetPerEmail())
+                : byIp;
+    }
+
+    public Decision confirmPasswordReset(String ipAddress) {
+        return limiter.tryAcquire("password-reset-confirm:ip:" + addressKey(ipAddress),
+                limits.confirmPasswordResetPerIp());
     }
 
     public Decision refresh(String ipAddress) {

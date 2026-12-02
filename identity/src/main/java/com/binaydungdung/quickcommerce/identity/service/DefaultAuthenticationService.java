@@ -126,6 +126,9 @@ public class DefaultAuthenticationService implements AuthenticationService {
         if (account.isLocked()) {
             return Result.failure(new AuthenticationFailure.AccountLocked());
         }
+        if (!passwordUnchangedSinceChecked(account)) {
+            return Result.failure(new AuthenticationFailure.InvalidCredentials());
+        }
         if (passwordHasher.needsRehash(account.getPasswordHash())) {
             account.changePassword(passwordHasher.hash(command.rawPassword()));
             accounts.save(account);
@@ -201,6 +204,18 @@ public class DefaultAuthenticationService implements AuthenticationService {
                 yield active;
             }
         };
+    }
+
+    /**
+     * The password is checked without a lock, because the check is slow. A password reset can commit in that time.
+     * Locking the account row and reading the hash again makes sure the checked password is still the account's, so a
+     * login with the old password cannot start a session after the reset ended every session. The lock is held to the
+     * end of the login, so the rehash below cannot overwrite a new password either.
+     */
+    private boolean passwordUnchangedSinceChecked(Account account) {
+        return accounts.lockAndGetPasswordHash(account.getId())
+                .filter(account.getPasswordHash().encodedValue()::equals)
+                .isPresent();
     }
 
     private static boolean isDuplicateEmail(DataIntegrityViolationException e) {

@@ -4,15 +4,14 @@ import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
 import com.binaydungdung.quickcommerce.identity.cache.SessionCacheProperties;
 import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache;
 import com.binaydungdung.quickcommerce.identity.email.*;
+import com.binaydungdung.quickcommerce.identity.passwordreset.PasswordResetCleanup;
+import com.binaydungdung.quickcommerce.identity.passwordreset.PasswordResetProperties;
 import com.binaydungdung.quickcommerce.identity.ratelimit.AuthRateLimits;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimitProperties;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimiter;
 import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
 import com.binaydungdung.quickcommerce.identity.registration.RegistrationProperties;
-import com.binaydungdung.quickcommerce.identity.repository.OutboxEmailRepository;
-import com.binaydungdung.quickcommerce.identity.repository.PendingRegistrationRepository;
-import com.binaydungdung.quickcommerce.identity.repository.RefreshTokenRepository;
-import com.binaydungdung.quickcommerce.identity.repository.SessionRepository;
+import com.binaydungdung.quickcommerce.identity.repository.*;
 import com.binaydungdung.quickcommerce.identity.security.*;
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
 import com.binaydungdung.quickcommerce.identity.session.SessionProperties;
@@ -40,6 +39,7 @@ import java.util.Optional;
     RateLimitProperties.class,
     SessionProperties.class,
     RegistrationProperties.class,
+    PasswordResetProperties.class,
     EmailProperties.class,
     EmailOutboxProperties.class
 })
@@ -86,6 +86,14 @@ public class IdentityConfiguration {
     ) {
         return new PendingRegistrationCleanup(pendingRegistrations, properties.cleanup().keepFor(),
             properties.cleanup().batchSize(), clock);
+    }
+
+    /** Runs on a schedule only where scheduling is turned on, which is the server. */
+    @Bean
+    PasswordResetCleanup passwordResetCleanup(PasswordResetRepository passwordResets,
+                                              PasswordResetProperties properties, Clock clock) {
+        return new PasswordResetCleanup(passwordResets, properties.cleanup().keepFor(),
+                properties.cleanup().batchSize(), clock);
     }
 
     /**

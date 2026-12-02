@@ -6,6 +6,7 @@ import com.binaydungdung.quickcommerce.identity.email.EmailOutboxBacklog;
 import com.binaydungdung.quickcommerce.identity.email.EmailOutboxCleanup;
 import com.binaydungdung.quickcommerce.identity.email.EmailOutboxSender;
 import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
+import com.binaydungdung.quickcommerce.identity.passwordreset.PasswordResetCleanup;
 import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
@@ -156,7 +157,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     void identityMigrationsRunAtStartup() {
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM identity.flyway_schema_history WHERE version IS NOT NULL AND success",
-                Integer.class)).isEqualTo(5);
+                Integer.class)).isEqualTo(6);
     }
 
     @Test
@@ -167,6 +168,11 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void thePendingRegistrationCleanupRunsEveryHourStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(PendingRegistrationCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void thePasswordResetCleanupRunsEveryHourStartingAnHourAfterStartup() {
+        assertRunsEveryHourStartingAnHourAfterStartup(PasswordResetCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test

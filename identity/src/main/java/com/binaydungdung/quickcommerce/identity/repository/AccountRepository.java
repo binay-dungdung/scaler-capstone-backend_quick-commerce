@@ -21,4 +21,11 @@ public interface AccountRepository extends JpaRepository<Account, UUID> {
      +     */
     @Query(nativeQuery = true, value = "SELECT id FROM identity.accounts WHERE id = :id FOR NO KEY UPDATE")
     Optional<UUID> lockById(@Param("id") UUID id);
+
+    /**
+     * Locks the account row like {@link #lockById} and reads the password hash stored now, not the one loaded earlier
+     * in the transaction. Login uses it to make sure the password it checked was not changed while it was checking.
+     */
+    @Query(nativeQuery = true, value = "SELECT password_hash FROM identity.accounts WHERE id = :id FOR NO KEY UPDATE")
+    Optional<String> lockAndGetPasswordHash(@Param("id") UUID id);
 }

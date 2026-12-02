@@ -27,12 +27,16 @@ class ApiDocsApiTest extends ServerTestBase {
             "POST /api/v1/auth/register",
             "POST /api/v1/auth/register/confirm",
             "POST /api/v1/auth/login",
-            "POST /api/v1/auth/refresh");
+            "POST /api/v1/auth/refresh",
+            "POST /api/v1/auth/password-reset",
+            "POST /api/v1/auth/password-reset/confirm");
     private static final List<String> PUBLIC_OPERATIONS = List.of(
             "POST /api/v1/auth/register",
             "POST /api/v1/auth/register/confirm",
             "POST /api/v1/auth/login",
             "POST /api/v1/auth/refresh",
+            "POST /api/v1/auth/password-reset",
+            "POST /api/v1/auth/password-reset/confirm",
             "GET /.well-known/jwks.json");
 
     @Autowired
@@ -76,6 +80,8 @@ class ApiDocsApiTest extends ServerTestBase {
                 "POST /api/v1/auth/refresh",
                 "POST /api/v1/auth/logout",
                 "POST /api/v1/auth/logout-all",
+                "POST /api/v1/auth/password-reset",
+                "POST /api/v1/auth/password-reset/confirm",
                 "GET /.well-known/jwks.json");
     }
 
@@ -160,6 +166,10 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(description("POST /api/v1/auth/login", "401")).contains("INVALID_CREDENTIALS");
         assertThat(description("POST /api/v1/auth/login", "403")).contains("ACCOUNT_LOCKED");
         assertThat(description("POST /api/v1/auth/refresh", "401")).contains("INVALID_REFRESH_TOKEN");
+        assertThat(description("POST /api/v1/auth/password-reset/confirm", "400"))
+                .contains("WEAK_PASSWORD", "INVALID_PASSWORD_RESET_LINK");
+        assertThat(description("POST /api/v1/auth/password-reset/confirm", "403")).contains("ACCOUNT_LOCKED");
+        assertThat(operations().get("POST /api/v1/auth/password-reset").at("/responses/202").has("content")).isFalse();
         assertThat(operations().get("POST /api/v1/auth/logout").at("/responses/204").isMissingNode()).isFalse();
     }
 
@@ -182,6 +192,10 @@ class ApiDocsApiTest extends ServerTestBase {
                 .containsExactlyInAnyOrder("email", "password");
         assertThat(fieldNames(docs.at("/components/schemas/RefreshRequest/required")))
                 .containsExactly("refreshToken");
+        assertThat(fieldNames(docs.at("/components/schemas/PasswordResetRequest/required")))
+                .containsExactly("email");
+        assertThat(fieldNames(docs.at("/components/schemas/ConfirmPasswordResetRequest/required")))
+                .containsExactlyInAnyOrder("token", "password");
         assertThat(docs.at("/components/schemas/RegisterRequest/properties/email/format").asText())
                 .isEqualTo("email");
     }
