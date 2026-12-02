@@ -33,8 +33,7 @@ spring:
     hibernate:
       ddl-auto: validate
   flyway:
-    schemas: identity
-    locations: classpath:db/migration/identity
+    schemas: identity,storenetwork
 
 server:
   forward-headers-strategy: native
@@ -51,6 +50,7 @@ springdoc:
     enabled: ${API_DOCS_ENABLED:false}
     path: /swagger-ui.html
   override-with-generic-response: false
+  default-flat-param-object: true
   writer-with-order-by-keys: true
 
 management:

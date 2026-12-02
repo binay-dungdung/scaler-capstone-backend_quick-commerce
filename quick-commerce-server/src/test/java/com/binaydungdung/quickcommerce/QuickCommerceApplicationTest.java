@@ -154,10 +154,15 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void identityMigrationsRunAtStartup() {
-        assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM identity.flyway_schema_history WHERE version IS NOT NULL AND success",
-                Integer.class)).isEqualTo(6);
+    void eachSchemaIsMigratedWithItsOwnHistory() {
+        assertThat(jdbc.queryForList(
+                "SELECT version FROM identity.flyway_schema_history WHERE version IS NOT NULL AND success "
+                        + "ORDER BY installed_rank", String.class))
+                .containsExactly("1", "2", "3", "4", "5", "6");
+        assertThat(jdbc.queryForList(
+                "SELECT script FROM storenetwork.flyway_schema_history WHERE version IS NOT NULL AND success",
+                String.class))
+                .containsExactly("V1__create_dark_stores.sql");
     }
 
     @Test

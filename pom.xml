@@ -28,6 +28,7 @@
         <module>quick-commerce-server</module>
         <module>shared-domain</module>
         <module>identity</module>
+        <module>store-network</module>
     </modules>
 
     <dependencyManagement>

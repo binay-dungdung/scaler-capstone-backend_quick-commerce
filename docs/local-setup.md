@@ -49,8 +49,10 @@ export DB_PASSWORD=pg-quick_commerce
 `DB_URL` and `DB_USERNAME` default to `jdbc:postgresql://localhost:5432/quick_commerce` and `quick_commerce`. Set them 
 only to use another database. The password has no default, so the app refuses to start without it.
 
-Flyway creates the `identity` schema and its tables on the first start. Hibernate only checks that the tables match the 
-entities and never changes them.
+Flyway creates the `identity` and `storenetwork` schemas and their tables on the first start. Each schema is migrated
+on its own, from `db/migration/<schema>`, and keeps its own history table, so `identity.flyway_schema_history` and
+`storenetwork.flyway_schema_history` each list only their own migrations. Hibernate only checks that the tables match
+the entities and never changes them.
 
 In IntelliJ, add `DB_PASSWORD` to the run configuration next to `IDENTITY_JWT_PRIVATE_KEY`.
 

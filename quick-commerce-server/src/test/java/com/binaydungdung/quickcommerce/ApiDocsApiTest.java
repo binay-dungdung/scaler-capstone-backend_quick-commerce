@@ -37,7 +37,8 @@ class ApiDocsApiTest extends ServerTestBase {
             "POST /api/v1/auth/refresh",
             "POST /api/v1/auth/password-reset",
             "POST /api/v1/auth/password-reset/confirm",
-            "GET /.well-known/jwks.json");
+            "GET /.well-known/jwks.json",
+            "GET /api/v1/stores/serving");
 
     @Autowired
     private MockMvc mockMvc;
@@ -83,6 +84,27 @@ class ApiDocsApiTest extends ServerTestBase {
                 "POST /api/v1/auth/password-reset",
                 "POST /api/v1/auth/password-reset/confirm",
                 "GET /.well-known/jwks.json");
+    }
+
+    @Test
+    void theStoreEndpointsAreListed() {
+        assertThat(operations()).containsKeys(
+                "POST /api/v1/admin/stores",
+                "GET /api/v1/admin/stores/{id}",
+                "GET /api/v1/stores/serving");
+    }
+
+    @Test
+    void theServingStoreLocationIsTwoRequiredQueryParameters() {
+        JsonNode parameters = operations().get("GET /api/v1/stores/serving").path("parameters");
+
+        assertThat(parameters).hasSize(2);
+        for (JsonNode parameter : parameters) {
+            assertThat(parameter.path("in").asText()).isEqualTo("query");
+            assertThat(parameter.path("required").asBoolean()).as(parameter.path("name").asText()).isTrue();
+        }
+        assertThat(parameters).extracting(parameter -> parameter.path("name").asText())
+                .containsExactlyInAnyOrder("latitude", "longitude");
     }
 
     @Test
@@ -158,7 +180,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theErrorCodesOfEachAuthEndpointAreDocumented() {
+    void theErrorCodesOfEachEndpointAreDocumented() {
         assertThat(operations().get("POST /api/v1/auth/register").at("/responses/409").isMissingNode()).isTrue();
         assertThat(description("POST /api/v1/auth/register", "400")).contains("WEAK_PASSWORD");
         assertThat(description("POST /api/v1/auth/register/confirm", "400")).contains("INVALID_REGISTRATION_LINK");
@@ -171,6 +193,8 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(description("POST /api/v1/auth/password-reset/confirm", "403")).contains("ACCOUNT_LOCKED");
         assertThat(operations().get("POST /api/v1/auth/password-reset").at("/responses/202").has("content")).isFalse();
         assertThat(operations().get("POST /api/v1/auth/logout").at("/responses/204").isMissingNode()).isFalse();
+        assertThat(description("GET /api/v1/admin/stores/{id}", "404")).contains("STORE_NOT_FOUND");
+        assertThat(operations().get("POST /api/v1/admin/stores").at("/responses/403").isMissingNode()).isFalse();
     }
 
     @Test
@@ -196,6 +220,10 @@ class ApiDocsApiTest extends ServerTestBase {
                 .containsExactly("email");
         assertThat(fieldNames(docs.at("/components/schemas/ConfirmPasswordResetRequest/required")))
                 .containsExactlyInAnyOrder("token", "password");
+        assertThat(fieldNames(docs.at("/components/schemas/AddDarkStoreRequest/required"))).containsExactlyInAnyOrder(
+                "name", "address", "latitude", "longitude", "serviceRadiusMeters", "timeZone", "openingHours");
+        assertThat(fieldNames(docs.at("/components/schemas/OpeningHoursRequest/required")))
+                .containsExactlyInAnyOrder("day", "opensAt", "closesAt");
         assertThat(docs.at("/components/schemas/RegisterRequest/properties/email/format").asText())
                 .isEqualTo("email");
     }

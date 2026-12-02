@@ -62,11 +62,28 @@ the set, gets 401.
 | POST | `/addresses/{id}/default` | authenticated | |
 
 ### `storenetwork`
+
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/admin/stores` | CATALOG_ADMIN/PLATFORM_ADMIN | Register a dark store |
-| GET | `/api/v1/stores/resolve` | none | serviceability — radius-based |
-| GET | `/api/v1/stores/{id}` | none | |
+| POST | `/api/v1/admin/stores` | PLATFORM_ADMIN | Add a dark store. 201 with `Location` and the store |
+| GET | `/api/v1/admin/stores/{id}` | PLATFORM_ADMIN | Read one store. 404 STORE_NOT_FOUND |
+| GET | `/api/v1/stores/serving?latitude=&longitude=` | none | Which store delivers to a location right now |
+
+A store has a name, address, latitude and longitude, a service radius in metres (100 to 15000), an IANA time zone and
+opening hours: one entry per open day with `day`, `opensAt` and `closesAt` in local time. If `closesAt` is not after
+`opensAt`, the store closes on the next day, so `00:00` to `00:00` is open all day. A day that is not listed is closed.
+
+`GET /api/v1/stores/serving` always answers 200 with `Cache-Control: no-store`, because "we don't deliver here" is a
+normal answer, not an error:
+
+| Outcome | Body |
+|---|---|
+| A store delivers now | `{"serviceable": true, "storeId", "storeName", "distanceMeters"}` |
+| No store covers the location | `{"serviceable": false, "reason": "NOT_SERVICEABLE"}` |
+| Covered, but every covering store is closed | `{"serviceable": false, "reason": "STORE_CLOSED", "storeId", "storeName", "opensAt"}` |
+
+The nearest open store serves; on a tie the lower id wins. With STORE_CLOSED, the store named is the one that opens
+first. A missing or out-of-range latitude or longitude gets 400 VALIDATION_FAILED.
 
 ### `catalog`
 | Method | Path | Auth | Purpose |
