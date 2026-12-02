@@ -38,7 +38,11 @@ class ApiDocsApiTest extends ServerTestBase {
             "POST /api/v1/auth/password-reset",
             "POST /api/v1/auth/password-reset/confirm",
             "GET /.well-known/jwks.json",
-            "GET /api/v1/stores/serving");
+            "GET /api/v1/stores/serving",
+            "GET /api/v1/categories",
+            "GET /api/v1/categories/{id}/products",
+            "GET /api/v1/products/search",
+            "GET /api/v1/products/{id}");
 
     @Autowired
     private MockMvc mockMvc;
@@ -105,6 +109,30 @@ class ApiDocsApiTest extends ServerTestBase {
         }
         assertThat(parameters).extracting(parameter -> parameter.path("name").asText())
                 .containsExactlyInAnyOrder("latitude", "longitude");
+    }
+
+    @Test
+    void theCatalogEndpointsAreListed() {
+        assertThat(operations()).containsKeys(
+                "POST /api/v1/admin/categories",
+                "POST /api/v1/admin/products",
+                "GET /api/v1/categories",
+                "GET /api/v1/categories/{id}/products",
+                "GET /api/v1/products/search",
+                "GET /api/v1/products/{id}");
+    }
+
+    @Test
+    void searchAndPagingAreOptionalQueryParametersExceptTheSearchText() {
+        JsonNode search = operations().get("GET /api/v1/products/search").path("parameters");
+        JsonNode list = operations().get("GET /api/v1/categories/{id}/products").path("parameters");
+
+        assertThat(search).extracting(parameter -> parameter.path("name").asText() + ":"
+                        + parameter.path("in").asText() + ":" + parameter.path("required").asBoolean())
+                .containsExactlyInAnyOrder("q:query:true", "page:query:false", "size:query:false");
+        assertThat(list).extracting(parameter -> parameter.path("name").asText() + ":"
+                        + parameter.path("in").asText() + ":" + parameter.path("required").asBoolean())
+                .containsExactlyInAnyOrder("id:path:true", "page:query:false", "size:query:false");
     }
 
     @Test
@@ -195,6 +223,12 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(operations().get("POST /api/v1/auth/logout").at("/responses/204").isMissingNode()).isFalse();
         assertThat(description("GET /api/v1/admin/stores/{id}", "404")).contains("STORE_NOT_FOUND");
         assertThat(operations().get("POST /api/v1/admin/stores").at("/responses/403").isMissingNode()).isFalse();
+        assertThat(description("POST /api/v1/admin/categories", "409")).contains("CATEGORY_NAME_TAKEN");
+        assertThat(description("POST /api/v1/admin/categories", "400"))
+                .contains("UNKNOWN_PARENT_CATEGORY", "PARENT_IS_SUBCATEGORY");
+        assertThat(description("POST /api/v1/admin/products", "400")).contains("UNKNOWN_CATEGORY", "PRICE_ABOVE_MRP");
+        assertThat(description("GET /api/v1/categories/{id}/products", "404")).contains("CATEGORY_NOT_FOUND");
+        assertThat(description("GET /api/v1/products/{id}", "404")).contains("PRODUCT_NOT_FOUND");
     }
 
     @Test
@@ -224,6 +258,9 @@ class ApiDocsApiTest extends ServerTestBase {
                 "name", "address", "latitude", "longitude", "serviceRadiusMeters", "timeZone", "openingHours");
         assertThat(fieldNames(docs.at("/components/schemas/OpeningHoursRequest/required")))
                 .containsExactlyInAnyOrder("day", "opensAt", "closesAt");
+        assertThat(fieldNames(docs.at("/components/schemas/AddCategoryRequest/required"))).containsExactly("name");
+        assertThat(fieldNames(docs.at("/components/schemas/AddProductRequest/required"))).containsExactlyInAnyOrder(
+                "name", "packSize", "categoryId", "mrp", "price", "maxPerOrder");
         assertThat(docs.at("/components/schemas/RegisterRequest/properties/email/format").asText())
                 .isEqualTo("email");
     }

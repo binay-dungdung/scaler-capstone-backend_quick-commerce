@@ -1,5 +1,7 @@
 package com.binaydungdung.quickcommerce.config;
 
+import com.binaydungdung.quickcommerce.catalog.web.AdminCatalogController;
+import com.binaydungdung.quickcommerce.catalog.web.CatalogController;
 import com.binaydungdung.quickcommerce.identity.api.Role;
 import com.binaydungdung.quickcommerce.identity.web.PublicKeyController;
 import com.binaydungdung.quickcommerce.storenetwork.web.StoreController;
@@ -19,16 +21,17 @@ import org.springframework.security.web.SecurityFilterChain;
 /**
  * Rules for every HTTP request. The API is stateless and callers send a bearer access token, so there are no server
  * sessions, no login form, no basic auth and no CSRF tokens. Health and info stay open for load balancers and
- * Kubernetes probes, and register (both steps), login and refresh stay open because the caller has no access token
- * yet. The public key set is open too, since other services fetch it to check our tokens. The API docs paths are open,
- * but the docs are served only when API_DOCS_ENABLED is true, so by default those paths answer 404. Error dispatches
- * are open so that a public request that fails gets its real error instead of a 401. Every other actuator endpoint,
- * such as metrics, is for platform admins only, because it shows how the system is doing and can grow to show more.
- * Finding the store that serves a location is open, because the app asks for the delivery location before the customer
- * logs in. Every path under /api/v1/admin is for platform admins, whichever module serves it, so a new admin endpoint
- * cannot be left open by mistake. Every other request needs a valid access token, checked by the decoder from the
- * identity module. A missing or rejected token gets 401 with a WWW-Authenticate: Bearer header, and a valid token
- * without the role an endpoint needs gets 403.
+ * Kubernetes probes, and register (both steps), login and refresh stay open because the caller has no access token yet.
+ * The public key set is open too, since other services fetch it to check our tokens. The API docs paths are open, but
+ * the docs are served only when API_DOCS_ENABLED is true, so by default those paths answer 404. Error dispatches are
+ * open so that a public request that fails gets its real error instead of a 401. Every other actuator endpoint, such as
+ * metrics, is for platform admins only, because it shows how the system is doing and can grow to show more. Finding the
+ * store that serves a location is open, because the app asks for the delivery location before the customer logs in.
+ * Browsing and searching the catalog is open for the same reason. Adding categories and products is for catalog admins
+ * and platform admins. Every other path under /api/v1/admin is for platform admins, whichever module serves it, so a
+ * new admin endpoint cannot be left open by mistake. Every other request needs a valid access token, checked by the
+ * decoder from the identity module. A missing or rejected token gets 401 with a WWW-Authenticate: Bearer header, and a
+ * valid token without the role an endpoint needs gets 403.
  */
 @Configuration
 public class SecurityConfiguration {
@@ -43,6 +46,11 @@ public class SecurityConfiguration {
     };
 
     static final String ADMIN_PATHS = "/api/v1/admin/**";
+
+    static final String[] CATALOG_ADMIN_PATHS = {
+            AdminCatalogController.CATEGORIES_PATH + "/**",
+            AdminCatalogController.PRODUCTS_PATH + "/**"
+    };
 
     static final String[] API_DOCS_PATHS = {
             "/v3/api-docs",
@@ -67,6 +75,9 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, PublicKeyController.PATH).permitAll()
                         .requestMatchers(HttpMethod.GET, API_DOCS_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, StoreController.SERVING_STORE_PATH).permitAll()
+                        .requestMatchers(HttpMethod.GET, CatalogController.PUBLIC_PATHS).permitAll()
+                        .requestMatchers(CATALOG_ADMIN_PATHS)
+                        .hasAnyRole(Role.CATALOG_ADMIN.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(ADMIN_PATHS).hasRole(Role.PLATFORM_ADMIN.name())
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))

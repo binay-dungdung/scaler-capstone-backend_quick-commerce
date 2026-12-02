@@ -29,6 +29,7 @@
         <module>shared-domain</module>
         <module>identity</module>
         <module>store-network</module>
+        <module>catalog</module>
     </modules>
 
     <dependencyManagement>

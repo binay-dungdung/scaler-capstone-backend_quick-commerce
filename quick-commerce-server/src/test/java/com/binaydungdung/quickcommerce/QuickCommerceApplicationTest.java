@@ -163,6 +163,10 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 "SELECT script FROM storenetwork.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))
                 .containsExactly("V1__create_dark_stores.sql");
+        assertThat(jdbc.queryForList(
+                "SELECT script FROM catalog.flyway_schema_history WHERE version IS NOT NULL AND success",
+                String.class))
+                .containsExactly("V1__create_categories_and_products.sql");
     }
 
     @Test

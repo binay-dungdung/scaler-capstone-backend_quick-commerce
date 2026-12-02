@@ -86,14 +86,30 @@ The nearest open store serves; on a tie the lower id wins. With STORE_CLOSED, th
 first. A missing or out-of-range latitude or longitude gets 400 VALIDATION_FAILED.
 
 ### `catalog`
+
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/admin/categories` | CATALOG_ADMIN/PLATFORM_ADMIN | |
-| POST | `/api/v1/admin/products` | CATALOG_ADMIN/PLATFORM_ADMIN | |
-| GET | `/api/v1/categories` | none | |
-| GET | `/api/v1/categories/{categoryId}/products` | none | |
-| GET | `/api/v1/products/search?q=` | none | |
-| GET | `/api/v1/products/{id}` | none | |
+| POST | `/api/v1/admin/categories` | CATALOG_ADMIN/PLATFORM_ADMIN | Add a category. 201 with the category |
+| POST | `/api/v1/admin/products` | CATALOG_ADMIN/PLATFORM_ADMIN | Add a product. 201 with `Location` and the product |
+| GET | `/api/v1/categories` | none | Top-level categories with their subcategories |
+| GET | `/api/v1/categories/{id}/products?page=&size=` | none | One page of a category's products. 404 CATEGORY_NOT_FOUND |
+| GET | `/api/v1/products/search?q=&page=&size=` | none | One page of matching products, best first |
+| GET | `/api/v1/products/{id}` | none | One product. 404 PRODUCT_NOT_FOUND |
+
+Categories go two levels deep. A category without `parentId` is top-level; with one, it is a subcategory of that
+top-level category. Names are unique under one parent, ignoring letter case: a repeat gets 409 CATEGORY_NAME_TAKEN.
+An unknown parent gets 400 UNKNOWN_PARENT_CATEGORY, and a subcategory as parent gets 400 PARENT_IS_SUBCATEGORY.
+
+A product has a name, an optional brand and description, a pack size such as `500 ml`, a category, an MRP and a
+price in rupees with at most two decimals, and `maxPerOrder` from 1 to 50. The price may not be above the MRP
+(400 PRICE_ABOVE_MRP), and an unknown category gets 400 UNKNOWN_CATEGORY. Money in answers is
+`{"amount": 27.50, "currency": "INR"}`. Prices are the same in every store for now.
+
+Lists sort by name, ignoring letter case. `page` counts from 0 (at most 1000) and `size` is 1 to 50, 20 by default.
+The answer is `{"products", "page", "size", "hasMore"}`, with no total. Search matches the start of each word of
+`q` in the name or brand, so `amu mil` finds "Amul Taaza Toned Milk"; only letters and digits in `q` count.
+
+Every public catalog answer has `Cache-Control: max-age=60, public`, so a change can take a minute to show.
 
 ### `inventory`
 | Method | Path | Auth | Purpose |
