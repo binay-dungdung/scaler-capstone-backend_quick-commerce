@@ -112,14 +112,27 @@ The answer is `{"products", "page", "size", "hasMore"}`, with no total. Search m
 Every public catalog answer has `Cache-Control: max-age=60, public`, so a change can take a minute to show.
 
 ### `inventory`
+
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/inventory/reservations` | authenticated |  |
-| POST | `/api/v1/inventory/reservations/{id}/confirm` | authenticated | |
-| POST | `/api/v1/inventory/reservations/{id}/release` | authenticated | |
-| POST | `/api/v1/admin/inventory/receive` | STORE_OPERATOR/PLATFORM_ADMIN | |
-| POST | `/api/v1/admin/inventory/damage` | STORE_OPERATOR/PLATFORM_ADMIN | |
-| GET | `/api/v1/admin/inventory/stock?storeId=&productId=` | STORE_OPERATOR/PLATFORM_ADMIN | |
+| POST | `/api/v1/admin/inventory/receipts` | STORE_OPERATOR/PLATFORM_ADMIN | Record units that arrived at a store. 200 with the new counts |
+| POST | `/api/v1/admin/inventory/write-offs` | STORE_OPERATOR/PLATFORM_ADMIN | Take damaged, expired or lost units out of stock. 200 with the new counts |
+| GET | `/api/v1/admin/inventory/stock?storeId=&productId=` | STORE_OPERATOR/PLATFORM_ADMIN | On hand, reserved and available units. 404 STOCK_NOT_FOUND |
+| GET | `/api/v1/stores/{storeId}/availability?productIds=` | none | IN_STOCK, FEW_LEFT or OUT_OF_STOCK for up to 50 products |
+
+Each store keeps its own count of each product: `onHand` units are on the shelves, `reserved` units are held for
+orders not picked yet, and `available` is `onHand - reserved`. A receipt takes 1 to 100000 units for a store and an
+active product; an unknown one gets 400 UNKNOWN_STORE or UNKNOWN_PRODUCT. A write-off also needs a `reason` of
+`DAMAGED`, `EXPIRED` or `LOST`, and can only take available units: units held for orders get 409 NOT_ENOUGH_STOCK.
+
+The availability answer lists each product in the order asked and never shows counts. FEW_LEFT means 5 or fewer
+available (`inventory.few-left-at`). A product the store never had, and an unknown store, are OUT_OF_STOCK. The
+answer has `Cache-Control: no-store`, because stock changes with every order. IN_STOCK is not a promise: units are
+held only at checkout.
+
+There are no HTTP endpoints to reserve, pick or release stock. Ordering calls the inventory module inside the app,
+so no client can hold stock without placing an order. A reservation holds every item or none, for at most an hour,
+and units whose hold ran out are given back within 30 seconds (`inventory.reservation-expiry.interval`).
 
 ### `cart` — `/api/v1/cart`
 | Method | Path | Auth | Purpose |

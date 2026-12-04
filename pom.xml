@@ -30,6 +30,7 @@
         <module>identity</module>
         <module>store-network</module>
         <module>catalog</module>
+        <module>inventory</module>
     </modules>
 
     <dependencyManagement>

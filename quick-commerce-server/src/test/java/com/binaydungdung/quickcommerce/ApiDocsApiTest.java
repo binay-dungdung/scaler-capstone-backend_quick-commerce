@@ -42,7 +42,8 @@ class ApiDocsApiTest extends ServerTestBase {
             "GET /api/v1/categories",
             "GET /api/v1/categories/{id}/products",
             "GET /api/v1/products/search",
-            "GET /api/v1/products/{id}");
+            "GET /api/v1/products/{id}",
+            "GET /api/v1/stores/{storeId}/availability");
 
     @Autowired
     private MockMvc mockMvc;
@@ -133,6 +134,29 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(list).extracting(parameter -> parameter.path("name").asText() + ":"
                         + parameter.path("in").asText() + ":" + parameter.path("required").asBoolean())
                 .containsExactlyInAnyOrder("id:path:true", "page:query:false", "size:query:false");
+    }
+
+    @Test
+    void theInventoryEndpointsAreListedWithoutAnyReservationEndpoint() {
+        assertThat(operations()).containsKeys(
+                "POST /api/v1/admin/inventory/receipts",
+                "POST /api/v1/admin/inventory/write-offs",
+                "GET /api/v1/admin/inventory/stock",
+                "GET /api/v1/stores/{storeId}/availability");
+        assertThat(operations().keySet()).noneMatch(operation -> operation.contains("reservation"));
+    }
+
+    @Test
+    void theStockLookupAndAvailabilityTakeRequiredParameters() {
+        JsonNode stock = operations().get("GET /api/v1/admin/inventory/stock").path("parameters");
+        JsonNode availability = operations().get("GET /api/v1/stores/{storeId}/availability").path("parameters");
+
+        assertThat(stock).extracting(parameter -> parameter.path("name").asText() + ":"
+                        + parameter.path("in").asText() + ":" + parameter.path("required").asBoolean())
+                .containsExactlyInAnyOrder("storeId:query:true", "productId:query:true");
+        assertThat(availability).extracting(parameter -> parameter.path("name").asText() + ":"
+                        + parameter.path("in").asText() + ":" + parameter.path("required").asBoolean())
+                .containsExactlyInAnyOrder("storeId:path:true", "productIds:query:true");
     }
 
     @Test
@@ -229,6 +253,10 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(description("POST /api/v1/admin/products", "400")).contains("UNKNOWN_CATEGORY", "PRICE_ABOVE_MRP");
         assertThat(description("GET /api/v1/categories/{id}/products", "404")).contains("CATEGORY_NOT_FOUND");
         assertThat(description("GET /api/v1/products/{id}", "404")).contains("PRODUCT_NOT_FOUND");
+        assertThat(description("POST /api/v1/admin/inventory/receipts", "400"))
+                .contains("UNKNOWN_STORE", "UNKNOWN_PRODUCT");
+        assertThat(description("POST /api/v1/admin/inventory/write-offs", "409")).contains("NOT_ENOUGH_STOCK");
+        assertThat(description("GET /api/v1/admin/inventory/stock", "404")).contains("STOCK_NOT_FOUND");
     }
 
     @Test
@@ -261,6 +289,10 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(fieldNames(docs.at("/components/schemas/AddCategoryRequest/required"))).containsExactly("name");
         assertThat(fieldNames(docs.at("/components/schemas/AddProductRequest/required"))).containsExactlyInAnyOrder(
                 "name", "packSize", "categoryId", "mrp", "price", "maxPerOrder");
+        assertThat(fieldNames(docs.at("/components/schemas/ReceiveStockRequest/required")))
+                .containsExactlyInAnyOrder("storeId", "productId", "quantity");
+        assertThat(fieldNames(docs.at("/components/schemas/WriteOffStockRequest/required")))
+                .containsExactlyInAnyOrder("storeId", "productId", "quantity", "reason");
         assertThat(docs.at("/components/schemas/RegisterRequest/properties/email/format").asText())
                 .isEqualTo("email");
     }

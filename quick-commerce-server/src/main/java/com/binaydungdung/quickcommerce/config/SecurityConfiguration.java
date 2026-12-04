@@ -4,6 +4,8 @@ import com.binaydungdung.quickcommerce.catalog.web.AdminCatalogController;
 import com.binaydungdung.quickcommerce.catalog.web.CatalogController;
 import com.binaydungdung.quickcommerce.identity.api.Role;
 import com.binaydungdung.quickcommerce.identity.web.PublicKeyController;
+import com.binaydungdung.quickcommerce.inventory.web.AdminInventoryController;
+import com.binaydungdung.quickcommerce.inventory.web.AvailabilityController;
 import com.binaydungdung.quickcommerce.storenetwork.web.StoreController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
@@ -27,11 +29,12 @@ import org.springframework.security.web.SecurityFilterChain;
  * open so that a public request that fails gets its real error instead of a 401. Every other actuator endpoint, such as
  * metrics, is for platform admins only, because it shows how the system is doing and can grow to show more. Finding the
  * store that serves a location is open, because the app asks for the delivery location before the customer logs in.
- * Browsing and searching the catalog is open for the same reason. Adding categories and products is for catalog admins
- * and platform admins. Every other path under /api/v1/admin is for platform admins, whichever module serves it, so a
- * new admin endpoint cannot be left open by mistake. Every other request needs a valid access token, checked by the
- * decoder from the identity module. A missing or rejected token gets 401 with a WWW-Authenticate: Bearer header, and a
- * valid token without the role an endpoint needs gets 403.
+ * Browsing and searching the catalog, and checking which products a store has in stock, are open for the same reason.
+ * Adding categories and products is for catalog admins and platform admins. Receiving, writing off and looking at a
+ * store's stock is for store operators and platform admins. Every other path under /api/v1/admin is for platform
+ * admins, whichever module serves it, so a new admin endpoint cannot be left open by mistake. Every other request needs
+ * a valid access token, checked by the decoder from the identity module. A missing or rejected token gets 401 with a
+ * WWW-Authenticate: Bearer header, and a valid token without the role an endpoint needs gets 403.
  */
 @Configuration
 public class SecurityConfiguration {
@@ -76,8 +79,11 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, API_DOCS_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, StoreController.SERVING_STORE_PATH).permitAll()
                         .requestMatchers(HttpMethod.GET, CatalogController.PUBLIC_PATHS).permitAll()
+                        .requestMatchers(HttpMethod.GET, AvailabilityController.PUBLIC_PATH).permitAll()
                         .requestMatchers(CATALOG_ADMIN_PATHS)
                         .hasAnyRole(Role.CATALOG_ADMIN.name(), Role.PLATFORM_ADMIN.name())
+                        .requestMatchers(AdminInventoryController.ALL_PATHS)
+                        .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(ADMIN_PATHS).hasRole(Role.PLATFORM_ADMIN.name())
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))

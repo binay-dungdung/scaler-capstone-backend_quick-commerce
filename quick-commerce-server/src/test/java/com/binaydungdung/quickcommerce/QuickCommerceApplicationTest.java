@@ -9,6 +9,7 @@ import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
 import com.binaydungdung.quickcommerce.identity.passwordreset.PasswordResetCleanup;
 import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
+import com.binaydungdung.quickcommerce.inventory.service.ReservationExpiry;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.junit.jupiter.api.Test;
@@ -167,6 +168,10 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 "SELECT script FROM catalog.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))
                 .containsExactly("V1__create_categories_and_products.sql");
+        assertThat(jdbc.queryForList(
+                "SELECT script FROM inventory.flyway_schema_history WHERE version IS NOT NULL AND success",
+                String.class))
+                .containsExactly("V1__create_stock_and_reservations.sql");
     }
 
     @Test
@@ -197,6 +202,11 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void theEmailOutboxBacklogIsCheckedEveryThirtySeconds() {
         assertRunsEvery(EmailOutboxBacklog.class.getName() + ".runOnSchedule", Duration.ofSeconds(30));
+    }
+
+    @Test
+    void reservationsWhoseHoldRanOutAreEndedEveryThirtySeconds() {
+        assertRunsEvery(ReservationExpiry.class.getName() + ".runOnSchedule", Duration.ofSeconds(30));
     }
 
     @Test
