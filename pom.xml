@@ -31,6 +31,7 @@
         <module>store-network</module>
         <module>catalog</module>
         <module>inventory</module>
+        <module>cart</module>
     </modules>
 
     <dependencyManagement>

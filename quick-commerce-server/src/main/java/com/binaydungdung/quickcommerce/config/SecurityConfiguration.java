@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.config;
 
+import com.binaydungdung.quickcommerce.cart.web.CartController;
 import com.binaydungdung.quickcommerce.catalog.web.AdminCatalogController;
 import com.binaydungdung.quickcommerce.catalog.web.CatalogController;
 import com.binaydungdung.quickcommerce.identity.api.Role;
@@ -32,7 +33,8 @@ import org.springframework.security.web.SecurityFilterChain;
  * Browsing and searching the catalog, and checking which products a store has in stock, are open for the same reason.
  * Adding categories and products is for catalog admins and platform admins. Receiving, writing off and looking at a
  * store's stock is for store operators and platform admins. Every other path under /api/v1/admin is for platform
- * admins, whichever module serves it, so a new admin endpoint cannot be left open by mistake. Every other request needs
+ * admins, whichever module serves it, so a new admin endpoint cannot be left open by mistake. The cart is for
+ * customers, which every registered account is; staff accounts without the role get no cart. Every other request needs
  * a valid access token, checked by the decoder from the identity module. A missing or rejected token gets 401 with a
  * WWW-Authenticate: Bearer header, and a valid token without the role an endpoint needs gets 403.
  */
@@ -85,6 +87,7 @@ public class SecurityConfiguration {
                         .requestMatchers(AdminInventoryController.ALL_PATHS)
                         .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(ADMIN_PATHS).hasRole(Role.PLATFORM_ADMIN.name())
+                        .requestMatchers(CartController.ALL_PATHS).hasRole(Role.CUSTOMER.name())
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
                 .build();

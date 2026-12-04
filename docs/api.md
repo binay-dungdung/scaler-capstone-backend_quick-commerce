@@ -134,11 +134,32 @@ There are no HTTP endpoints to reserve, pick or release stock. Ordering calls th
 so no client can hold stock without placing an order. A reservation holds every item or none, for at most an hour,
 and units whose hold ran out are given back within 30 seconds (`inventory.reservation-expiry.interval`).
 
-### `cart` — `/api/v1/cart`
+### `cart`
+
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `` | authenticated | |
+| GET | `/api/v1/cart` | CUSTOMER | The caller's cart. An empty cart with `storeId: null` when there is none |
+| PUT | `/api/v1/cart/items/{productId}` | CUSTOMER | Add a product or change its quantity. 200 with the cart |
+| DELETE | `/api/v1/cart/items/{productId}` | CUSTOMER | Remove a product. 200 with the cart, also when it was not there |
+| DELETE | `/api/v1/cart` | CUSTOMER | Empty the cart. 204 |
 
+Every account has one cart, and every endpoint works on the caller's own: the account comes from the access token,
+never from the request. Staff accounts without the CUSTOMER role get 403.
+
+The PUT body is `{"storeId", "quantity"}`. `quantity` is the new total for the product, 1 to 50, so sending the same
+request twice is safe. The store must exist and be active (400 UNKNOWN_STORE) and the product must be sold
+(400 UNKNOWN_PRODUCT). A quantity above the product's `maxPerOrder` gets 400 ABOVE_MAX_PER_ORDER, and a 51st
+different product gets 409 CART_FULL. A store other than the cart's moves the cart there and keeps its items.
+
+The answer is `{"storeId", "items", "total", "pricesChanged", "hasUnavailableItems"}`. Items come in the order they
+were first added. Each has `productId`, `name`, `packSize`, `quantity`, `maxPerOrder`, today's `price`, the
+`priceWhenAdded` the customer last set it at, `lineTotal` and `availability`: IN_STOCK, FEW_LEFT, OUT_OF_STOCK or
+NO_LONGER_SOLD. For NO_LONGER_SOLD, `price`, `lineTotal` and `maxPerOrder` are null and the name is the one it had when
+added. `total` adds up the items that can be bought now, at today's prices. `pricesChanged` is true when an item's
+price differs from `priceWhenAdded`; setting the item again takes today's price. Availability is a hint: units are held
+only at checkout. Answers have `Cache-Control: no-store`.
+
+A cart nobody changed for 30 days is deleted (`cart.cleanup.keep-for`).
 
 ### `ordering` — `/api/v1/orders`
 

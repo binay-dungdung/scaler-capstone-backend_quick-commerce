@@ -160,6 +160,21 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
+    void theCartEndpointsAreListedWithoutAnAccountIdAnywhere() {
+        assertThat(operations()).containsKeys(
+                "GET /api/v1/cart",
+                "DELETE /api/v1/cart",
+                "PUT /api/v1/cart/items/{productId}",
+                "DELETE /api/v1/cart/items/{productId}");
+        JsonNode setQuantity = operations().get("PUT /api/v1/cart/items/{productId}").path("parameters");
+        assertThat(setQuantity).extracting(parameter -> parameter.path("name").asText() + ":"
+                        + parameter.path("in").asText() + ":" + parameter.path("required").asBoolean())
+                .containsExactly("productId:path:true");
+        assertThat(operations().get("GET /api/v1/cart").has("parameters")).isFalse();
+        assertThat(docs.at("/components/schemas/SetItemQuantityRequest/properties").has("accountId")).isFalse();
+    }
+
+    @Test
     void actuatorEndpointsAreNotListed() {
         assertThat(operations().keySet()).noneMatch(operation -> operation.contains("/actuator"));
     }
@@ -257,6 +272,10 @@ class ApiDocsApiTest extends ServerTestBase {
                 .contains("UNKNOWN_STORE", "UNKNOWN_PRODUCT");
         assertThat(description("POST /api/v1/admin/inventory/write-offs", "409")).contains("NOT_ENOUGH_STOCK");
         assertThat(description("GET /api/v1/admin/inventory/stock", "404")).contains("STOCK_NOT_FOUND");
+        assertThat(description("PUT /api/v1/cart/items/{productId}", "400"))
+                .contains("UNKNOWN_STORE", "UNKNOWN_PRODUCT", "ABOVE_MAX_PER_ORDER");
+        assertThat(description("PUT /api/v1/cart/items/{productId}", "409")).contains("CART_FULL");
+        assertThat(operations().get("DELETE /api/v1/cart").at("/responses/204").isMissingNode()).isFalse();
     }
 
     @Test
@@ -293,6 +312,8 @@ class ApiDocsApiTest extends ServerTestBase {
                 .containsExactlyInAnyOrder("storeId", "productId", "quantity");
         assertThat(fieldNames(docs.at("/components/schemas/WriteOffStockRequest/required")))
                 .containsExactlyInAnyOrder("storeId", "productId", "quantity", "reason");
+        assertThat(fieldNames(docs.at("/components/schemas/SetItemQuantityRequest/required")))
+                .containsExactlyInAnyOrder("storeId", "quantity");
         assertThat(docs.at("/components/schemas/RegisterRequest/properties/email/format").asText())
                 .isEqualTo("email");
     }

@@ -21,6 +21,8 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
 
     Optional<Product> findByIdAndActiveTrue(UUID id);
 
+    List<Product> findByIdInAndActiveTrue(Collection<UUID> ids);
+
     /** A slice reads one row more than the page size to know whether there is a next page, and never counts. */
     @Query("""
             select p from Product p

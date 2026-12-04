@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce.catalog.api;
 
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,4 +33,7 @@ public interface CatalogService {
 
     /** Empty when no active product has the id. */
     Optional<ProductDetails> findProduct(ProductId id);
+
+    /** The active products among the ids, in no particular order. Ids with no active product are left out. */
+    List<ProductDetails> findProducts(Collection<ProductId> ids);
 }

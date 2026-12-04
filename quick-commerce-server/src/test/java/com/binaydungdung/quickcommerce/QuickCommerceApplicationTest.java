@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce;
 
+import com.binaydungdung.quickcommerce.cart.service.CartCleanup;
 import com.binaydungdung.quickcommerce.event.LoggingDomainEventPublisher;
 import com.binaydungdung.quickcommerce.identity.api.*;
 import com.binaydungdung.quickcommerce.identity.email.EmailOutboxBacklog;
@@ -172,6 +173,10 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 "SELECT script FROM inventory.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))
                 .containsExactly("V1__create_stock_and_reservations.sql");
+        assertThat(jdbc.queryForList(
+                "SELECT script FROM cart.flyway_schema_history WHERE version IS NOT NULL AND success",
+                String.class))
+                .containsExactly("V1__create_carts.sql");
     }
 
     @Test
@@ -192,6 +197,11 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void theEmailOutboxCleanupRunsEveryHourStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(EmailOutboxCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void theCartCleanupRunsEveryHourStartingAnHourAfterStartup() {
+        assertRunsEveryHourStartingAnHourAfterStartup(CartCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test

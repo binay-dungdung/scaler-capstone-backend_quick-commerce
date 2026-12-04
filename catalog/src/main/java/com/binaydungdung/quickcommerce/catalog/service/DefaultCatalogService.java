@@ -30,12 +30,7 @@ import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 import java.util.stream.Collectors;
 
 /**
@@ -155,6 +150,16 @@ public class DefaultCatalogService implements CatalogService {
     @Override
     public Optional<ProductDetails> findProduct(ProductId id) {
         return products.findByIdAndActiveTrue(id.value()).map(DefaultCatalogService::details);
+    }
+
+    @Override
+    public List<ProductDetails> findProducts(Collection<ProductId> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return products.findByIdInAndActiveTrue(ids.stream().map(ProductId::value).distinct().toList()).stream()
+                .map(DefaultCatalogService::details)
+                .toList();
     }
 
     private static boolean isDuplicateName(DataIntegrityViolationException e) {

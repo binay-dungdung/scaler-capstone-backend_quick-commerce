@@ -33,7 +33,7 @@ spring:
     hibernate:
       ddl-auto: validate
   flyway:
-    schemas: identity,storenetwork,catalog,inventory
+    schemas: identity,storenetwork,catalog,inventory,cart
 
 server:
   forward-headers-strategy: native
@@ -71,6 +71,12 @@ inventory:
   reservation-expiry:
     interval: PT30S
     batch-size: 100
+
+cart:
+  cleanup:
+    interval: PT1H
+    keep-for: P30D
+    batch-size: 1000
 
 identity:
   jwt:

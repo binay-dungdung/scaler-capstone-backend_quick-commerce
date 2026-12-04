@@ -232,6 +232,20 @@ class CatalogServiceDatabaseTest {
         assertThat(service.findProduct(new ProductId(UUID.randomUUID()))).isEmpty();
     }
 
+    @Test
+    void productsAreFoundTogetherLeavingOutInactiveAndUnknownOnes() {
+        CategoryDetails milk = addCategory("Milk", null);
+        ProductDetails toned = addProduct("Toned Milk", null, milk.id());
+        ProductDetails fullCream = addProduct("Full Cream Milk", null, milk.id());
+        ProductDetails doubleToned = addProduct("Double Toned Milk", null, milk.id());
+        jdbc.update("UPDATE catalog.products SET active = false WHERE id = ?", doubleToned.id().value());
+        entityManager.clear();
+
+        assertThat(service.findProducts(List.of(toned.id(), fullCream.id(), doubleToned.id(),
+                new ProductId(UUID.randomUUID()), toned.id()))).containsExactlyInAnyOrder(toned, fullCream);
+        assertThat(service.findProducts(List.of())).isEmpty();
+    }
+
     private CategoryDetails addCategory(String name, CategoryId parentId) {
         Result<CategoryDetails, AddCategoryFailure> result =
                 service.addCategory(new AddCategoryCommand(name, parentId));
