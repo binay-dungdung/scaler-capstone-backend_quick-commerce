@@ -33,7 +33,7 @@ spring:
     hibernate:
       ddl-auto: validate
   flyway:
-    schemas: identity,storenetwork,catalog,inventory,cart,ordering
+    schemas: identity,storenetwork,catalog,inventory,cart,ordering,payment
 
 server:
   forward-headers-strategy: native
@@ -84,6 +84,15 @@ ordering:
     interval: PT1H
     keep-for: P1D
     batch-size: 1000
+
+payment:
+  pay-within: PT10M
+  expiry:
+    interval: PT30S
+    batch-size: 100
+  gateway:
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET}
+    webhook-tolerance: PT5M
 
 identity:
   jwt:

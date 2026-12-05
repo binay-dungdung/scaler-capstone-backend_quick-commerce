@@ -1,0 +1,52 @@
+package com.binaydungdung.quickcommerce.payment.repository;
+
+import com.binaydungdung.quickcommerce.payment.domain.Payment;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface PaymentRepository extends JpaRepository<Payment, UUID> {
+
+    Optional<Payment> findByOrderId(UUID orderId);
+
+    /** Reads the payment and locks its row until the transaction ends. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Payment p where p.id = :id")
+    Optional<Payment> lockById(@Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Payment p where p.orderId = :orderId")
+    Optional<Payment> lockByOrderId(@Param("orderId") UUID orderId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Payment p where p.gatewayOrderId = :gatewayOrderId")
+    Optional<Payment> lockByGatewayOrderId(@Param("gatewayOrderId") String gatewayOrderId);
+
+    /** Pending payments whose time to pay ran out, the longest run out first. */
+    @Query(nativeQuery = true, value = """
+            SELECT id FROM payment.payments
+            WHERE status = 'PENDING' AND expires_at <= :now
+            ORDER BY expires_at
+            LIMIT :limit""")
+    List<UUID> findRunOutIds(@Param("now") Instant now, @Param("limit") int limit);
+
+    /**
+     * Remembers a webhook event and returns 1, or returns 0 when it was already there. A second delivery of the same
+     * event at the same moment waits here until the first one's transaction ends, then gets 0.
+     */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            INSERT INTO payment.gateway_events (event_id, event_type, received_at)
+            VALUES (:eventId, :eventType, :receivedAt)
+            ON CONFLICT (event_id) DO NOTHING""")
+    int recordEvent(@Param("eventId") String eventId, @Param("eventType") String eventType,
+                    @Param("receivedAt") Instant receivedAt);
+}

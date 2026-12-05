@@ -33,6 +33,7 @@
         <module>inventory</module>
         <module>cart</module>
         <module>ordering</module>
+        <module>payment</module>
     </modules>
 
     <dependencyManagement>

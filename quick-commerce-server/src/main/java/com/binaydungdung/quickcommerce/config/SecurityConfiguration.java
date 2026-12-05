@@ -10,6 +10,7 @@ import com.binaydungdung.quickcommerce.inventory.web.AvailabilityController;
 import com.binaydungdung.quickcommerce.ordering.web.AdminOrderController;
 import com.binaydungdung.quickcommerce.ordering.web.CheckoutController;
 import com.binaydungdung.quickcommerce.ordering.web.OrderController;
+import com.binaydungdung.quickcommerce.payment.web.GatewayWebhookController;
 import com.binaydungdung.quickcommerce.storenetwork.web.StoreController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
@@ -38,9 +39,11 @@ import org.springframework.security.web.SecurityFilterChain;
  * store's stock, and seeing and moving a store's orders, is for store operators and platform admins. Every other path
  * under /api/v1/admin is for platform admins, whichever module serves it, so a new admin endpoint cannot be left open
  * by mistake. The cart is for customers, which every registered account is; staff accounts without the role get no
- * cart. Checking out, placing orders and seeing and cancelling one's own orders are for customers too. Every other
- * request needs a valid access token, checked by the decoder from the identity module. A missing or rejected token gets
- * 401 with a WWW-Authenticate: Bearer header, and a valid token without the role an endpoint needs gets 403.
+ * cart. Checking out, placing orders and seeing and cancelling one's own orders are for customers too. The payment
+ * gateway's webhook is open, because the gateway has no access token; the payment module checks the signature of
+ * every webhook request instead. Seeing an order's payment is for platform admins. Every other request needs a valid
+ * access token, checked by the decoder from the identity module. A missing or rejected token gets 401 with a
+ * WWW-Authenticate: Bearer header, and a valid token without the role an endpoint needs gets 403.
  */
 @Configuration
 public class SecurityConfiguration {
@@ -86,6 +89,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, StoreController.SERVING_STORE_PATH).permitAll()
                         .requestMatchers(HttpMethod.GET, CatalogController.PUBLIC_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, AvailabilityController.PUBLIC_PATH).permitAll()
+                        .requestMatchers(HttpMethod.POST, GatewayWebhookController.PATH).permitAll()
                         .requestMatchers(CATALOG_ADMIN_PATHS)
                         .hasAnyRole(Role.CATALOG_ADMIN.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(AdminInventoryController.ALL_PATHS)

@@ -34,16 +34,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@link RecordingEmailSender} instead of being sent, so a test registers the way a person does: it registers, reads
  * the token from the emailed link and confirms the registration with it. The outbox runs only when a test reads the
  * emails, so a scheduled run never races a test; its schedule is pushed to an hour here. The app runs mid-rotation:
- * {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is published but starts signing only in 2100.
+ * {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is published but starts signing only in 2100. Payment
+ * webhooks are signed with {@link #WEBHOOK_SECRET}.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @TestPropertySource(properties = {
-    "identity.password.bcrypt-strength=10",
-    "identity.rate-limit.register-per-ip.requests=1000",
-    "identity.rate-limit.confirm-registration-per-ip.requests=1000",
-    "identity.rate-limit.login-per-ip.requests=1000",
-    "identity.email.outbox.interval=PT1H"
+        "identity.password.bcrypt-strength=10",
+        "identity.rate-limit.register-per-ip.requests=1000",
+        "identity.rate-limit.confirm-registration-per-ip.requests=1000",
+        "identity.rate-limit.login-per-ip.requests=1000",
+        "identity.email.outbox.interval=PT1H",
+        "payment.gateway.webhook-secret=" + ServerTestBase.WEBHOOK_SECRET
 })
 @Import(ServerTestBase.TestEmail.class)
 abstract class ServerTestBase {
@@ -53,6 +55,7 @@ abstract class ServerTestBase {
             new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
     static final String SIGNING_KEY_ID = "test-key-1";
     static final String NEXT_KEY_ID = "test-key-2";
+    static final String WEBHOOK_SECRET = "server-test-webhook-secret-32-chars-long";
 
     static {
         POSTGRES.start();

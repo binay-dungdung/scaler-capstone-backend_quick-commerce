@@ -102,6 +102,7 @@ export IDENTITY_JWT_PRIVATE_KEY="$(cat ~/Documents/workspaces/scaler/.scaler-cap
 export DB_USERNAME=pg-quick_commerce
 export DB_PASSWORD=pg-quick_commerce
 export API_DOCS_ENABLED=true
+export PAYMENT_WEBHOOK_SECRET="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/payment-webhook-secret)"
 ```
 
 From the repo root:
@@ -129,7 +130,7 @@ tr -d '\n' < ~/Documents/workspaces/scaler/.scaler-capstone/secrets/jwt-private.
 Open `quick-commerce-server/src/main/java/com/binaydungdung/quickcommerce/QuickCommerceApplication.java`, click the green 
 run icon next to the class and choose Modify Run Configuration.
 Check that the module (classpath) is quick-commerce-server and the JDK is 17.
-Click the icon at the end of the Environment variables field and add four rows:
+Click the icon at the end of the Environment variables field and add five rows:
 
 | Name | Value |
 | --- | --- |
@@ -137,6 +138,7 @@ Click the icon at the end of the Environment variables field and add four rows:
 | DB_USERNAME | pg-quick_commerce |
 | DB_PASSWORD | pg-quick_commerce |
 | API_DOCS_ENABLED | true |
+| PAYMENT_WEBHOOK_SECRET | the 64 hex characters from the payment-webhook-secret file |
 Click OK. IntelliJ keeps these values in .idea/workspace.xml, which .gitignore already leaves out of git.
 
 Each time: start the Postgres and Redis containers, then run or debug the QuickCommerceApplication configuration. IntelliJ builds 

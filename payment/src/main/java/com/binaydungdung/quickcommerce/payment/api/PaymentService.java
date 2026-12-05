@@ -1,0 +1,28 @@
+package com.binaydungdung.quickcommerce.payment.api;
+
+import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Online payments for orders, taken by a payment gateway. The app opens the gateway's checkout screen with the
+ * payment's gatewayOrderId; the gateway tells us the result through its signed webhook, and the expiry job asks the
+ * gateway about payments whose webhook never came.
+ */
+public interface PaymentService {
+
+    /**
+     * Starts the order's payment, or returns the one it already has. It calls the gateway, so call it outside a
+     * transaction: a transaction would keep its locks for as long as the gateway takes to answer.
+     */
+    Result<PaymentDetails, StartPaymentFailure> startPayment(StartPaymentCommand command);
+
+    Optional<PaymentDetails> findByOrderId(UUID orderId);
+
+    /** Cancels the order's payment if it is not paid yet. Cancelling an ended payment changes nothing. */
+    Result<PaymentDetails, CancelPaymentFailure> cancelPayment(UUID orderId);
+
+    /** Applies an event from the gateway's webhook once, however many times it arrives. */
+    GatewayEventOutcome recordGatewayEvent(GatewayEvent event);
+}
