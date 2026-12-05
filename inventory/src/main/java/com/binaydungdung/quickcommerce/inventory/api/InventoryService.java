@@ -33,6 +33,12 @@ public interface InventoryService {
      */
     Result<ReservationDetails, ReserveStockFailure> reserveStock(ReserveStockCommand command);
 
+    /**
+     * The order was placed: its units stay held until it is picked or released, and the hold no longer runs out.
+     * Fails when the hold has already run out, even if the expiry job has not ended it yet.
+     */
+    Result<ReservationDetails, ReservationFailure> holdUntilPicked(ReservationId id);
+
     /** The order was picked: its units leave the store. Fails when the hold has run out. */
     Result<ReservationDetails, ReservationFailure> markPicked(ReservationId id);
 

@@ -175,6 +175,30 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
+    void theOrderEndpointsAreListedWithoutAnAccountIdAnywhere() {
+        assertThat(operations()).containsKeys(
+                "POST /api/v1/checkouts",
+                "POST /api/v1/orders",
+                "GET /api/v1/orders",
+                "GET /api/v1/orders/{orderId}",
+                "POST /api/v1/orders/{orderId}/cancel",
+                "GET /api/v1/admin/orders",
+                "POST /api/v1/admin/orders/{orderId}/status");
+        assertThat(operations().get("POST /api/v1/checkouts").has("parameters")).isFalse();
+        assertThat(operations().get("GET /api/v1/orders").path("parameters"))
+                .extracting(parameter -> parameter.path("name").asText() + ":" + parameter.path("in").asText() + ":"
+                        + parameter.path("required").asBoolean())
+                .containsExactlyInAnyOrder("page:query:false", "size:query:false");
+        assertThat(operations().get("GET /api/v1/admin/orders").path("parameters"))
+                .extracting(parameter -> parameter.path("name").asText() + ":" + parameter.path("in").asText() + ":"
+                        + parameter.path("required").asBoolean())
+                .containsExactlyInAnyOrder("storeId:query:true", "status:query:true", "page:query:false",
+                        "size:query:false");
+        assertThat(docs.at("/components/schemas/StartCheckoutRequest/properties").has("accountId")).isFalse();
+        assertThat(docs.at("/components/schemas/PlaceOrderRequest/properties").has("accountId")).isFalse();
+    }
+
+    @Test
     void actuatorEndpointsAreNotListed() {
         assertThat(operations().keySet()).noneMatch(operation -> operation.contains("/actuator"));
     }
@@ -276,6 +300,18 @@ class ApiDocsApiTest extends ServerTestBase {
                 .contains("UNKNOWN_STORE", "UNKNOWN_PRODUCT", "ABOVE_MAX_PER_ORDER");
         assertThat(description("PUT /api/v1/cart/items/{productId}", "409")).contains("CART_FULL");
         assertThat(operations().get("DELETE /api/v1/cart").at("/responses/204").isMissingNode()).isFalse();
+        assertThat(description("POST /api/v1/checkouts", "409")).contains("CART_EMPTY", "STORE_CLOSED",
+                "CART_FOR_ANOTHER_STORE", "NO_LONGER_SOLD", "ABOVE_MAX_PER_ORDER", "OUT_OF_STOCK",
+                "CHECKOUT_IN_PROGRESS");
+        assertThat(description("POST /api/v1/checkouts", "422")).contains("NOT_SERVICEABLE");
+        assertThat(description("POST /api/v1/orders", "404")).contains("CHECKOUT_NOT_FOUND");
+        assertThat(description("POST /api/v1/orders", "409")).contains("CHECKOUT_EXPIRED", "CHECKOUT_REPLACED");
+        assertThat(operations().get("POST /api/v1/orders").at("/responses/201").isMissingNode()).isFalse();
+        assertThat(operations().get("POST /api/v1/orders").at("/responses/200").isMissingNode()).isFalse();
+        assertThat(description("GET /api/v1/orders/{orderId}", "404")).contains("ORDER_NOT_FOUND");
+        assertThat(description("POST /api/v1/orders/{orderId}/cancel", "409")).contains("STATUS_CHANGE_NOT_ALLOWED");
+        assertThat(description("POST /api/v1/admin/orders/{orderId}/status", "409"))
+                .contains("STATUS_CHANGE_NOT_ALLOWED");
     }
 
     @Test
@@ -314,6 +350,12 @@ class ApiDocsApiTest extends ServerTestBase {
                 .containsExactlyInAnyOrder("storeId", "productId", "quantity", "reason");
         assertThat(fieldNames(docs.at("/components/schemas/SetItemQuantityRequest/required")))
                 .containsExactlyInAnyOrder("storeId", "quantity");
+        assertThat(fieldNames(docs.at("/components/schemas/StartCheckoutRequest/required")))
+                .containsExactlyInAnyOrder("address", "latitude", "longitude");
+        assertThat(fieldNames(docs.at("/components/schemas/PlaceOrderRequest/required")))
+                .containsExactlyInAnyOrder("checkoutId", "paymentMethod");
+        assertThat(fieldNames(docs.at("/components/schemas/ChangeOrderStatusRequest/required")))
+                .containsExactly("status");
         assertThat(docs.at("/components/schemas/RegisterRequest/properties/email/format").asText())
                 .isEqualTo("email");
     }

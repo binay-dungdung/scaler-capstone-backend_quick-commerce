@@ -33,7 +33,7 @@ spring:
     hibernate:
       ddl-auto: validate
   flyway:
-    schemas: identity,storenetwork,catalog,inventory,cart
+    schemas: identity,storenetwork,catalog,inventory,cart,ordering
 
 server:
   forward-headers-strategy: native
@@ -76,6 +76,13 @@ cart:
   cleanup:
     interval: PT1H
     keep-for: P30D
+    batch-size: 1000
+
+ordering:
+  checkout-hold-for: PT10M
+  checkout-cleanup:
+    interval: PT1H
+    keep-for: P1D
     batch-size: 1000
 
 identity:

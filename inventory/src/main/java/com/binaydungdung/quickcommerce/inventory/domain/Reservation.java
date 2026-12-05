@@ -54,7 +54,8 @@ public class Reservation extends NewEntityTracking {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    @Column(name = "expires_at", nullable = false, updatable = false)
+    /** Null once the order is placed: the units are then held until they are picked or released. */
+    @Column(name = "expires_at")
     private Instant expiresAt;
 
     @Column(name = "ended_at")
@@ -89,6 +90,6 @@ public class Reservation extends NewEntityTracking {
 
     /** The hold has run out at this time, whether or not the expiry job has ended it yet. */
     public boolean hasRunOut(Instant now) {
-        return !now.isBefore(expiresAt);
+        return expiresAt != null && !now.isBefore(expiresAt);
     }
 }

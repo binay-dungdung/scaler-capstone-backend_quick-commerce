@@ -7,6 +7,9 @@ import com.binaydungdung.quickcommerce.identity.api.Role;
 import com.binaydungdung.quickcommerce.identity.web.PublicKeyController;
 import com.binaydungdung.quickcommerce.inventory.web.AdminInventoryController;
 import com.binaydungdung.quickcommerce.inventory.web.AvailabilityController;
+import com.binaydungdung.quickcommerce.ordering.web.AdminOrderController;
+import com.binaydungdung.quickcommerce.ordering.web.CheckoutController;
+import com.binaydungdung.quickcommerce.ordering.web.OrderController;
 import com.binaydungdung.quickcommerce.storenetwork.web.StoreController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
@@ -32,11 +35,12 @@ import org.springframework.security.web.SecurityFilterChain;
  * store that serves a location is open, because the app asks for the delivery location before the customer logs in.
  * Browsing and searching the catalog, and checking which products a store has in stock, are open for the same reason.
  * Adding categories and products is for catalog admins and platform admins. Receiving, writing off and looking at a
- * store's stock is for store operators and platform admins. Every other path under /api/v1/admin is for platform
- * admins, whichever module serves it, so a new admin endpoint cannot be left open by mistake. The cart is for
- * customers, which every registered account is; staff accounts without the role get no cart. Every other request needs
- * a valid access token, checked by the decoder from the identity module. A missing or rejected token gets 401 with a
- * WWW-Authenticate: Bearer header, and a valid token without the role an endpoint needs gets 403.
+ * store's stock, and seeing and moving a store's orders, is for store operators and platform admins. Every other path
+ * under /api/v1/admin is for platform admins, whichever module serves it, so a new admin endpoint cannot be left open
+ * by mistake. The cart is for customers, which every registered account is; staff accounts without the role get no
+ * cart. Checking out, placing orders and seeing and cancelling one's own orders are for customers too. Every other
+ * request needs a valid access token, checked by the decoder from the identity module. A missing or rejected token gets
+ * 401 with a WWW-Authenticate: Bearer header, and a valid token without the role an endpoint needs gets 403.
  */
 @Configuration
 public class SecurityConfiguration {
@@ -86,8 +90,12 @@ public class SecurityConfiguration {
                         .hasAnyRole(Role.CATALOG_ADMIN.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(AdminInventoryController.ALL_PATHS)
                         .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
+                        .requestMatchers(AdminOrderController.ALL_PATHS)
+                        .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(ADMIN_PATHS).hasRole(Role.PLATFORM_ADMIN.name())
                         .requestMatchers(CartController.ALL_PATHS).hasRole(Role.CUSTOMER.name())
+                        .requestMatchers(CheckoutController.ALL_PATHS).hasRole(Role.CUSTOMER.name())
+                        .requestMatchers(OrderController.ALL_PATHS).hasRole(Role.CUSTOMER.name())
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
                 .build();

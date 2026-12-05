@@ -11,6 +11,7 @@ import com.binaydungdung.quickcommerce.identity.passwordreset.PasswordResetClean
 import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
 import com.binaydungdung.quickcommerce.inventory.service.ReservationExpiry;
+import com.binaydungdung.quickcommerce.ordering.service.CheckoutCleanup;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.junit.jupiter.api.Test;
@@ -172,11 +173,15 @@ class QuickCommerceApplicationTest extends ServerTestBase {
         assertThat(jdbc.queryForList(
                 "SELECT script FROM inventory.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))
-                .containsExactly("V1__create_stock_and_reservations.sql");
+                .containsExactly("V1__create_stock_and_reservations.sql", "V2__hold_reservations_until_picked.sql");
         assertThat(jdbc.queryForList(
                 "SELECT script FROM cart.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))
                 .containsExactly("V1__create_carts.sql");
+        assertThat(jdbc.queryForList(
+                "SELECT script FROM ordering.flyway_schema_history WHERE version IS NOT NULL AND success",
+                String.class))
+                .containsExactly("V1__create_checkouts_and_orders.sql");
     }
 
     @Test
@@ -202,6 +207,11 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void theCartCleanupRunsEveryHourStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(CartCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void theCheckoutCleanupRunsEveryHourStartingAnHourAfterStartup() {
+        assertRunsEveryHourStartingAnHourAfterStartup(CheckoutCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test

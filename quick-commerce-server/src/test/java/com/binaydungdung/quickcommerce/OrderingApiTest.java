@@ -1,0 +1,337 @@
+package com.binaydungdung.quickcommerce;
+
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Checkout and order endpoints through the whole app: security rules, error bodies, the real database and the real
+ * store, catalog, inventory and cart modules. A customer is a user whose name is a new account id, as the access
+ * token's subject would be. Every test adds its own store at a random point in the Southern Ocean, far from the stores
+ * other tests look for, and checks out to that same point, so the store it adds is the one that serves it.
+ */
+class OrderingApiTest extends ServerTestBase {
+
+    private static final RequestPostProcessor PLATFORM_ADMIN = user("binay").roles("PLATFORM_ADMIN");
+    private static final RequestPostProcessor CATALOG_ADMIN = user("binay").roles("CATALOG_ADMIN");
+    private static final RequestPostProcessor STORE_OPERATOR = user("binay").roles("STORE_OPERATOR");
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Test
+    void aCustomerChecksOutPlacesAnOrderAndTheStoreDeliversIt() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        Place place = addStore();
+        String milk = addProduct("Toned Milk", "28", 5);
+        String bread = addProduct("Brown Bread", "45", 3);
+        receive(place.store, milk, 5);
+        receive(place.store, bread, 3);
+        setQuantity(binay, place.store, milk, 2);
+        setQuantity(binay, place.store, bread, 1);
+
+        String checkout = id(mockMvc.perform(checkout(place).with(binay))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.storeId").value(place.store))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].productId").value(milk))
+                .andExpect(jsonPath("$.items[0].lineTotal.amount").value(56.00))
+                .andExpect(jsonPath("$.total.amount").value(101.00))
+                .andExpect(jsonPath("$.pricesChanged").value(false))
+                .andExpect(jsonPath("$.deliveryAddress.address").value("Flat 4B, 12th Main, Indiranagar"))
+                .andExpect(jsonPath("$.expiresAt").isNotEmpty()));
+        assertStock(place.store, milk, 5, 2);
+
+        String order = id(mockMvc.perform(placeOrder(checkout).with(binay))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.total.amount").value(101.00))
+                .andExpect(jsonPath("$.paymentMethod").value("CASH_ON_DELIVERY")));
+        mockMvc.perform(placeOrder(checkout).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(order));
+        mockMvc.perform(get("/api/v1/cart").with(binay)).andExpect(jsonPath("$.items").isEmpty());
+        mockMvc.perform(get("/api/v1/admin/orders").with(STORE_OPERATOR)
+                        .param("storeId", place.store).param("status", "CONFIRMED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders[0].id").value(order))
+                .andExpect(jsonPath("$.hasMore").value(false));
+
+        changeStatus(order, "PICKING").andExpect(status().isOk());
+        assertStock(place.store, milk, 5, 2);
+        changeStatus(order, "PACKED").andExpect(status().isOk());
+        assertStock(place.store, milk, 3, 0);
+        changeStatus(order, "DELIVERED").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STATUS_CHANGE_NOT_ALLOWED"))
+                .andExpect(jsonPath("$.status").value("PACKED"));
+        changeStatus(order, "OUT_FOR_DELIVERY").andExpect(status().isOk());
+        changeStatus(order, "DELIVERED").andExpect(status().isOk())
+                .andExpect(jsonPath("$.history.length()").value(5));
+
+        mockMvc.perform(get("/api/v1/orders").with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders.length()").value(1))
+                .andExpect(jsonPath("$.orders[0].id").value(order))
+                .andExpect(jsonPath("$.orders[0].status").value("DELIVERED"))
+                .andExpect(jsonPath("$.orders[0].items[1].name").value("Brown Bread"));
+    }
+
+    @Test
+    void whenTheStoreHasTooFewTheCheckoutListsTheShortageAndHoldsNothing() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        Place place = addStore();
+        String milk = addProduct("Curd", "35", 5);
+        String bread = addProduct("Paneer", "90", 5);
+        receive(place.store, milk, 1);
+        receive(place.store, bread, 4);
+        setQuantity(binay, place.store, milk, 2);
+        setQuantity(binay, place.store, bread, 2);
+
+        mockMvc.perform(checkout(place).with(binay))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OUT_OF_STOCK"))
+                .andExpect(jsonPath("$.shortages.length()").value(1))
+                .andExpect(jsonPath("$.shortages[0].productId").value(milk))
+                .andExpect(jsonPath("$.shortages[0].requested").value(2))
+                .andExpect(jsonPath("$.shortages[0].available").value(1));
+
+        assertStock(place.store, milk, 1, 0);
+        assertStock(place.store, bread, 4, 0);
+    }
+
+    @Test
+    void aCustomerCancelsBeforePickingAndTheItemsGoBackToTheStore() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        Place place = addStore();
+        String milk = addProduct("Butter", "56", 5);
+        receive(place.store, milk, 4);
+
+        setQuantity(binay, place.store, milk, 3);
+        String cancelled = placeOrder(binay, place);
+        assertStock(place.store, milk, 4, 3);
+        mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", cancelled).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+        assertStock(place.store, milk, 4, 0);
+
+        setQuantity(binay, place.store, milk, 1);
+        String picking = placeOrder(binay, place);
+        changeStatus(picking, "PICKING").andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", picking).with(binay))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STATUS_CHANGE_NOT_ALLOWED"))
+                .andExpect(jsonPath("$.status").value("PICKING"));
+        assertStock(place.store, milk, 4, 1);
+    }
+
+    @Test
+    void aCheckoutIsRefusedWhenNoStoreServesTheAddressOrTheCartIsEmpty() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        Place place = addStore();
+
+        mockMvc.perform(post("/api/v1/checkouts").with(binay)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"address": "Somewhere", "latitude": 85.0, "longitude": 0.0}"""))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("NOT_SERVICEABLE"));
+        mockMvc.perform(checkout(place).with(binay))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CART_EMPTY"));
+        mockMvc.perform(post("/api/v1/checkouts").with(binay)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"address": " ", "latitude": 91.0}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors.length()").value(3));
+    }
+
+    @Test
+    void aCustomerSeesAndChangesOnlyTheirOwnOrders() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        RequestPostProcessor someoneElse = newCustomer();
+        Place place = addStore();
+        String milk = addProduct("Ghee", "120", 5);
+        receive(place.store, milk, 4);
+        setQuantity(binay, place.store, milk, 1);
+        String checkout = id(mockMvc.perform(checkout(place).with(binay)).andExpect(status().isCreated()));
+
+        mockMvc.perform(placeOrder(checkout).with(someoneElse))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CHECKOUT_NOT_FOUND"));
+        String order = id(mockMvc.perform(placeOrder(checkout).with(binay)).andExpect(status().isCreated()));
+
+        mockMvc.perform(get("/api/v1/orders/{orderId}", order).with(someoneElse))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+        mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", order).with(someoneElse))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/orders").with(someoneElse)).andExpect(jsonPath("$.orders").isEmpty());
+        mockMvc.perform(get("/api/v1/orders/{orderId}", order).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+    }
+
+    @Test
+    void ordersAreForCustomersAndTheStoreSideForStoreStaff() throws Exception {
+        String order = UUID.randomUUID().toString();
+
+        mockMvc.perform(get("/api/v1/orders")).andExpect(status().isUnauthorized());
+        for (String role : new String[]{"RIDER", "STORE_OPERATOR", "CATALOG_ADMIN", "CAMPAIGN_MANAGER",
+                "PLATFORM_ADMIN"}) {
+            RequestPostProcessor caller = user(UUID.randomUUID().toString()).roles(role);
+            mockMvc.perform(post("/api/v1/checkouts").with(caller)).andExpect(status().isForbidden());
+            mockMvc.perform(placeOrder(UUID.randomUUID().toString()).with(caller)).andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/v1/orders").with(caller)).andExpect(status().isForbidden());
+            mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", order).with(caller))
+                    .andExpect(status().isForbidden());
+        }
+        for (String role : new String[]{"CUSTOMER", "RIDER", "CATALOG_ADMIN", "CAMPAIGN_MANAGER"}) {
+            RequestPostProcessor caller = user(UUID.randomUUID().toString()).roles(role);
+            mockMvc.perform(get("/api/v1/admin/orders").with(caller)).andExpect(status().isForbidden());
+            mockMvc.perform(post("/api/v1/admin/orders/{orderId}/status", order).with(caller))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(post("/api/v1/admin/orders/{orderId}/status", order).with(PLATFORM_ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status": "PICKING"}"""))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+    }
+
+    /** A store and the point it stands on. */
+    private record Place(String store, double latitude, double longitude) {
+    }
+
+    /** A customer as the access token would make one: the name is the account id. */
+    private static RequestPostProcessor newCustomer() {
+        return user(UUID.randomUUID().toString()).roles("CUSTOMER");
+    }
+
+    private Place addStore() throws Exception {
+        double latitude = ThreadLocalRandom.current().nextDouble(-58.0, -52.0);
+        double longitude = ThreadLocalRandom.current().nextDouble(-170.0, 170.0);
+        StringBuilder hours = new StringBuilder();
+        for (String day : new String[]{"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"}) {
+            hours.append(hours.isEmpty() ? "" : ", ")
+                    .append("{\"day\": \"%s\", \"opensAt\": \"00:00\", \"closesAt\": \"00:00\"}".formatted(day));
+        }
+        MvcResult result = mockMvc.perform(post("/api/v1/admin/stores").with(PLATFORM_ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Ordering test store",
+                                  "address": "Southern Ocean",
+                                  "latitude": %s,
+                                  "longitude": %s,
+                                  "serviceRadiusMeters": 1000,
+                                  "timeZone": "Asia/Kolkata",
+                                  "openingHours": [%s]
+                                }""".formatted(latitude, longitude, hours)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return new Place(JsonPath.read(result.getResponse().getContentAsString(), "$.id"), latitude, longitude);
+    }
+
+    private String addProduct(String name, String price, int maxPerOrder) throws Exception {
+        MvcResult category = mockMvc.perform(post("/api/v1/admin/categories").with(CATALOG_ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"Ordering %s\"}".formatted(UUID.randomUUID())))
+                .andExpect(status().isCreated())
+                .andReturn();
+        MvcResult product = mockMvc.perform(post("/api/v1/admin/products").with(CATALOG_ADMIN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "%s",
+                                  "packSize": "500 g",
+                                  "categoryId": "%s",
+                                  "mrp": %s,
+                                  "price": %s,
+                                  "maxPerOrder": %d
+                                }""".formatted(name, JsonPath.read(category.getResponse().getContentAsString(),
+                                "$.id"), price, price, maxPerOrder)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return JsonPath.read(product.getResponse().getContentAsString(), "$.id");
+    }
+
+    private void receive(String store, String product, int quantity) throws Exception {
+        mockMvc.perform(post("/api/v1/admin/inventory/receipts").with(STORE_OPERATOR)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"storeId": "%s", "productId": "%s", "quantity": %d}"""
+                                .formatted(store, product, quantity)))
+                .andExpect(status().isOk());
+    }
+
+    private void setQuantity(RequestPostProcessor customer, String store, String product, int quantity)
+            throws Exception {
+        mockMvc.perform(put("/api/v1/cart/items/{productId}", product).with(customer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"storeId": "%s", "quantity": %d}""".formatted(store, quantity)))
+                .andExpect(status().isOk());
+    }
+
+    private void assertStock(String store, String product, int onHand, int reserved) throws Exception {
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").with(STORE_OPERATOR)
+                        .param("storeId", store).param("productId", product))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.onHand").value(onHand))
+                .andExpect(jsonPath("$.reserved").value(reserved));
+    }
+
+    /** Checks out the customer's cart and places the order; returns the order id. */
+    private String placeOrder(RequestPostProcessor customer, Place place) throws Exception {
+        String checkout = id(mockMvc.perform(checkout(place).with(customer)).andExpect(status().isCreated()));
+        return id(mockMvc.perform(placeOrder(checkout).with(customer)).andExpect(status().isCreated()));
+    }
+
+    private ResultActions changeStatus(String order, String status) throws Exception {
+        return mockMvc.perform(post("/api/v1/admin/orders/{orderId}/status", order).with(STORE_OPERATOR)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"status": "%s"}""".formatted(status)));
+    }
+
+    private static MockHttpServletRequestBuilder checkout(Place place) {
+        return post("/api/v1/checkouts")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"address": "Flat 4B, 12th Main, Indiranagar", "latitude": %s, "longitude": %s}"""
+                        .formatted(place.latitude, place.longitude));
+    }
+
+    private static MockHttpServletRequestBuilder placeOrder(String checkout) {
+        return post("/api/v1/orders")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"checkoutId": "%s", "paymentMethod": "CASH_ON_DELIVERY"}""".formatted(checkout));
+    }
+
+    private static String id(ResultActions result) throws Exception {
+        return JsonPath.read(result.andReturn().getResponse().getContentAsString(), "$.id");
+    }
+}

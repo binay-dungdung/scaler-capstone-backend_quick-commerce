@@ -28,14 +28,25 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
             where r.id = :id and r.status = com.binaydungdung.quickcommerce.inventory.api.ReservationStatus.ACTIVE""")
     int end(@Param("id") UUID id, @Param("endStatus") ReservationStatus endStatus, @Param("now") Instant now);
 
-    /** Ends the reservation only if it is still active and its hold has not run out. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update Reservation r set r.status = :endStatus, r.endedAt = :now
             where r.id = :id and r.status = com.binaydungdung.quickcommerce.inventory.api.ReservationStatus.ACTIVE
-            and r.expiresAt > :now""")
+            and (r.expiresAt is null or r.expiresAt > :now)""")
     int endWhileHeld(@Param("id") UUID id, @Param("endStatus") ReservationStatus endStatus,
                      @Param("now") Instant now);
+
+    /**
+     * Keeps the units held until the reservation is picked or released, if it is still active and its hold has not
+     * run out. Doing it again changes nothing. The expiry job never ends it after that, since it looks only at holds
+     * that run out.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update Reservation r set r.expiresAt = null
+            where r.id = :id and r.status = com.binaydungdung.quickcommerce.inventory.api.ReservationStatus.ACTIVE
+            and (r.expiresAt is null or r.expiresAt > :now)""")
+    int holdUntilEnded(@Param("id") UUID id, @Param("now") Instant now);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

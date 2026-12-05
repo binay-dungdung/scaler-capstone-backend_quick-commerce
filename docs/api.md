@@ -131,8 +131,9 @@ answer has `Cache-Control: no-store`, because stock changes with every order. IN
 held only at checkout.
 
 There are no HTTP endpoints to reserve, pick or release stock. Ordering calls the inventory module inside the app,
-so no client can hold stock without placing an order. A reservation holds every item or none, for at most an hour,
-and units whose hold ran out are given back within 30 seconds (`inventory.reservation-expiry.interval`).
+so no client can hold stock without placing an order. A checkout's reservation holds every item or none, for at most
+an hour, and units whose hold ran out are given back within 30 seconds (`inventory.reservation-expiry.interval`).
+Once the order is placed, its units stay held until the store packs the order or it is cancelled.
 
 ### `cart`
 
@@ -161,7 +162,55 @@ only at checkout. Answers have `Cache-Control: no-store`.
 
 A cart nobody changed for 30 days is deleted (`cart.cleanup.keep-for`).
 
-### `ordering` — `/api/v1/orders`
+### `ordering`
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/v1/checkouts` | CUSTOMER | Check out the caller's cart: holds every item for 10 minutes. 201 with the checkout |
+| POST | `/api/v1/orders` | CUSTOMER | Place the order from a checkout. 201 with the order, or 200 with it when the checkout was already ordered |
+| GET | `/api/v1/orders?page=&size=` | CUSTOMER | The caller's orders, newest first |
+| GET | `/api/v1/orders/{orderId}` | CUSTOMER | One of the caller's orders. 404 ORDER_NOT_FOUND |
+| POST | `/api/v1/orders/{orderId}/cancel` | CUSTOMER | Cancel before the store starts picking. 200 with the order |
+| GET | `/api/v1/admin/orders?storeId=&status=&page=&size=` | STORE_OPERATOR/PLATFORM_ADMIN | A store's orders with one status, oldest first |
+| POST | `/api/v1/admin/orders/{orderId}/status` | STORE_OPERATOR/PLATFORM_ADMIN | Move an order to its next status. 200 with the order |
+
+Checkout and orders always work on the caller's own cart and orders: the account comes from the access token. Another
+customer's checkout or order answers 404, as if it did not exist. Staff accounts without the CUSTOMER role get 403.
+Every answer has `Cache-Control: no-store`.
+
+The checkout body is `{"address", "latitude", "longitude"}`: the address the rider reads (1 to 300 characters) and the
+point the store is chosen for. The store that delivers there must be the cart's store. Checkout takes the whole cart
+at today's prices and holds every item in that store until `expiresAt` (`ordering.checkout-hold-for`, 10 minutes).
+The answer is `{"id", "storeId", "items", "total", "pricesChanged", "deliveryAddress", "expiresAt"}`; each item has
+today's `price` and `priceChanged` when it differs from the cart. A customer has at most one checkout holding items:
+a new checkout releases the previous one's items. When a checkout is refused, nothing is held:
+
+| Status | Code | When | Extra fields |
+|---|---|---|---|
+| 422 | `NOT_SERVICEABLE` | No store delivers to the point | |
+| 409 | `STORE_CLOSED` | The store that delivers there is closed now | `opensAt` |
+| 409 | `CART_EMPTY` | The cart has no items | |
+| 409 | `CART_FOR_ANOTHER_STORE` | The cart is for another store than the one that delivers there. Setting any item with the new store moves the cart | `cartStoreId`, `servingStoreId` |
+| 409 | `NO_LONGER_SOLD` | Some products were taken out of the catalog | `productIds` |
+| 409 | `ABOVE_MAX_PER_ORDER` | Some quantities are above the product's limit now | `products`: `productId`, `quantity`, `maxPerOrder` |
+| 409 | `OUT_OF_STOCK` | The store has too few of some products; every one is listed | `shortages`: `productId`, `requested`, `available` |
+| 409 | `CHECKOUT_IN_PROGRESS` | Another checkout of the same customer started at the same moment | |
+
+The place-order body is `{"checkoutId", "paymentMethod"}`; `CASH_ON_DELIVERY` is the only method for now. The order
+keeps the checkout's items, prices and address, and the cart is emptied. A checkout becomes at most one order, so a
+client whose answer was lost sends the same request again and gets the same order with 200. An unknown checkout gets
+404 CHECKOUT_NOT_FOUND. A checkout whose hold ran out gets 409 CHECKOUT_EXPIRED, and one replaced by a newer checkout
+gets 409 CHECKOUT_REPLACED; the client checks out again in both cases.
+
+An order is `{"id", "storeId", "status", "items", "total", "paymentMethod", "deliveryAddress", "placedAt",
+"history"}`. `history` lists every status with `changedAt`, oldest first. The status moves one step at a time:
+CONFIRMED, PICKING, PACKED, OUT_FOR_DELIVERY, DELIVERED. PACKED takes the units out of the store's stock. CANCELLED is
+possible while CONFIRMED or PICKING and gives the units back; a customer can cancel only while it is CONFIRMED. Any
+other move gets 409 STATUS_CHANGE_NOT_ALLOWED with the order's `status`. Moving an order to the status it already has,
+or cancelling a cancelled order, answers 200 and changes nothing. The status body is `{"status"}`.
+
+Order lists are `{"orders", "page", "size", "hasMore"}`, with `page` from 0 and `size` 1 to 50 (20 when left out).
+Checkouts are deleted a day after they were made (`ordering.checkout-cleanup.keep-for`); orders are kept.
 
 
 ### `payment` — `/api/v1/payments`

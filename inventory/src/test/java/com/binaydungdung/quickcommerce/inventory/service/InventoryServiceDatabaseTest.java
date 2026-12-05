@@ -275,6 +275,52 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
+    void aPlacedOrdersUnitsStayHeldPastTheHoldUntilPicked() {
+        receive(milk, 5);
+        ReservationDetails reservation = reserve(new ReservationItem(milk, 2));
+        clock.moveBy(Duration.ofMinutes(5));
+
+        ReservationDetails held = success(inventory.holdUntilPicked(reservation.id()));
+        clock.moveBy(Duration.ofHours(2));
+
+        assertThat(held.status()).isEqualTo(ReservationStatus.ACTIVE);
+        assertThat(held.expiresAt()).isNull();
+        assertThat(success(inventory.holdUntilPicked(reservation.id())).expiresAt()).isNull();
+        assertThat(expiry.expireRunOut()).isZero();
+        assertThat(level(milk)).isEqualTo(new StockLevel(store, milk, 5, 2, 3));
+        assertThat(success(inventory.markPicked(reservation.id())).status()).isEqualTo(ReservationStatus.PICKED);
+        assertThat(level(milk)).isEqualTo(new StockLevel(store, milk, 3, 0, 3));
+    }
+
+    @Test
+    void aReservationHeldUntilPickedCanStillBeReleased() {
+        receive(milk, 5);
+        ReservationDetails reservation = reserve(new ReservationItem(milk, 2));
+        success(inventory.holdUntilPicked(reservation.id()));
+
+        assertThat(success(inventory.releaseReservation(reservation.id())).status())
+                .isEqualTo(ReservationStatus.RELEASED);
+        assertThat(level(milk)).isEqualTo(new StockLevel(store, milk, 5, 0, 5));
+    }
+
+    @Test
+    void aHoldThatRanOutOrEndedCannotBeKeptUntilPicked() {
+        receive(milk, 5);
+        ReservationDetails runOut = reserve(new ReservationItem(milk, 1));
+        ReservationDetails released = reserve(new ReservationItem(milk, 1));
+        success(inventory.releaseReservation(released.id()));
+        clock.moveBy(HOLD);
+        ReservationId unknown = new ReservationId(UUID.randomUUID());
+
+        assertThat(failure(inventory.holdUntilPicked(runOut.id())))
+                .isEqualTo(new ReservationFailure.HoldRanOut(runOut.id()));
+        assertThat(failure(inventory.holdUntilPicked(released.id())))
+                .isEqualTo(new ReservationFailure.AlreadyEnded(released.id(), ReservationStatus.RELEASED));
+        assertThat(failure(inventory.holdUntilPicked(unknown))).isEqualTo(new ReservationFailure.NotFound(unknown));
+        assertThat(expiry.expireRunOut()).isEqualTo(1);
+    }
+
+    @Test
     void theExpiryJobGivesBackUnitsWhoseHoldRanOut() {
         receive(milk, 5);
         receive(bread, 5);

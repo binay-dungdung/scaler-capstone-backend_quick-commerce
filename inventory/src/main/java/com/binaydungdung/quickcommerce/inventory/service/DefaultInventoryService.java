@@ -170,6 +170,18 @@ public class DefaultInventoryService implements InventoryService {
 
     @Override
     @Transactional
+    public Result<ReservationDetails, ReservationFailure> holdUntilPicked(ReservationId id) {
+        Instant now = clock.instant();
+        if (reservations.holdUntilEnded(id.value(), now) == 0) {
+            return Result.failure(whyNotEnded(id, now));
+        }
+        Reservation reservation = reservations.findById(id.value()).orElseThrow();
+        log.info("Reservation {} is held until picked", reservation.getId());
+        return Result.success(details(reservation));
+    }
+
+    @Override
+    @Transactional
     public Result<ReservationDetails, ReservationFailure> markPicked(ReservationId id) {
         Instant now = clock.instant();
         if (reservations.endWhileHeld(id.value(), ReservationStatus.PICKED, now) == 0) {

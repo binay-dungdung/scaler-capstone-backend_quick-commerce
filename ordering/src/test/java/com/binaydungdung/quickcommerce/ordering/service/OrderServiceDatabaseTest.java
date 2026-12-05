@@ -1,0 +1,377 @@
+package com.binaydungdung.quickcommerce.ordering.service;
+
+import com.binaydungdung.quickcommerce.cart.api.CartDetails;
+import com.binaydungdung.quickcommerce.cart.api.CartItemDetails;
+import com.binaydungdung.quickcommerce.cart.api.CartService;
+import com.binaydungdung.quickcommerce.catalog.api.Paging;
+import com.binaydungdung.quickcommerce.identity.api.AccountId;
+import com.binaydungdung.quickcommerce.inventory.api.InventoryService;
+import com.binaydungdung.quickcommerce.inventory.api.ReservationDetails;
+import com.binaydungdung.quickcommerce.inventory.api.ReservationFailure;
+import com.binaydungdung.quickcommerce.inventory.api.ReservationId;
+import com.binaydungdung.quickcommerce.inventory.api.ReservationStatus;
+import com.binaydungdung.quickcommerce.inventory.api.ReserveStockCommand;
+import com.binaydungdung.quickcommerce.ordering.MovableClock;
+import com.binaydungdung.quickcommerce.ordering.TestPostgres;
+import com.binaydungdung.quickcommerce.ordering.api.CheckoutDetails;
+import com.binaydungdung.quickcommerce.ordering.api.CheckoutId;
+import com.binaydungdung.quickcommerce.ordering.api.CheckoutService;
+import com.binaydungdung.quickcommerce.ordering.api.OrderChangeFailure;
+import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
+import com.binaydungdung.quickcommerce.ordering.api.OrderId;
+import com.binaydungdung.quickcommerce.ordering.api.OrderItemDetails;
+import com.binaydungdung.quickcommerce.ordering.api.OrderPage;
+import com.binaydungdung.quickcommerce.ordering.api.OrderService;
+import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
+import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChange;
+import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
+import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderCommand;
+import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderFailure;
+import com.binaydungdung.quickcommerce.ordering.api.PlacedOrder;
+import com.binaydungdung.quickcommerce.ordering.api.StartCheckoutCommand;
+import com.binaydungdung.quickcommerce.ordering.config.OrderingConfiguration;
+import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.storenetwork.api.ServingStore;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static com.binaydungdung.quickcommerce.ordering.TestOrdering.HOME;
+import static com.binaydungdung.quickcommerce.ordering.TestOrdering.NOW;
+import static com.binaydungdung.quickcommerce.ordering.TestOrdering.cartItem;
+import static com.binaydungdung.quickcommerce.ordering.TestOrdering.newAccountId;
+import static com.binaydungdung.quickcommerce.ordering.TestOrdering.newStoreId;
+import static com.binaydungdung.quickcommerce.ordering.TestOrdering.rupees;
+import static com.binaydungdung.quickcommerce.ordering.service.CheckoutServiceDatabaseTest.success;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * Both service beans on a real database, with the store, cart and inventory modules replaced by mocks. Checkouts are
+ * made through the checkout service, as a customer would make them. Every test uses a new account and a new store.
+ */
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+@Import({DefaultCheckoutService.class, DefaultOrderService.class, OrderingConfiguration.class})
+class OrderServiceDatabaseTest {
+
+    private final AccountId binay = newAccountId();
+    private final StoreId store = newStoreId();
+    private final CartItemDetails milk = cartItem("Toned Milk", 2, "27");
+    private final CartItemDetails bread = cartItem("Brown Bread", 1, "45");
+
+    @MockitoBean
+    private StoreNetworkService stores;
+    @MockitoBean
+    private CartService carts;
+    @MockitoBean
+    private InventoryService inventory;
+    @Autowired
+    private CheckoutService checkoutService;
+    @Autowired
+    private OrderService orderService;
+    @Autowired
+    private MovableClock clock;
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        TestPostgres.register(registry);
+    }
+
+    @BeforeEach
+    void setUp() {
+        clock.moveTo(NOW);
+        when(stores.findServingStore(any())).thenReturn(Result.success(new ServingStore(store, "Indiranagar", 900)));
+        when(carts.getCart(any())).thenAnswer(call -> new CartDetails(store, List.of(milk, bread), rupees("99"),
+                false, false));
+        when(inventory.reserveStock(any())).thenAnswer(call -> {
+            ReserveStockCommand command = call.getArgument(0);
+            Instant now = clock.instant();
+            return Result.success(new ReservationDetails(new ReservationId(UUID.randomUUID()), command.storeId(),
+                    command.items(), ReservationStatus.ACTIVE, now, now.plus(command.holdFor()), null));
+        });
+        when(inventory.holdUntilPicked(any())).thenAnswer(call -> ended(call.getArgument(0), ReservationStatus.ACTIVE));
+        when(inventory.markPicked(any())).thenAnswer(call -> ended(call.getArgument(0), ReservationStatus.PICKED));
+        when(inventory.releaseReservation(any()))
+                .thenAnswer(call -> ended(call.getArgument(0), ReservationStatus.RELEASED));
+    }
+
+    @Test
+    void placingAnOrderConfirmsItKeepsItsUnitsHeldAndEmptiesTheCart() {
+        CheckoutDetails checkout = checkout(binay);
+        clock.moveBy(Duration.ofMinutes(2));
+
+        PlacedOrder placed = placed(orderService.placeOrder(place(binay, checkout.id())));
+
+        OrderDetails order = placed.order();
+        assertThat(placed.newlyPlaced()).isTrue();
+        assertThat(order.status()).isEqualTo(OrderStatus.CONFIRMED);
+        assertThat(order.storeId()).isEqualTo(store);
+        assertThat(order.items()).containsExactly(
+                new OrderItemDetails(milk.productId(), "Toned Milk", "500 ml", 2, rupees("27"), rupees("54")),
+                new OrderItemDetails(bread.productId(), "Brown Bread", "500 ml", 1, rupees("45"), rupees("45")));
+        assertThat(order.total()).isEqualTo(rupees("99"));
+        assertThat(order.paymentMethod()).isEqualTo(PaymentMethod.CASH_ON_DELIVERY);
+        assertThat(order.deliveryAddress()).isEqualTo(HOME);
+        assertThat(order.placedAt()).isEqualTo(NOW.plus(Duration.ofMinutes(2)));
+        assertThat(order.history()).containsExactly(new OrderStatusChange(OrderStatus.CONFIRMED, order.placedAt()));
+        verify(inventory).holdUntilPicked(reservationOf(checkout));
+        verify(carts).emptyCart(binay);
+        assertThat(jdbc.queryForObject("SELECT status FROM ordering.checkouts WHERE id = ?", String.class,
+                checkout.id().value())).isEqualTo("ORDERED");
+        assertThat(orderService.findOrder(binay, order.id())).contains(order);
+    }
+
+    @Test
+    void placingTheSameCheckoutAgainAnswersWithTheSameOrder() {
+        CheckoutDetails checkout = checkout(binay);
+        OrderDetails first = placed(orderService.placeOrder(place(binay, checkout.id()))).order();
+
+        PlacedOrder again = placed(orderService.placeOrder(place(binay, checkout.id())));
+
+        assertThat(again.newlyPlaced()).isFalse();
+        assertThat(again.order()).isEqualTo(first);
+        verify(inventory, times(1)).holdUntilPicked(any());
+        assertThat(ordersOf(binay)).isEqualTo(1);
+    }
+
+    @Test
+    void theSameCheckoutPlacedFromTwoRequestsAtOnceBecomesOneOrder() throws Exception {
+        CheckoutDetails checkout = checkout(binay);
+        int requests = 4;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        List<Future<Result<PlacedOrder, PlaceOrderFailure>>> results = new ArrayList<>();
+        List<PlacedOrder> placed = new ArrayList<>();
+        try {
+            for (int i = 0; i < requests; i++) {
+                Callable<Result<PlacedOrder, PlaceOrderFailure>> place = () -> {
+                    start.await();
+                    return orderService.placeOrder(place(binay, checkout.id()));
+                };
+                results.add(pool.submit(place));
+            }
+            start.countDown();
+            for (Future<Result<PlacedOrder, PlaceOrderFailure>> result : results) {
+                placed.add(placed(result.get(30, TimeUnit.SECONDS)));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(placed).filteredOn(PlacedOrder::newlyPlaced).hasSize(1);
+        assertThat(placed).extracting(order -> order.order().id()).containsOnly(placed.get(0).order().id());
+        assertThat(ordersOf(binay)).isEqualTo(1);
+    }
+
+    @Test
+    void anotherCustomersCheckoutIsNotFound() {
+        CheckoutDetails checkout = checkout(binay);
+        CheckoutId unknown = new CheckoutId(UUID.randomUUID());
+
+        assertThat(failure(orderService.placeOrder(place(newAccountId(), checkout.id()))))
+                .isEqualTo(new PlaceOrderFailure.CheckoutNotFound(checkout.id()));
+        assertThat(failure(orderService.placeOrder(place(binay, unknown))))
+                .isEqualTo(new PlaceOrderFailure.CheckoutNotFound(unknown));
+    }
+
+    @Test
+    void aCheckoutWhoseHoldRanOutCannotBeOrdered() {
+        CheckoutDetails runOut = checkout(binay);
+        clock.moveTo(runOut.expiresAt());
+
+        assertThat(failure(orderService.placeOrder(place(binay, runOut.id()))))
+                .isEqualTo(new PlaceOrderFailure.CheckoutExpired(runOut.id()));
+        verify(inventory, never()).holdUntilPicked(any());
+
+        CheckoutDetails endedInInventory = checkout(binay);
+        when(inventory.holdUntilPicked(any())).thenAnswer(call ->
+                Result.failure(new ReservationFailure.HoldRanOut(call.getArgument(0))));
+        assertThat(failure(orderService.placeOrder(place(binay, endedInInventory.id()))))
+                .isEqualTo(new PlaceOrderFailure.CheckoutExpired(endedInInventory.id()));
+        assertThat(ordersOf(binay)).isZero();
+    }
+
+    @Test
+    void aReplacedCheckoutCannotBeOrdered() {
+        CheckoutDetails replaced = checkout(binay);
+        checkout(binay);
+
+        assertThat(failure(orderService.placeOrder(place(binay, replaced.id()))))
+                .isEqualTo(new PlaceOrderFailure.CheckoutReplaced(replaced.id()));
+    }
+
+    @Test
+    void aCustomerCancelsBeforePickingStartsAndTheUnitsGoBack() {
+        CheckoutDetails checkout = checkout(binay);
+        OrderDetails order = placed(orderService.placeOrder(place(binay, checkout.id()))).order();
+        clock.moveBy(Duration.ofMinutes(1));
+
+        OrderDetails cancelled = changed(orderService.cancelOrder(binay, order.id()));
+
+        assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(cancelled.history()).extracting(OrderStatusChange::status)
+                .containsExactly(OrderStatus.CONFIRMED, OrderStatus.CANCELLED);
+        assertThat(changed(orderService.cancelOrder(binay, order.id()))).isEqualTo(cancelled);
+        verify(inventory, times(1)).releaseReservation(reservationOf(checkout));
+    }
+
+    @Test
+    void aCustomerCannotCancelOncePickingStartsOrCancelAnotherCustomersOrder() {
+        OrderDetails order = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order();
+
+        assertThat(failure(orderService.cancelOrder(newAccountId(), order.id())))
+                .isEqualTo(new OrderChangeFailure.OrderNotFound(order.id()));
+        changed(orderService.changeStatus(order.id(), OrderStatus.PICKING));
+        assertThat(failure(orderService.cancelOrder(binay, order.id())))
+                .isEqualTo(new OrderChangeFailure.NotAllowed(order.id(), OrderStatus.PICKING, OrderStatus.CANCELLED));
+        verify(inventory, never()).releaseReservation(any());
+    }
+
+    @Test
+    void theStoreMovesAnOrderToDeliveredAndPackingTakesTheUnitsOutOfStock() {
+        CheckoutDetails checkout = checkout(binay);
+        OrderId orderId = placed(orderService.placeOrder(place(binay, checkout.id()))).order().id();
+
+        changed(orderService.changeStatus(orderId, OrderStatus.PICKING));
+        verify(inventory, never()).markPicked(any());
+        changed(orderService.changeStatus(orderId, OrderStatus.PACKED));
+        changed(orderService.changeStatus(orderId, OrderStatus.PACKED));
+        verify(inventory, times(1)).markPicked(reservationOf(checkout));
+        assertThat(failure(orderService.changeStatus(orderId, OrderStatus.DELIVERED)))
+                .isEqualTo(new OrderChangeFailure.NotAllowed(orderId, OrderStatus.PACKED, OrderStatus.DELIVERED));
+        changed(orderService.changeStatus(orderId, OrderStatus.OUT_FOR_DELIVERY));
+        OrderDetails delivered = changed(orderService.changeStatus(orderId, OrderStatus.DELIVERED));
+
+        assertThat(delivered.history()).extracting(OrderStatusChange::status).containsExactly(OrderStatus.CONFIRMED,
+                OrderStatus.PICKING, OrderStatus.PACKED, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED);
+        assertThat(orderService.findOrder(binay, orderId)).contains(delivered);
+        OrderId unknown = new OrderId(UUID.randomUUID());
+        assertThat(failure(orderService.changeStatus(unknown, OrderStatus.PICKING)))
+                .isEqualTo(new OrderChangeFailure.OrderNotFound(unknown));
+    }
+
+    @Test
+    void theStoreCanCancelWhilePickingAndTheUnitsGoBack() {
+        CheckoutDetails checkout = checkout(binay);
+        OrderId orderId = placed(orderService.placeOrder(place(binay, checkout.id()))).order().id();
+        changed(orderService.changeStatus(orderId, OrderStatus.PICKING));
+
+        assertThat(changed(orderService.changeStatus(orderId, OrderStatus.CANCELLED)).status())
+                .isEqualTo(OrderStatus.CANCELLED);
+        verify(inventory).releaseReservation(reservationOf(checkout));
+        verify(inventory, never()).markPicked(any());
+    }
+
+    @Test
+    void aCustomerSeesOnlyTheirOwnOrdersNewestFirst() {
+        List<OrderId> placedInOrder = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            placedInOrder.add(placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order().id());
+            clock.moveBy(Duration.ofMinutes(1));
+        }
+        AccountId someoneElse = newAccountId();
+        placed(orderService.placeOrder(place(someoneElse, checkout(someoneElse).id())));
+
+        OrderPage first = orderService.listOrders(binay, new Paging(0, 2));
+        OrderPage second = orderService.listOrders(binay, new Paging(1, 2));
+
+        assertThat(first.orders()).extracting(OrderDetails::id)
+                .containsExactly(placedInOrder.get(2), placedInOrder.get(1));
+        assertThat(first.orders().get(0).items()).hasSize(2);
+        assertThat(first.hasMore()).isTrue();
+        assertThat(second.orders()).extracting(OrderDetails::id).containsExactly(placedInOrder.get(0));
+        assertThat(second.hasMore()).isFalse();
+        assertThat(orderService.findOrder(someoneElse, placedInOrder.get(0))).isEmpty();
+    }
+
+    @Test
+    void aStoreSeesItsOrdersWithOneStatusOldestFirst() {
+        OrderId older = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order().id();
+        clock.moveBy(Duration.ofMinutes(1));
+        AccountId someoneElse = newAccountId();
+        OrderId newer = placed(orderService.placeOrder(place(someoneElse, checkout(someoneElse).id()))).order().id();
+        clock.moveBy(Duration.ofMinutes(1));
+        AccountId third = newAccountId();
+        OrderId picking = placed(orderService.placeOrder(place(third, checkout(third).id()))).order().id();
+        changed(orderService.changeStatus(picking, OrderStatus.PICKING));
+
+        OrderPage confirmed = orderService.listStoreOrders(store, OrderStatus.CONFIRMED, new Paging(0, 20));
+
+        assertThat(confirmed.orders()).extracting(OrderDetails::id).containsExactly(older, newer);
+        assertThat(orderService.listStoreOrders(store, OrderStatus.PICKING, new Paging(0, 20)).orders())
+                .extracting(OrderDetails::id).containsExactly(picking);
+        assertThat(orderService.listStoreOrders(newStoreId(), OrderStatus.CONFIRMED, new Paging(0, 20)).orders())
+                .isEmpty();
+    }
+
+    private CheckoutDetails checkout(AccountId accountId) {
+        return success(checkoutService.startCheckout(new StartCheckoutCommand(accountId, HOME)));
+    }
+
+    private static PlaceOrderCommand place(AccountId accountId, CheckoutId checkoutId) {
+        return new PlaceOrderCommand(accountId, checkoutId, PaymentMethod.CASH_ON_DELIVERY);
+    }
+
+    private int ordersOf(AccountId accountId) {
+        return jdbc.queryForObject("SELECT count(*) FROM ordering.orders WHERE account_id = ?", Integer.class,
+                accountId.value());
+    }
+
+    private ReservationId reservationOf(CheckoutDetails checkout) {
+        return new ReservationId(jdbc.queryForObject("SELECT reservation_id FROM ordering.checkouts WHERE id = ?",
+                UUID.class, checkout.id().value()));
+    }
+
+    private Result<ReservationDetails, ReservationFailure> ended(ReservationId id, ReservationStatus status) {
+        return Result.success(new ReservationDetails(id, store, List.of(), status, NOW, null, clock.instant()));
+    }
+
+    private static PlacedOrder placed(Result<PlacedOrder, PlaceOrderFailure> result) {
+        return result.fold(placed -> placed, failure -> {
+            throw new AssertionError("Failed: " + failure);
+        });
+    }
+
+    private static OrderDetails changed(Result<OrderDetails, OrderChangeFailure> result) {
+        return result.fold(order -> order, failure -> {
+            throw new AssertionError("Failed: " + failure);
+        });
+    }
+
+    private static <S, F> F failure(Result<S, F> result) {
+        return result.fold(value -> {
+            throw new AssertionError("Did not fail: " + value);
+        }, failure -> failure);
+    }
+}
