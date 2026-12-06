@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce.payment.service;
 
 import com.binaydungdung.quickcommerce.payment.MovableClock;
 import com.binaydungdung.quickcommerce.payment.TestPostgres;
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
@@ -74,7 +75,9 @@ class PaymentExpiryTest {
         clock.moveTo(NOW);
         listener.failFromNowOn(false);
         jdbc.update("DELETE FROM payment.payments");
+        when(gateway.name()).thenReturn(GatewayName.SIMULATED);
         when(gateway.createOrder(any(), any())).thenAnswer(call -> new GatewayOrder("order_" + UUID.randomUUID()));
+        when(gateway.findOrder(any())).thenReturn(Optional.empty());
         when(gateway.findCapturedPayment(anyString())).thenReturn(Optional.empty());
     }
 
@@ -126,6 +129,18 @@ class PaymentExpiryTest {
 
         assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(1, 0, false));
         assertThat(status(payment)).isEqualTo(PaymentStatus.EXPIRED);
+    }
+
+    @Test
+    void aPaymentAtAGatewayThatIsNoLongerTurnedOnIsLeftPendingForSomeoneToLookAt() {
+        PaymentDetails payment = start("10");
+        jdbc.update("UPDATE payment.payments SET gateway = 'RAZORPAY' WHERE id = ?", payment.id().value());
+        clock.moveBy(Duration.ofMinutes(10));
+
+        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(0, 0, true));
+
+        assertThat(status(payment)).isEqualTo(PaymentStatus.PENDING);
+        verify(gateway, never()).findCapturedPayment(anyString());
     }
 
     @Test

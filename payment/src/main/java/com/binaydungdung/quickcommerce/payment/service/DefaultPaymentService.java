@@ -4,6 +4,7 @@ import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.payment.api.CancelPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.payment.api.PaymentListener;
@@ -17,6 +18,7 @@ import com.binaydungdung.quickcommerce.payment.gateway.CapturedPayment;
 import com.binaydungdung.quickcommerce.payment.gateway.GatewayOrder;
 import com.binaydungdung.quickcommerce.payment.gateway.GatewayUnavailableException;
 import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateway;
+import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateways;
 import com.binaydungdung.quickcommerce.payment.repository.PaymentRepository;
 import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
@@ -51,7 +53,7 @@ public class DefaultPaymentService implements PaymentService {
     private static final Logger log = LoggerFactory.getLogger(DefaultPaymentService.class);
 
     private final PaymentRepository payments;
-    private final PaymentGateway gateway;
+    private final PaymentGateways gateways;
     private final ObjectProvider<PaymentListener> listeners;
     private final TransactionTemplate transactions;
     private final Duration payWithin;
@@ -59,11 +61,11 @@ public class DefaultPaymentService implements PaymentService {
     private final Counter paidAfterEnd;
     private final Counter amountMismatches;
 
-    public DefaultPaymentService(PaymentRepository payments, PaymentGateway gateway,
+    public DefaultPaymentService(PaymentRepository payments, PaymentGateways gateways,
                                  ObjectProvider<PaymentListener> listeners, PlatformTransactionManager transactionManager,
                                  PaymentProperties properties, Clock clock, MeterRegistry meters) {
         this.payments = payments;
-        this.gateway = gateway;
+        this.gateways = gateways;
         this.listeners = listeners;
         this.transactions = new TransactionTemplate(transactionManager);
         this.payWithin = properties.payWithin();
@@ -78,29 +80,36 @@ public class DefaultPaymentService implements PaymentService {
     }
 
     /**
-     * Three steps: save the payment without a gateway order, open the gateway order, then attach it. When the gateway
-     * cannot be reached, the payment stays without a gateway order, and the next call tries the gateway again.
+     * Three steps: save the payment without a gateway order, open the gateway order at the gateway for new payments,
+     * then attach it. When the gateway cannot be reached, the payment stays without a gateway order, and the next call
+     * tries again. A call that timed out may still have opened the order, so a retry looks for it before opening one.
      */
     @Override
     @Transactional(propagation = Propagation.NEVER)
     public Result<PaymentDetails, StartPaymentFailure> startPayment(StartPaymentCommand command) {
-        Payment payment = findOrSave(command);
+        Saved saved = findOrSave(command);
+        Payment payment = saved.payment();
         if (payment.getGatewayOrderId() != null || !payment.isPending()) {
             return Result.success(details(payment));
         }
+        PaymentGateway gateway = gateways.forNewPayments();
+        PaymentId paymentId = new PaymentId(payment.getId());
         GatewayOrder gatewayOrder;
         try {
-            gatewayOrder = gateway.createOrder(new PaymentId(payment.getId()), payment.getAmount());
+            Optional<GatewayOrder> openedEarlier = saved.isNew() ? Optional.empty() : gateway.findOrder(paymentId);
+            gatewayOrder = openedEarlier.isPresent() ? openedEarlier.get()
+                    : gateway.createOrder(paymentId, payment.getAmount());
         } catch (GatewayUnavailableException e) {
-            log.warn("Gateway order for payment {} could not be opened: {}", payment.getId(), e.getMessage());
-            return Result.failure(new StartPaymentFailure.GatewayUnavailable(new PaymentId(payment.getId())));
+            log.warn("{} order for payment {} could not be opened: {}", gateway.name(), payment.getId(),
+                    e.getMessage());
+            return Result.failure(new StartPaymentFailure.GatewayUnavailable(paymentId));
         }
         Payment attached = transactions.execute(status -> {
             Payment locked = payments.lockById(payment.getId()).orElseThrow();
             if (locked.getGatewayOrderId() == null) {
-                locked.attachGatewayOrder(gatewayOrder.id(), clock.instant());
-                log.info("Payment {} of order {} has gateway order {}", locked.getId(), locked.getOrderId(),
-                        gatewayOrder.id());
+                locked.attachGatewayOrder(gateway.name(), gatewayOrder.id(), clock.instant());
+                log.info("Payment {} of order {} has {} order {}", locked.getId(), locked.getOrderId(),
+                        gateway.name(), gatewayOrder.id());
             }
             return locked;
         });
@@ -131,15 +140,15 @@ public class DefaultPaymentService implements PaymentService {
 
     @Override
     @Transactional
-    public GatewayEventOutcome recordGatewayEvent(GatewayEvent event) {
+    public GatewayEventOutcome recordGatewayEvent(GatewayName gateway, GatewayEvent event) {
         Instant now = clock.instant();
-        if (payments.recordEvent(event.eventId(), typeOf(event), now) == 0) {
-            log.info("Gateway event {} was already handled", event.eventId());
+        if (payments.recordEvent(gateway.name(), event.eventId(), typeOf(event), now) == 0) {
+            log.info("{} event {} was already handled", gateway, event.eventId());
             return GatewayEventOutcome.DUPLICATE;
         }
-        Payment payment = payments.lockByGatewayOrderId(event.gatewayOrderId()).orElse(null);
+        Payment payment = payments.lockByGatewayOrderId(gateway, event.gatewayOrderId()).orElse(null);
         if (payment == null) {
-            log.warn("Gateway event {} is for gateway order {}, which no payment has", event.eventId(),
+            log.warn("{} event {} is for order {}, which no payment has", gateway, event.eventId(),
                     event.gatewayOrderId());
             return GatewayEventOutcome.IGNORED;
         }
@@ -161,9 +170,9 @@ public class DefaultPaymentService implements PaymentService {
     }
 
     /**
-     * Ends one payment whose time ran out. The gateway is asked first, outside any transaction, because its webhook
-     * may have been lost: a payment the customer did pay becomes PAID instead of EXPIRED. When the gateway cannot be
-     * reached the payment is left for the next run.
+     * Ends one payment whose time ran out. The payment's own gateway is asked first, outside any transaction, because
+     * its webhook may have been lost: a payment the customer did pay becomes PAID instead of EXPIRED. When that gateway
+     * cannot be reached, or is no longer turned on, the payment is left for the next run.
      */
     @Transactional(propagation = Propagation.NEVER)
     public ExpiryOutcome expire(UUID paymentId) {
@@ -173,10 +182,17 @@ public class DefaultPaymentService implements PaymentService {
         }
         Optional<CapturedPayment> captured = Optional.empty();
         if (payment.getGatewayOrderId() != null) {
+            Optional<PaymentGateway> gateway = gateways.find(payment.getGateway());
+            if (gateway.isEmpty()) {
+                log.error("Payment {} is at {}, which is not turned on, so it cannot be checked", paymentId,
+                        payment.getGateway());
+                return ExpiryOutcome.GATEWAY_UNAVAILABLE;
+            }
             try {
-                captured = gateway.findCapturedPayment(payment.getGatewayOrderId());
+                captured = gateway.get().findCapturedPayment(payment.getGatewayOrderId());
             } catch (GatewayUnavailableException e) {
-                log.warn("Gateway could not be asked about payment {}: {}", paymentId, e.getMessage());
+                log.warn("{} could not be asked about payment {}: {}", payment.getGateway(), paymentId,
+                        e.getMessage());
                 return ExpiryOutcome.GATEWAY_UNAVAILABLE;
             }
         }
@@ -231,12 +247,12 @@ public class DefaultPaymentService implements PaymentService {
         return GatewayEventOutcome.APPLIED;
     }
 
-    /** The order's payment, saved now if it has none. Null when another request saved one at the same moment. */
-    private Payment findOrSave(StartPaymentCommand command) {
-        Payment saved = transactions.execute(status -> {
+    /** The order's payment, saved now if it has none, and whether this call saved it. */
+    private Saved findOrSave(StartPaymentCommand command) {
+        Saved saved = transactions.execute(status -> {
             Optional<Payment> existing = payments.findByOrderId(command.orderId());
             if (existing.isPresent()) {
-                return requireSame(existing.get(), command);
+                return new Saved(requireSame(existing.get(), command), false);
             }
             Instant now = clock.instant();
             Payment payment = Payment.start(command.orderId(), command.accountId().value(), command.amount(), now,
@@ -249,15 +265,15 @@ public class DefaultPaymentService implements PaymentService {
             }
             log.info("Payment {} of order {} started for {} {}", payment.getId(), command.orderId(),
                     command.amount().amount(), command.amount().currency());
-            return payment;
+            return new Saved(payment, true);
         });
         return saved != null ? saved : readExisting(command);
     }
 
     /** The request that saved the order's payment at the same moment won; its payment is the order's. */
-    private Payment readExisting(StartPaymentCommand command) {
-        return transactions.execute(status -> requireSame(payments.findByOrderId(command.orderId()).orElseThrow(),
-                command));
+    private Saved readExisting(StartPaymentCommand command) {
+        return transactions.execute(status -> new Saved(
+                requireSame(payments.findByOrderId(command.orderId()).orElseThrow(), command), false));
     }
 
     /** An order is paid once, by its customer, for one amount; anything else is a bug in the caller. */
@@ -276,9 +292,13 @@ public class DefaultPaymentService implements PaymentService {
 
     static PaymentDetails details(Payment payment) {
         return new PaymentDetails(new PaymentId(payment.getId()), payment.getOrderId(),
-                new AccountId(payment.getAccountId()), payment.getAmount(), payment.getStatus(),
+                new AccountId(payment.getAccountId()), payment.getAmount(), payment.getStatus(), payment.getGateway(),
                 payment.getGatewayOrderId(), payment.getGatewayPaymentId(), payment.getFailedAttempts(),
                 payment.getLastFailureReason(), payment.getCreatedAt(), payment.getExpiresAt(), payment.getPaidAt());
+    }
+
+    /** isNew is true when this call saved the payment, so no gateway order can have been opened for it yet. */
+    private record Saved(Payment payment, boolean isNew) {
     }
 
     public enum ExpiryOutcome {
@@ -286,6 +306,7 @@ public class DefaultPaymentService implements PaymentService {
         /** The gateway had captured the money; its webhook never came. */
         PAID,
         ALREADY_ENDED,
+        /** The payment's gateway could not be reached or is not turned on. */
         GATEWAY_UNAVAILABLE
     }
 }

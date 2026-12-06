@@ -217,34 +217,46 @@ Checkouts are deleted a day after they were made (`ordering.checkout-cleanup.kee
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/v1/payments/webhook` | gateway signature, no token | The payment gateway reports a captured payment or a failed attempt. 200 with `{"outcome"}` |
+| POST | `/api/v1/payments/webhooks/razorpay` | Razorpay signature, no token | Razorpay reports a captured payment or a failed attempt. 200 with `{"outcome"}` |
+| POST | `/api/v1/payments/webhooks/simulated` | simulated gateway signature, no token | The simulated gateway (local runs and tests) reports the same. 200 with `{"outcome"}` |
 | GET | `/api/v1/admin/payments?orderId=` | PLATFORM_ADMIN | An order's online payment. 404 PAYMENT_NOT_FOUND |
 
 An order paid online gets one payment. Ordering starts it in-process (there is no endpoint for it): the payment opens
-an order at the gateway and the customer has 10 minutes to pay (`payment.pay-within`). The status is PENDING, then
-PAID, EXPIRED or CANCELLED. A failed attempt, such as a declined card, keeps it PENDING so the customer can try again;
-`failedAttempts` and `lastFailureReason` show what happened. Every 30 seconds a job looks at payments whose time ran
-out and asks the gateway first, so a payment whose webhook was lost still becomes PAID.
+an order at the gateway for new payments (`PAYMENT_GATEWAY`, RAZORPAY or SIMULATED) and the customer has 10 minutes to
+pay (`payment.pay-within`). The payment remembers that gateway; everything later for it (webhooks, the expiry check)
+goes to that gateway even if new payments move to another. The status is PENDING, then PAID, EXPIRED or CANCELLED. A
+failed attempt, such as a declined card, keeps it PENDING so the customer can try again; `failedAttempts` and
+`lastFailureReason` show what happened. If the gateway does not answer in time, the payment is kept without a gateway
+order; starting it again first asks the gateway for an order opened under this payment's id, so a call that timed out
+after the gateway opened the order never leads to a second one. Every 30 seconds a job looks at payments whose time ran
+out and asks their gateway first, so a payment whose webhook was lost still becomes PAID.
 
-The webhook is for the gateway only. It carries no access token; instead the gateway signs every request with the
-secret we share (`PAYMENT_WEBHOOK_SECRET`): `X-Webhook-Timestamp` is the Unix time in seconds and
-`X-Webhook-Signature` is the hex HMAC-SHA256 of `timestamp + "." + body`. A missing or wrong signature, or a
-timestamp more than 5 minutes from ours, gets 401 INVALID_SIGNATURE. The body is
-`{"id", "type", "gatewayOrderId", "gatewayPaymentId", "amount", "currency", "failureReason"}`; `type` is
-`payment.captured` (needs `amount` and `currency`) or `payment.failed`. A body that is not JSON gets 400
-MALFORMED_REQUEST and one missing a field its type needs gets 400 VALIDATION_FAILED. Everything else answers 200 so the
-gateway stops sending it, with `outcome`:
+Each webhook is for its gateway only and carries no access token; each is turned on only with its gateway.
+
+- **Razorpay:** `X-Razorpay-Signature` is the hex HMAC-SHA256 of the raw body with the webhook secret set in the
+  Razorpay dashboard (`RAZORPAY_WEBHOOK_SECRET`), and `X-Razorpay-Event-Id` identifies the event. The body is
+  Razorpay's event; `payment.captured` and `payment.failed` are used, read from `payload.payment.entity` (amount in
+  paise). A missing or wrong signature gets 401 INVALID_SIGNATURE; a missing event id or a body that is not an event
+  gets 400.
+- **Simulated:** `X-Webhook-Timestamp` is the Unix time in seconds and `X-Webhook-Signature` is the hex HMAC-SHA256 of
+  `timestamp + "." + body` with `PAYMENT_WEBHOOK_SECRET`. A missing or wrong signature, or a timestamp more than 5
+  minutes from ours, gets 401 INVALID_SIGNATURE. The body is
+  `{"id", "type", "gatewayOrderId", "gatewayPaymentId", "amount", "currency", "failureReason"}`; `type` is
+  `payment.captured` (needs `amount` and `currency`) or `payment.failed`.
+
+On both, a body that is not JSON gets 400 MALFORMED_REQUEST and one missing a field it needs gets 400
+VALIDATION_FAILED. Everything else answers 200 so the gateway stops sending it, with `outcome`:
 
 | Outcome | When |
 |---|---|
 | `APPLIED` | The event changed the payment |
-| `DUPLICATE` | An event with this `id` was received before; nothing changed |
-| `IGNORED` | Another event type, an unknown gateway order, or a capture of another amount than the payment's |
+| `DUPLICATE` | This gateway sent an event with this id before; nothing changed |
+| `IGNORED` | Another event type, a gateway order this gateway does not hold for us, or a capture of another amount than the payment's |
 
 A capture that arrives after the payment expired or was cancelled is kept and shows `paidAfterEnd: true`: that money
-has to go back to the customer. A payment is `{"id", "orderId", "accountId", "amount", "status", "gatewayOrderId",
-"gatewayPaymentId", "failedAttempts", "lastFailureReason", "createdAt", "expiresAt", "paidAt", "paidAfterEnd"}`,
-sent with `Cache-Control: no-store`.
+has to go back to the customer. A payment is `{"id", "orderId", "accountId", "amount", "status", "gateway",
+"gatewayOrderId", "gatewayPaymentId", "failedAttempts", "lastFailureReason", "createdAt", "expiresAt", "paidAt",
+"paidAfterEnd"}`, sent with `Cache-Control: no-store`. `gateway` is null only while the payment has no gateway order.
 
 ### `fulfilment` — `/api/v1/fulfilment`
 | Method | Path | Auth | Purpose |
@@ -297,7 +309,7 @@ Every error body is an RFC 9457 problem (`application/problem+json`) with a `cod
 | 400 | `INVALID_PASSWORD_RESET_LINK` | Confirm a password reset with a token that is unknown, already used, replaced by a newer link, or expired |
 | 401 | `INVALID_CREDENTIALS` | Login with a wrong password or an unknown email (same answer for both) |
 | 401 | `INVALID_REFRESH_TOKEN` | Refresh with an unknown, expired, reused or logged-out token |
-| 401 | `INVALID_SIGNATURE` | A payment webhook with a missing or wrong signature, or a timestamp more than 5 minutes from ours |
+| 401 | `INVALID_SIGNATURE` | A payment webhook with a missing or wrong signature, or (simulated gateway) a timestamp more than 5 minutes from ours |
 | 403 | `ACCOUNT_LOCKED` | Login to a locked account with the right password, or confirm a password reset for a locked account |
 | 404 | `PAYMENT_NOT_FOUND` | Look up the payment of an order that has no online payment |
 | 409 | `EMAIL_ALREADY_REGISTERED` | Confirm a registration for an email that got an account after the link was sent |

@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.payment.gateway;
 
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 import org.slf4j.Logger;
@@ -12,25 +13,36 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A gateway that lives in memory, for running the app on a laptop and in tests: no money moves. It forgets everything
- * when the app stops, and each instance has its own, so it is never for a deployment with real customers. A real
- * gateway's client replaces this bean.
+ * when the app stops, and each instance has its own, so it is never for a deployment with real customers.
  */
 public class SimulatedPaymentGateway implements PaymentGateway {
 
     private static final Logger log = LoggerFactory.getLogger(SimulatedPaymentGateway.class);
 
     private final Map<String, Money> orders = new ConcurrentHashMap<>();
+    private final Map<PaymentId, GatewayOrder> ordersByPayment = new ConcurrentHashMap<>();
     private final Map<String, CapturedPayment> captured = new ConcurrentHashMap<>();
 
     public SimulatedPaymentGateway() {
-        log.warn("Payments go to the simulated gateway: no money moves");
+        log.warn("The simulated gateway is turned on: no money moves through it");
+    }
+
+    @Override
+    public GatewayName name() {
+        return GatewayName.SIMULATED;
     }
 
     @Override
     public GatewayOrder createOrder(PaymentId paymentId, Money amount) {
-        String id = "sim_order_" + UUID.randomUUID();
-        orders.put(id, amount);
-        return new GatewayOrder(id);
+        GatewayOrder order = new GatewayOrder("sim_order_" + UUID.randomUUID());
+        orders.put(order.id(), amount);
+        ordersByPayment.putIfAbsent(paymentId, order);
+        return order;
+    }
+
+    @Override
+    public Optional<GatewayOrder> findOrder(PaymentId paymentId) {
+        return Optional.ofNullable(ordersByPayment.get(paymentId));
     }
 
     @Override

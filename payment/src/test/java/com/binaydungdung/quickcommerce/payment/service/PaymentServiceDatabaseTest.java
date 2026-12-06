@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.payment.TestPostgres;
 import com.binaydungdung.quickcommerce.payment.api.CancelPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
@@ -32,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -46,13 +48,14 @@ import static com.binaydungdung.quickcommerce.payment.TestPayments.rupees;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * The service on a real database, with the gateway replaced by a mock that opens a new gateway order on every call.
- * Every test pays for a new order.
+ * The service on a real database, with the simulated gateway replaced by a mock that opens a new gateway order on
+ * every call and has no order opened earlier. Every test pays for a new order.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -82,11 +85,13 @@ class PaymentServiceDatabaseTest {
     void setUp() {
         clock.moveTo(NOW);
         listener.failFromNowOn(false);
+        when(gateway.name()).thenReturn(GatewayName.SIMULATED);
         when(gateway.createOrder(any(), any())).thenAnswer(call -> new GatewayOrder("order_" + UUID.randomUUID()));
+        when(gateway.findOrder(any())).thenReturn(Optional.empty());
     }
 
     @Test
-    void startingAPaymentOpensAGatewayOrderAndStartingItAgainReturnsTheSamePayment() {
+    void startingAPaymentOpensAnOrderAtTheGatewayForNewPaymentsAndStartingItAgainReturnsTheSamePayment() {
         StartPaymentCommand command = newOrderPayment("149.50");
 
         PaymentDetails first = started(paymentService.startPayment(command));
@@ -96,10 +101,12 @@ class PaymentServiceDatabaseTest {
         assertThat(first.amount()).isEqualTo(rupees("149.50"));
         assertThat(first.orderId()).isEqualTo(command.orderId());
         assertThat(first.accountId()).isEqualTo(command.accountId());
+        assertThat(first.gateway()).isEqualTo(GatewayName.SIMULATED);
         assertThat(first.gatewayOrderId()).startsWith("order_");
         assertThat(first.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(10)));
         assertThat(again).isEqualTo(first);
         verify(gateway, times(1)).createOrder(any(), any());
+        verify(gateway, never()).findOrder(any());
         assertThat(paymentService.findByOrderId(command.orderId())).contains(first);
     }
 
@@ -114,9 +121,40 @@ class PaymentServiceDatabaseTest {
         PaymentDetails retried = started(paymentService.startPayment(command));
 
         assertThat(down).isEqualTo(Result.failure(new StartPaymentFailure.GatewayUnavailable(kept.id())));
+        assertThat(kept.gateway()).isNull();
         assertThat(kept.gatewayOrderId()).isNull();
         assertThat(retried.id()).isEqualTo(kept.id());
+        assertThat(retried.gateway()).isEqualTo(GatewayName.SIMULATED);
         assertThat(retried.gatewayOrderId()).isEqualTo("order_after_retry_" + command.orderId());
+        verify(gateway).findOrder(kept.id());
+    }
+
+    @Test
+    void aRetryUsesTheOrderThatACallWhichTimedOutDidOpenInsteadOfOpeningAnother() {
+        StartPaymentCommand command = newOrderPayment("99");
+        when(gateway.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("read timed out"));
+        paymentService.startPayment(command);
+        PaymentDetails kept = paymentService.findByOrderId(command.orderId()).orElseThrow();
+        when(gateway.findOrder(kept.id())).thenReturn(Optional.of(new GatewayOrder("order_opened_in_time_out")));
+
+        PaymentDetails retried = started(paymentService.startPayment(command));
+
+        assertThat(retried.gatewayOrderId()).isEqualTo("order_opened_in_time_out");
+        verify(gateway, times(1)).createOrder(any(), any());
+    }
+
+    @Test
+    void whenTheGatewayCannotBeAskedForAnEarlierOrderTheRetryFailsAndOpensNothing() {
+        StartPaymentCommand command = newOrderPayment("99");
+        when(gateway.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("timed out"));
+        paymentService.startPayment(command);
+        when(gateway.findOrder(any())).thenThrow(new GatewayUnavailableException("timed out"));
+
+        Result<PaymentDetails, StartPaymentFailure> retried = paymentService.startPayment(command);
+
+        assertThat(retried.isSuccess()).isFalse();
+        assertThat(paymentService.findByOrderId(command.orderId()).orElseThrow().gatewayOrderId()).isNull();
+        verify(gateway, times(1)).createOrder(any(), any());
     }
 
     @Test
@@ -169,7 +207,7 @@ class PaymentServiceDatabaseTest {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("149.50")));
         clock.moveBy(Duration.ofMinutes(2));
 
-        GatewayEventOutcome outcome = paymentService.recordGatewayEvent(captured(payment, "149.50"));
+        GatewayEventOutcome outcome = record(captured(payment, "149.50"));
 
         PaymentDetails paid = paymentService.findByOrderId(payment.orderId()).orElseThrow();
         assertThat(outcome).isEqualTo(GatewayEventOutcome.APPLIED);
@@ -185,8 +223,8 @@ class PaymentServiceDatabaseTest {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
         GatewayEvent event = captured(payment, "50");
 
-        assertThat(paymentService.recordGatewayEvent(event)).isEqualTo(GatewayEventOutcome.APPLIED);
-        assertThat(paymentService.recordGatewayEvent(event)).isEqualTo(GatewayEventOutcome.DUPLICATE);
+        assertThat(record(event)).isEqualTo(GatewayEventOutcome.APPLIED);
+        assertThat(record(event)).isEqualTo(GatewayEventOutcome.DUPLICATE);
 
         assertThat(listener.heardAbout(payment.orderId())).hasSize(1);
     }
@@ -195,7 +233,7 @@ class PaymentServiceDatabaseTest {
     void aFailedAttemptKeepsThePaymentPendingSoTheCustomerCanTryAgain() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
 
-        GatewayEventOutcome outcome = paymentService.recordGatewayEvent(new GatewayEvent.PaymentAttemptFailed(
+        GatewayEventOutcome outcome = record(new GatewayEvent.PaymentAttemptFailed(
                 newEventId(), payment.gatewayOrderId(), "pay_declined", "Card declined by the bank"));
 
         PaymentDetails after = paymentService.findByOrderId(payment.orderId()).orElseThrow();
@@ -203,14 +241,14 @@ class PaymentServiceDatabaseTest {
         assertThat(after.status()).isEqualTo(PaymentStatus.PENDING);
         assertThat(after.failedAttempts()).isEqualTo(1);
         assertThat(after.lastFailureReason()).isEqualTo("Card declined by the bank");
-        assertThat(paymentService.recordGatewayEvent(captured(payment, "50"))).isEqualTo(GatewayEventOutcome.APPLIED);
+        assertThat(record(captured(payment, "50"))).isEqualTo(GatewayEventOutcome.APPLIED);
     }
 
     @Test
     void aCaptureOfAnotherAmountIsNotTakenAsPayment() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
 
-        GatewayEventOutcome outcome = paymentService.recordGatewayEvent(captured(payment, "5"));
+        GatewayEventOutcome outcome = record(captured(payment, "5"));
 
         assertThat(outcome).isEqualTo(GatewayEventOutcome.IGNORED);
         assertThat(paymentService.findByOrderId(payment.orderId()).orElseThrow().status())
@@ -223,7 +261,7 @@ class PaymentServiceDatabaseTest {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
         paymentService.cancelPayment(payment.orderId());
 
-        GatewayEventOutcome outcome = paymentService.recordGatewayEvent(captured(payment, "50"));
+        GatewayEventOutcome outcome = record(captured(payment, "50"));
 
         PaymentDetails after = paymentService.findByOrderId(payment.orderId()).orElseThrow();
         assertThat(outcome).isEqualTo(GatewayEventOutcome.APPLIED);
@@ -234,8 +272,21 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
+    void anEventFromAnotherGatewayIsNotTakenForThisGatewaysOrderOrEvent() {
+        PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
+        GatewayEvent event = captured(payment, "50");
+
+        assertThat(paymentService.recordGatewayEvent(GatewayName.RAZORPAY, event))
+                .isEqualTo(GatewayEventOutcome.IGNORED);
+        assertThat(paymentService.findByOrderId(payment.orderId()).orElseThrow().status())
+                .isEqualTo(PaymentStatus.PENDING);
+        assertThat(paymentService.recordGatewayEvent(GatewayName.SIMULATED, event))
+                .isEqualTo(GatewayEventOutcome.APPLIED);
+    }
+
+    @Test
     void anEventForAGatewayOrderNoPaymentHasIsIgnored() {
-        GatewayEventOutcome outcome = paymentService.recordGatewayEvent(
+        GatewayEventOutcome outcome = record(
                 new GatewayEvent.PaymentCaptured(newEventId(), "order_nobody_knows", "pay_1", rupees("10")));
 
         assertThat(outcome).isEqualTo(GatewayEventOutcome.IGNORED);
@@ -245,7 +296,7 @@ class PaymentServiceDatabaseTest {
     void aPendingPaymentCanBeCancelledOnceAndAPaidOneCannot() {
         PaymentDetails pending = started(paymentService.startPayment(newOrderPayment("50")));
         PaymentDetails paid = started(paymentService.startPayment(newOrderPayment("60")));
-        paymentService.recordGatewayEvent(captured(paid, "60"));
+        record(captured(paid, "60"));
         UUID unknownOrder = UUID.randomUUID();
 
         PaymentDetails cancelled = success(paymentService.cancelPayment(pending.orderId()));
@@ -265,13 +316,18 @@ class PaymentServiceDatabaseTest {
         GatewayEvent event = captured(payment, "50");
         listener.failFromNowOn(true);
 
-        assertThatThrownBy(() -> paymentService.recordGatewayEvent(event)).hasMessage("listener failed");
+        assertThatThrownBy(() -> record(event)).hasMessage("listener failed");
 
         assertThat(paymentService.findByOrderId(payment.orderId()).orElseThrow().status())
                 .isEqualTo(PaymentStatus.PENDING);
         listener.failFromNowOn(false);
-        assertThat(paymentService.recordGatewayEvent(event)).isEqualTo(GatewayEventOutcome.APPLIED);
+        assertThat(record(event)).isEqualTo(GatewayEventOutcome.APPLIED);
         assertThat(listener.heardAbout(payment.orderId())).containsExactly("PAID " + payment.orderId());
+    }
+
+    /** An event from the simulated gateway, which is the gateway for new payments here. */
+    private GatewayEventOutcome record(GatewayEvent event) {
+        return paymentService.recordGatewayEvent(GatewayName.SIMULATED, event);
     }
 
     static GatewayEvent captured(PaymentDetails payment, String amount) {

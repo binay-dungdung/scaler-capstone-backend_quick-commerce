@@ -3,8 +3,9 @@ package com.binaydungdung.quickcommerce.payment.web;
 import com.binaydungdung.quickcommerce.payment.MovableClock;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
-import com.binaydungdung.quickcommerce.payment.security.WebhookSignature;
+import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignature;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -30,11 +31,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Every request is signed as the gateway would sign it, unless a test is about a bad signature. */
-@WebMvcTest(GatewayWebhookController.class)
+/** Every request is signed as the simulated gateway would sign it, unless a test is about a bad signature. */
+@WebMvcTest(controllers = SimulatedWebhookController.class, properties = "payment.simulated.enabled=true")
 @AutoConfigureMockMvc(addFilters = false)
-@Import(GatewayWebhookControllerTest.Signing.class)
-class GatewayWebhookControllerTest {
+@Import(SimulatedWebhookControllerTest.Signing.class)
+class SimulatedWebhookControllerTest {
 
     private static final String CAPTURED = """
             {"id": "evt_1", "type": "payment.captured", "gatewayOrderId": "order_1", "gatewayPaymentId": "pay_1",
@@ -43,25 +44,25 @@ class GatewayWebhookControllerTest {
     @Autowired
     private MockMvc mockMvc;
     @Autowired
-    private WebhookSignature signature;
+    private SimulatedWebhookSignature signature;
     @MockitoBean
     private PaymentService paymentService;
 
     @Test
     void aSignedCaptureIsHandedToThePaymentsWithTheOutcome() throws Exception {
-        when(paymentService.recordGatewayEvent(any())).thenReturn(GatewayEventOutcome.APPLIED);
+        when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
 
         mockMvc.perform(signed(CAPTURED))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("APPLIED"));
 
-        verify(paymentService).recordGatewayEvent(
+        verify(paymentService).recordGatewayEvent(GatewayName.SIMULATED,
                 new GatewayEvent.PaymentCaptured("evt_1", "order_1", "pay_1", rupees("149.50")));
     }
 
     @Test
     void aSignedFailedAttemptIsHandedOnWithItsReason() throws Exception {
-        when(paymentService.recordGatewayEvent(any())).thenReturn(GatewayEventOutcome.DUPLICATE);
+        when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.DUPLICATE);
 
         mockMvc.perform(signed("""
                         {"id": "evt_2", "type": "payment.failed", "gatewayOrderId": "order_1",
@@ -69,8 +70,8 @@ class GatewayWebhookControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("DUPLICATE"));
 
-        verify(paymentService).recordGatewayEvent(new GatewayEvent.PaymentAttemptFailed("evt_2", "order_1", "pay_2",
-                "Card declined by the bank"));
+        verify(paymentService).recordGatewayEvent(GatewayName.SIMULATED,
+                new GatewayEvent.PaymentAttemptFailed("evt_2", "order_1", "pay_2", "Card declined by the bank"));
     }
 
     @Test
@@ -80,7 +81,7 @@ class GatewayWebhookControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("IGNORED"));
 
-        verify(paymentService, never()).recordGatewayEvent(any());
+        verify(paymentService, never()).recordGatewayEvent(any(), any());
     }
 
     @Test
@@ -92,17 +93,17 @@ class GatewayWebhookControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_SIGNATURE"));
         mockMvc.perform(webhook(CAPTURED)
-                        .header(GatewayWebhookController.TIMESTAMP_HEADER, timestamp)
-                        .header(GatewayWebhookController.SIGNATURE_HEADER,
+                        .header(SimulatedWebhookController.TIMESTAMP_HEADER, timestamp)
+                        .header(SimulatedWebhookController.SIGNATURE_HEADER,
                                 signature.sign(NOW, CAPTURED.replace("149.50", "1.50"))))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(webhook(CAPTURED)
-                        .header(GatewayWebhookController.TIMESTAMP_HEADER, old)
-                        .header(GatewayWebhookController.SIGNATURE_HEADER,
+                        .header(SimulatedWebhookController.TIMESTAMP_HEADER, old)
+                        .header(SimulatedWebhookController.SIGNATURE_HEADER,
                                 signature.sign(NOW.minus(Duration.ofMinutes(6)), CAPTURED)))
                 .andExpect(status().isUnauthorized());
 
-        verify(paymentService, never()).recordGatewayEvent(any());
+        verify(paymentService, never()).recordGatewayEvent(any(), any());
     }
 
     @Test
@@ -120,25 +121,25 @@ class GatewayWebhookControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 
-        verify(paymentService, never()).recordGatewayEvent(any());
+        verify(paymentService, never()).recordGatewayEvent(any(), any());
     }
 
     private MockHttpServletRequestBuilder signed(String body) {
         return webhook(body)
-                .header(GatewayWebhookController.TIMESTAMP_HEADER, String.valueOf(NOW.getEpochSecond()))
-                .header(GatewayWebhookController.SIGNATURE_HEADER, signature.sign(NOW, body));
+                .header(SimulatedWebhookController.TIMESTAMP_HEADER, String.valueOf(NOW.getEpochSecond()))
+                .header(SimulatedWebhookController.SIGNATURE_HEADER, signature.sign(NOW, body));
     }
 
     private static MockHttpServletRequestBuilder webhook(String body) {
-        return post(GatewayWebhookController.PATH).contentType(MediaType.APPLICATION_JSON).content(body);
+        return post(SimulatedWebhookController.PATH).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     @TestConfiguration
     static class Signing {
 
         @Bean
-        WebhookSignature webhookSignature(MovableClock clock) {
-            return new WebhookSignature(WEBHOOK_SECRET, Duration.ofMinutes(5), clock);
+        SimulatedWebhookSignature webhookSignature(MovableClock clock) {
+            return new SimulatedWebhookSignature(WEBHOOK_SECRET, Duration.ofMinutes(5), clock);
         }
     }
 }

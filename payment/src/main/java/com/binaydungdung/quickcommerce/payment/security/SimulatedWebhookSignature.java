@@ -12,12 +12,12 @@ import java.time.Instant;
 import java.util.HexFormat;
 
 /**
- * Checks that a webhook request comes from the gateway. The gateway signs "timestamp.body" with HMAC-SHA256 and the
- * secret we share with it, and sends the timestamp (Unix seconds) and the signature (hex) in headers. A request is
- * accepted only when the signature matches and the timestamp is within the tolerance of our clock, so a request that
+ * Checks that a webhook request comes from the simulated gateway. The gateway signs "timestamp.body" with HMAC-SHA256
+ * and the secret we share with it, and sends the timestamp (Unix seconds) and the signature (hex) in headers. A request
+ * is accepted only when the signature matches and the timestamp is within the tolerance of our clock, so a request that
  * someone recorded cannot be sent again later. Signatures are compared in constant time.
  */
-public class WebhookSignature {
+public class SimulatedWebhookSignature {
 
     private static final String ALGORITHM = "HmacSHA256";
 
@@ -25,7 +25,7 @@ public class WebhookSignature {
     private final Duration tolerance;
     private final Clock clock;
 
-    public WebhookSignature(String secret, Duration tolerance, Clock clock) {
+    public SimulatedWebhookSignature(String secret, Duration tolerance, Clock clock) {
         this.key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), ALGORITHM);
         this.tolerance = tolerance;
         this.clock = clock;

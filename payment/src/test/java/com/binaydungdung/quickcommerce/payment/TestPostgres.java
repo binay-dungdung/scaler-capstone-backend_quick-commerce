@@ -22,6 +22,8 @@ public final class TestPostgres {
         registry.add("spring.flyway.schemas", () -> "payment");
         registry.add("spring.flyway.locations", () -> "classpath:db/migration/payment");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
-        registry.add("payment.gateway.webhook-secret", () -> TestPayments.WEBHOOK_SECRET);
+        registry.add("payment.new-payments-gateway", () -> "SIMULATED");
+        registry.add("payment.simulated.enabled", () -> "true");
+        registry.add("payment.simulated.webhook-secret", () -> TestPayments.WEBHOOK_SECRET);
     }
 }

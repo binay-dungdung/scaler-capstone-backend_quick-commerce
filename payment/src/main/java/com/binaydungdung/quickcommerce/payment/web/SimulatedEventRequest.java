@@ -11,7 +11,7 @@ import java.util.Optional;
  * A webhook event as the gateway sends it. Only the fields of the event's type need a value; the gateway may add
  * fields we do not read.
  */
-public record GatewayEventRequest(
+public record SimulatedEventRequest(
         String id,
         String type,
         String gatewayOrderId,

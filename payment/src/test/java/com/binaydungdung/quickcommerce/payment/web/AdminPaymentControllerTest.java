@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.payment.web;
 
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
@@ -35,7 +36,7 @@ class AdminPaymentControllerTest {
     private static final PaymentDetails PAYMENT = new PaymentDetails(
             new PaymentId(UUID.fromString("5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c")), ORDER,
             new AccountId(UUID.fromString("0f0e5a7c-3b1d-4c55-9d1e-2a6b8c4d7e01")), rupees("149.50"),
-            PaymentStatus.EXPIRED, "order_1", "pay_1", 2, "Card declined by the bank", NOW,
+            PaymentStatus.EXPIRED, GatewayName.RAZORPAY, "order_1", "pay_1", 2, "Card declined by the bank", NOW,
             NOW.plus(Duration.ofMinutes(10)), NOW.plus(Duration.ofMinutes(11)));
 
     @Autowired
@@ -44,7 +45,7 @@ class AdminPaymentControllerTest {
     private PaymentService paymentService;
 
     @Test
-    void anOrdersPaymentIsShownWithWhetherItsMoneyHasToGoBack() throws Exception {
+    void anOrdersPaymentIsShownWithItsGatewayAndWhetherItsMoneyHasToGoBack() throws Exception {
         when(paymentService.findByOrderId(ORDER)).thenReturn(Optional.of(PAYMENT));
 
         mockMvc.perform(get(AdminPaymentController.PATH).param("orderId", ORDER.toString()))
@@ -54,6 +55,8 @@ class AdminPaymentControllerTest {
                 .andExpect(jsonPath("$.amount.amount").value(149.50))
                 .andExpect(jsonPath("$.amount.currency").value("INR"))
                 .andExpect(jsonPath("$.status").value("EXPIRED"))
+                .andExpect(jsonPath("$.gateway").value("RAZORPAY"))
+                .andExpect(jsonPath("$.gatewayOrderId").value("order_1"))
                 .andExpect(jsonPath("$.failedAttempts").value(2))
                 .andExpect(jsonPath("$.lastFailureReason").value("Card declined by the bank"))
                 .andExpect(jsonPath("$.paidAfterEnd").value(true));

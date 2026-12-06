@@ -13,6 +13,7 @@ public final class TestPayments {
 
     public static final Instant NOW = Instant.parse("2026-12-06T04:30:00Z");
     public static final String WEBHOOK_SECRET = "test-webhook-secret-of-at-least-32-chars";
+    public static final String RAZORPAY_WEBHOOK_SECRET = "test-razorpay-webhook-secret-32-chars-long";
 
     private TestPayments() {
     }

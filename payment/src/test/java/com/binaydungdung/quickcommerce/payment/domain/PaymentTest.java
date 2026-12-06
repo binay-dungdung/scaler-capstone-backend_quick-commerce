@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.payment.domain;
 
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
 import org.junit.jupiter.api.Test;
 
@@ -17,11 +18,12 @@ class PaymentTest {
     private static final Instant EXPIRES_AT = NOW.plus(Duration.ofMinutes(10));
 
     @Test
-    void aNewPaymentIsPendingWithoutAGatewayOrder() {
+    void aNewPaymentIsPendingWithoutAGatewayOrGatewayOrder() {
         Payment payment = newPayment();
 
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
         assertThat(payment.getAmount()).isEqualTo(rupees("149.50"));
+        assertThat(payment.getGateway()).isNull();
         assertThat(payment.getGatewayOrderId()).isNull();
         assertThat(payment.getFailedAttempts()).isZero();
         assertThat(payment.isNew()).isTrue();
@@ -38,13 +40,16 @@ class PaymentTest {
     }
 
     @Test
-    void aGatewayOrderIsAttachedOnce() {
+    void aGatewayOrderIsAttachedOnceAndThePaymentStaysWithItsGateway() {
         Payment payment = newPayment();
 
-        payment.attachGatewayOrder("order_1", NOW);
+        payment.attachGatewayOrder(GatewayName.RAZORPAY, "order_1", NOW);
 
+        assertThat(payment.getGateway()).isEqualTo(GatewayName.RAZORPAY);
         assertThat(payment.getGatewayOrderId()).isEqualTo("order_1");
-        assertThatThrownBy(() -> payment.attachGatewayOrder("order_2", NOW)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> payment.attachGatewayOrder(GatewayName.SIMULATED, "order_2", NOW))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(payment.getGateway()).isEqualTo(GatewayName.RAZORPAY);
     }
 
     @Test

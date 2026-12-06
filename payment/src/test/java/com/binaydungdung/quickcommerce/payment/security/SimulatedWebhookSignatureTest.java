@@ -10,14 +10,15 @@ import static com.binaydungdung.quickcommerce.payment.TestPayments.NOW;
 import static com.binaydungdung.quickcommerce.payment.TestPayments.WEBHOOK_SECRET;
 import static org.assertj.core.api.Assertions.assertThat;
 
-class WebhookSignatureTest {
+class SimulatedWebhookSignatureTest {
 
     private static final String BODY = """
             {"id":"evt_1","type":"payment.captured","gatewayOrderId":"order_1"}""";
     private static final String TIMESTAMP = String.valueOf(NOW.getEpochSecond());
 
     private final MovableClock clock = new MovableClock(NOW);
-    private final WebhookSignature signature = new WebhookSignature(WEBHOOK_SECRET, Duration.ofMinutes(5), clock);
+    private final SimulatedWebhookSignature signature =
+            new SimulatedWebhookSignature(WEBHOOK_SECRET, Duration.ofMinutes(5), clock);
 
     @Test
     void aBodySignedWithOurSecretJustNowIsValid() {
@@ -31,8 +32,8 @@ class WebhookSignatureTest {
     @Test
     void aChangedBodyAnotherTimestampOrAnotherSecretIsRefused() {
         String sent = signature.sign(NOW, BODY);
-        WebhookSignature someoneElse =
-                new WebhookSignature("another-secret-of-at-least-32-characters", Duration.ofMinutes(5), clock);
+        SimulatedWebhookSignature someoneElse =
+                new SimulatedWebhookSignature("another-secret-of-at-least-32-characters", Duration.ofMinutes(5), clock);
 
         assertThat(signature.isValid(TIMESTAMP, sent, BODY.replace("order_1", "order_2"))).isFalse();
         assertThat(signature.isValid(String.valueOf(NOW.getEpochSecond() - 1), sent, BODY)).isFalse();

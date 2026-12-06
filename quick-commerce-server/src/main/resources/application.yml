@@ -90,9 +90,19 @@ payment:
   expiry:
     interval: PT30S
     batch-size: 100
-  gateway:
-    webhook-secret: ${PAYMENT_WEBHOOK_SECRET}
+  new-payments-gateway: ${PAYMENT_GATEWAY:SIMULATED}
+  simulated:
+    enabled: ${PAYMENT_SIMULATED_ENABLED:false}
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     webhook-tolerance: PT5M
+  razorpay:
+    enabled: ${RAZORPAY_ENABLED:false}
+    base-url: https://api.razorpay.com
+    key-id: ${RAZORPAY_KEY_ID:}
+    key-secret: ${RAZORPAY_KEY_SECRET:}
+    webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+    connect-timeout: PT2S
+    read-timeout: PT10S
 
 identity:
   jwt:

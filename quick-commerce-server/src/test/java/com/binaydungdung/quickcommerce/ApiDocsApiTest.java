@@ -44,7 +44,8 @@ class ApiDocsApiTest extends ServerTestBase {
             "GET /api/v1/products/search",
             "GET /api/v1/products/{id}",
             "GET /api/v1/stores/{storeId}/availability",
-            "POST /api/v1/payments/webhook");
+            "POST /api/v1/payments/webhooks/simulated",
+            "POST /api/v1/payments/webhooks/razorpay");
 
     @Autowired
     private MockMvc mockMvc;
@@ -202,14 +203,15 @@ class ApiDocsApiTest extends ServerTestBase {
     @Test
     void thePaymentEndpointsAreListedWithoutAPathToStartAPayment() {
         assertThat(operations()).containsKeys(
-                "POST /api/v1/payments/webhook",
+                "POST /api/v1/payments/webhooks/simulated",
+                "POST /api/v1/payments/webhooks/razorpay",
                 "GET /api/v1/admin/payments");
         assertThat(operations().get("GET /api/v1/admin/payments").path("parameters"))
                 .extracting(parameter -> parameter.path("name").asText() + ":" + parameter.path("in").asText() + ":"
                         + parameter.path("required").asBoolean())
                 .containsExactly("orderId:query:true");
         assertThat(operations().keySet()).filteredOn(operation -> operation.contains("/payments"))
-                .hasSize(2);
+                .hasSize(3);
     }
 
     @Test
@@ -326,8 +328,11 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(description("POST /api/v1/orders/{orderId}/cancel", "409")).contains("STATUS_CHANGE_NOT_ALLOWED");
         assertThat(description("POST /api/v1/admin/orders/{orderId}/status", "409"))
                 .contains("STATUS_CHANGE_NOT_ALLOWED");
-        assertThat(description("POST /api/v1/payments/webhook", "401")).contains("INVALID_SIGNATURE");
-        assertThat(description("POST /api/v1/payments/webhook", "400"))
+        assertThat(description("POST /api/v1/payments/webhooks/simulated", "401")).contains("INVALID_SIGNATURE");
+        assertThat(description("POST /api/v1/payments/webhooks/simulated", "400"))
+                .contains("MALFORMED_REQUEST", "VALIDATION_FAILED");
+        assertThat(description("POST /api/v1/payments/webhooks/razorpay", "401")).contains("INVALID_SIGNATURE");
+        assertThat(description("POST /api/v1/payments/webhooks/razorpay", "400"))
                 .contains("MALFORMED_REQUEST", "VALIDATION_FAILED");
         assertThat(description("GET /api/v1/admin/payments", "404")).contains("PAYMENT_NOT_FOUND");
     }

@@ -103,6 +103,7 @@ export DB_USERNAME=pg-quick_commerce
 export DB_PASSWORD=pg-quick_commerce
 export API_DOCS_ENABLED=true
 export PAYMENT_WEBHOOK_SECRET="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/payment-webhook-secret)"
+export PAYMENT_SIMULATED_ENABLED=true
 ```
 
 From the repo root:
@@ -139,6 +140,7 @@ Click the icon at the end of the Environment variables field and add five rows:
 | DB_PASSWORD | pg-quick_commerce |
 | API_DOCS_ENABLED | true |
 | PAYMENT_WEBHOOK_SECRET | the 64 hex characters from the payment-webhook-secret file |
+| PAYMENT_SIMULATED_ENABLED | true |
 Click OK. IntelliJ keeps these values in .idea/workspace.xml, which .gitignore already leaves out of git.
 
 Each time: start the Postgres and Redis containers, then run or debug the QuickCommerceApplication configuration. IntelliJ builds 
@@ -180,6 +182,24 @@ export IDENTITY_SESSIONS_CLEANUP_KEEPFOR=PT0S
 The log shows `session cleanup deleted sessions=1 refreshTokens=0` after a logout. Unset both variables afterwards.
 The session cap is `IDENTITY_SESSIONS_MAXACTIVEPERACCOUNT` (default 10). As with the key rotation variables, write
 these without dashes.
+
+## Razorpay in test mode (optional)
+
+The simulated gateway takes new payments by default. To send them to Razorpay's test mode instead, keep the
+keys in `~/Documents/workspaces/scaler/.scaler-capstone/secrets/` (razorpay-key-id, razorpay-key-secret,
+razorpay-webhook-secret) and export:
+
+```shell
+export RAZORPAY_ENABLED=true
+export PAYMENT_GATEWAY=RAZORPAY
+export RAZORPAY_KEY_ID="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/razorpay-key-id)"
+export RAZORPAY_KEY_SECRET="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/razorpay-key-secret)"
+export RAZORPAY_WEBHOOK_SECRET="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/razorpay-webhook-secret)"
+```
+
+Keep PAYMENT_SIMULATED_ENABLED=true while payments started on the simulated gateway are still pending, so the
+expiry job can check them. With the same two keys exported, `mvn -pl payment test -Dtest=RazorpaySandboxTest`
+calls Razorpay's real test API.
 
 ## Get an access token
 

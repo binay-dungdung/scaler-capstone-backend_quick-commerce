@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.payment.domain;
 
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
 import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 import jakarta.persistence.Column;
@@ -50,6 +51,10 @@ public class Payment extends NewEntityTracking {
     @Column(nullable = false, length = 20)
     private PaymentStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private GatewayName gateway;
+
     @Column(name = "gateway_order_id", length = 100)
     private String gatewayOrderId;
 
@@ -95,7 +100,7 @@ public class Payment extends NewEntityTracking {
         this.updatedAt = now;
     }
 
-    /** A PENDING payment that can be paid until expiresAt. It has no gateway order yet. */
+    /** A PENDING payment that can be paid until expiresAt. It has no gateway, and no gateway order, yet. */
     public static Payment start(UUID orderId, UUID accountId, Money amount, Instant now, Instant expiresAt) {
         return new Payment(orderId, accountId, amount, now, expiresAt);
     }
@@ -113,11 +118,16 @@ public class Payment extends NewEntityTracking {
         return !now.isBefore(expiresAt);
     }
 
-    /** Keeps the first gateway order only: when two requests both opened one, the other is never shown to anybody. */
-    public void attachGatewayOrder(String gatewayOrderId, Instant now) {
+    /**
+     * Keeps the first gateway order only: when two requests both opened one, the other is never shown to anybody. From
+     * now on the payment belongs to that gateway.
+     */
+    public void attachGatewayOrder(GatewayName gateway, String gatewayOrderId, Instant now) {
         if (this.gatewayOrderId != null) {
-            throw new IllegalStateException("payment " + id + " already has gateway order " + this.gatewayOrderId);
+            throw new IllegalStateException("payment " + id + " already has gateway order " + this.gatewayOrderId
+                    + " at " + this.gateway);
         }
+        this.gateway = Objects.requireNonNull(gateway, "gateway must not be null");
         this.gatewayOrderId = Objects.requireNonNull(gatewayOrderId, "gatewayOrderId must not be null");
         this.updatedAt = now;
     }

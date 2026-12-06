@@ -6,9 +6,9 @@ import com.binaydungdung.quickcommerce.payment.api.PaymentService;
 import com.binaydungdung.quickcommerce.payment.api.StartPaymentCommand;
 import com.binaydungdung.quickcommerce.payment.api.StartPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.gateway.CapturedPayment;
-import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateway;
 import com.binaydungdung.quickcommerce.payment.gateway.SimulatedPaymentGateway;
-import com.binaydungdung.quickcommerce.payment.security.WebhookSignature;
+import com.binaydungdung.quickcommerce.payment.security.RazorpayWebhookSignature;
+import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignature;
 import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.junit.jupiter.api.Test;
@@ -30,9 +30,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * The payment webhook and the admin lookup through the whole app: security rules, the real database, the simulated
- * gateway and the real signature check. No endpoint starts a payment yet, so a test starts one through the payment
- * module, as ordering will.
+ * The payment webhooks and the admin lookup through the whole app: security rules, the real database, the simulated
+ * gateway for new payments and the real signature checks. No endpoint starts a payment yet, so a test starts one
+ * through the payment module, as ordering will.
  */
 class PaymentApiTest extends ServerTestBase {
 
@@ -44,14 +44,16 @@ class PaymentApiTest extends ServerTestBase {
     @Autowired
     private PaymentService paymentService;
     @Autowired
-    private PaymentGateway gateway;
+    private SimulatedPaymentGateway gateway;
     @Autowired
-    private WebhookSignature signature;
+    private SimulatedWebhookSignature signature;
+    @Autowired
+    private RazorpayWebhookSignature razorpaySignature;
 
     @Test
     void aPaymentTheCustomerPaidAtTheGatewayIsPaidOnceItsSignedWebhookArrives() throws Exception {
         PaymentDetails payment = startPayment("149.50");
-        CapturedPayment captured = ((SimulatedPaymentGateway) gateway).pay(payment.gatewayOrderId());
+        CapturedPayment captured = gateway.pay(payment.gatewayOrderId());
         String event = """
                 {"id": "evt_%s", "type": "payment.captured", "gatewayOrderId": "%s", "gatewayPaymentId": "%s",
                  "amount": 149.50, "currency": "INR"}""".formatted(UUID.randomUUID(), payment.gatewayOrderId(),
@@ -68,6 +70,7 @@ class PaymentApiTest extends ServerTestBase {
                         .param("orderId", payment.orderId().toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PAID"))
+                .andExpect(jsonPath("$.gateway").value("SIMULATED"))
                 .andExpect(jsonPath("$.gatewayPaymentId").value(captured.gatewayPaymentId()))
                 .andExpect(jsonPath("$.amount.amount").value(149.50))
                 .andExpect(jsonPath("$.paidAfterEnd").value(false));
@@ -86,6 +89,28 @@ class PaymentApiTest extends ServerTestBase {
         mockMvc.perform(webhook(event).with(PLATFORM_ADMIN))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_SIGNATURE"));
+
+        assertThat(paymentService.findByOrderId(payment.orderId()).orElseThrow().status().name())
+                .isEqualTo("PENDING");
+    }
+
+    @Test
+    void razorpaysWebhookIsOpenToSignedRequestsAndCannotPayAnotherGatewaysOrder() throws Exception {
+        PaymentDetails payment = startPayment("20");
+        String event = """
+                {"entity": "event", "event": "payment.captured", "payload": {"payment": {"entity": {
+                  "id": "pay_%s", "amount": 2000, "currency": "INR", "status": "captured", "captured": true,
+                  "order_id": "%s"}}}}""".formatted(UUID.randomUUID().toString().replace("-", ""),
+                payment.gatewayOrderId());
+
+        mockMvc.perform(razorpayWebhook(event).header("X-Razorpay-Event-Id", "evt_" + UUID.randomUUID()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_SIGNATURE"));
+        mockMvc.perform(razorpayWebhook(event)
+                        .header("X-Razorpay-Event-Id", "evt_" + UUID.randomUUID())
+                        .header("X-Razorpay-Signature", razorpaySignature.sign(event)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("IGNORED"));
 
         assertThat(paymentService.findByOrderId(payment.orderId()).orElseThrow().status().name())
                 .isEqualTo("PENDING");
@@ -123,6 +148,10 @@ class PaymentApiTest extends ServerTestBase {
     }
 
     private static MockHttpServletRequestBuilder webhook(String body) {
-        return post("/api/v1/payments/webhook").contentType(MediaType.APPLICATION_JSON).content(body);
+        return post("/api/v1/payments/webhooks/simulated").contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private static MockHttpServletRequestBuilder razorpayWebhook(String body) {
+        return post("/api/v1/payments/webhooks/razorpay").contentType(MediaType.APPLICATION_JSON).content(body);
     }
 }

@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.payment.web;
 
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -15,7 +16,9 @@ public record PaymentResponse(
         @Schema(requiredMode = REQUIRED) UUID accountId,
         @Schema(requiredMode = REQUIRED) MoneyResponse amount,
         @Schema(requiredMode = REQUIRED) PaymentStatus status,
-        @Schema(description = "Null only while the gateway could not be reached") String gatewayOrderId,
+        @Schema(description = "The gateway that holds the gateway order; null only while no gateway could be reached")
+        GatewayName gateway,
+        @Schema(description = "Null only while no gateway could be reached") String gatewayOrderId,
         @Schema(description = "Set once the gateway captured the money") String gatewayPaymentId,
         @Schema(requiredMode = REQUIRED, example = "0") int failedAttempts,
         @Schema(example = "Card declined by the bank") String lastFailureReason,
@@ -28,7 +31,7 @@ public record PaymentResponse(
 
     static PaymentResponse of(PaymentDetails payment) {
         return new PaymentResponse(payment.id().value(), payment.orderId(), payment.accountId().value(),
-                MoneyResponse.of(payment.amount()), payment.status(), payment.gatewayOrderId(),
+                MoneyResponse.of(payment.amount()), payment.status(), payment.gateway(), payment.gatewayOrderId(),
                 payment.gatewayPaymentId(), payment.failedAttempts(), payment.lastFailureReason(),
                 payment.createdAt(), payment.expiresAt(), payment.paidAt(), payment.paidAfterEnd());
     }
