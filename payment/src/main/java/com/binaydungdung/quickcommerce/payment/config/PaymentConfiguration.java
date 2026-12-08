@@ -1,5 +1,7 @@
 package com.binaydungdung.quickcommerce.payment.config;
 
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
+import com.binaydungdung.quickcommerce.payment.gateway.GatewayCircuitBreaker;
 import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateway;
 import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateways;
 import com.binaydungdung.quickcommerce.payment.gateway.SimulatedPaymentGateway;
@@ -10,6 +12,7 @@ import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignatur
 import com.binaydungdung.quickcommerce.payment.security.StripeWebhookSignature;
 import com.binaydungdung.quickcommerce.payment.service.DefaultPaymentService;
 import com.binaydungdung.quickcommerce.payment.service.PaymentExpiry;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -18,7 +21,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestClient;
 
 import java.time.Clock;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A gateway's beans exist only while its enabled flag, such as payment.razorpay.enabled, is true. Its webhook
@@ -32,9 +37,27 @@ public class PaymentConfiguration {
     public static final String RAZORPAY_ENABLED = "payment.razorpay.enabled";
     public static final String STRIPE_ENABLED = "payment.stripe.enabled";
 
+    /**
+     * Each gateway that is turned on gets a circuit breaker, and the gauge payment.gateway.circuit_open shows 1 while
+     * it refuses calls.
+     */
     @Bean
-    PaymentGateways paymentGateways(List<PaymentGateway> gateways, PaymentProperties properties) {
-        return new PaymentGateways(gateways, properties.newPaymentsGateway());
+    PaymentGateways paymentGateways(List<PaymentGateway> gateways, PaymentProperties properties, Clock clock,
+                                    MeterRegistry meters) {
+        PaymentProperties.CircuitBreaker settings = properties.circuitBreaker();
+        Map<GatewayName, GatewayCircuitBreaker> breakers = new EnumMap<>(GatewayName.class);
+        for (GatewayName name : GatewayName.values()) {
+            if (properties.isTurnedOn(name)) {
+                GatewayCircuitBreaker breaker = new GatewayCircuitBreaker(name, settings.failuresToOpen(),
+                        settings.openFor(), clock);
+                Gauge.builder("payment.gateway.circuit_open", breaker, b -> b.refusesCalls() ? 1 : 0)
+                        .description("1 while calls to the gateway are refused because it kept failing")
+                        .tag("gateway", name.name())
+                        .register(meters);
+                breakers.put(name, breaker);
+            }
+        }
+        return new PaymentGateways(gateways, properties.gatewaysForNewPayments(), breakers);
     }
 
     @Bean

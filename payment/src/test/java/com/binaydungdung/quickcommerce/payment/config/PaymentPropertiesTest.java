@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 
 import static com.binaydungdung.quickcommerce.payment.TestPayments.RAZORPAY_WEBHOOK_SECRET;
 import static com.binaydungdung.quickcommerce.payment.TestPayments.STRIPE_WEBHOOK_SECRET;
@@ -21,8 +22,8 @@ class PaymentPropertiesTest {
 
     @Test
     void aPaymentCanBePaidForTenMinutesAndRunOutOnesAreLookedAtEveryThirtySeconds() {
-        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.SIMULATED, SIMULATED, null,
-                null);
+        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.SIMULATED, null, null,
+                SIMULATED, null, null);
 
         assertThat(properties.payWithin()).isEqualTo(Duration.ofMinutes(10));
         assertThat(properties.expiry().interval()).isEqualTo(Duration.ofSeconds(30));
@@ -30,11 +31,54 @@ class PaymentPropertiesTest {
         assertThat(properties.simulated().webhookTolerance()).isEqualTo(Duration.ofMinutes(5));
         assertThat(properties.razorpay().enabled()).isFalse();
         assertThat(properties.stripe().enabled()).isFalse();
+        assertThat(properties.fallbackGateways()).isEmpty();
+        assertThat(properties.gatewaysForNewPayments()).containsExactly(GatewayName.SIMULATED);
+        assertThat(properties.circuitBreaker().failuresToOpen()).isEqualTo(5);
+        assertThat(properties.circuitBreaker().openFor()).isEqualTo(Duration.ofSeconds(30));
+    }
+
+    @Test
+    void newPaymentsTryTheMainGatewayThenTheFallbacksInTheOrderNamed() {
+        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.RAZORPAY,
+                List.of(GatewayName.STRIPE, GatewayName.SIMULATED), null, SIMULATED, RAZORPAY, STRIPE);
+
+        assertThat(properties.gatewaysForNewPayments())
+                .containsExactly(GatewayName.RAZORPAY, GatewayName.STRIPE, GatewayName.SIMULATED);
+        assertThat(properties.isTurnedOn(GatewayName.STRIPE)).isTrue();
+    }
+
+    @Test
+    void aFallbackMustBeTurnedOnAndNamedOnce() {
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.RAZORPAY,
+                List.of(GatewayName.STRIPE), null, SIMULATED, RAZORPAY, null))
+                .hasMessageContaining("payment.fallback-gateways names STRIPE, which is not turned on");
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.RAZORPAY,
+                List.of(GatewayName.RAZORPAY), null, SIMULATED, RAZORPAY, STRIPE))
+                .hasMessageContaining("payment.fallback-gateways names RAZORPAY, which is already");
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.RAZORPAY,
+                List.of(GatewayName.STRIPE, GatewayName.STRIPE), null, SIMULATED, RAZORPAY, STRIPE))
+                .hasMessageContaining("payment.fallback-gateways names STRIPE, which is already");
+    }
+
+    @Test
+    void theSimulatedGatewayIsNeverAFallbackWhileAGatewayUsesLiveKeys() {
+        PaymentProperties.Razorpay liveRazorpay = razorpay("rzp_live_1DP5mmOlF5G5ag", "key-secret");
+        PaymentProperties.Stripe liveStripe = stripe("rk_live_51H8xyz");
+
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.RAZORPAY,
+                List.of(GatewayName.SIMULATED), null, SIMULATED, liveRazorpay, null))
+                .hasMessageContaining("cannot name SIMULATED while a gateway uses live keys");
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.RAZORPAY,
+                List.of(GatewayName.SIMULATED), null, SIMULATED, RAZORPAY, liveStripe))
+                .hasMessageContaining("cannot name SIMULATED while a gateway uses live keys");
+        assertThat(new PaymentProperties(null, null, GatewayName.RAZORPAY, List.of(GatewayName.STRIPE), null,
+                null, liveRazorpay, liveStripe).fallbackGateways()).containsExactly(GatewayName.STRIPE);
     }
 
     @Test
     void razorpayIsCalledAtItsOwnAddressAndGivenUpOnAfterTwoSecondsToConnectAndTenToAnswer() {
-        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.RAZORPAY, null, RAZORPAY, null);
+        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.RAZORPAY, null, null, null,
+                RAZORPAY, null);
 
         assertThat(properties.razorpay().baseUrl()).isEqualTo(URI.create("https://api.razorpay.com"));
         assertThat(properties.razorpay().connectTimeout()).isEqualTo(Duration.ofSeconds(2));
@@ -44,7 +88,8 @@ class PaymentPropertiesTest {
 
     @Test
     void stripeIsCalledAtItsOwnAddressWithAFixedApiVersionAndTheSameTimeoutsAndWebhookTolerance() {
-        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.STRIPE, null, null, STRIPE);
+        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.STRIPE, null, null, null, null,
+                STRIPE);
 
         assertThat(properties.stripe().baseUrl()).isEqualTo(URI.create("https://api.stripe.com"));
         assertThat(properties.stripe().apiVersion()).isEqualTo(PaymentProperties.Stripe.API_VERSION);
@@ -57,13 +102,17 @@ class PaymentPropertiesTest {
 
     @Test
     void theGatewayForNewPaymentsMustBeNamedAndTurnedOn() {
-        assertThatThrownBy(() -> new PaymentProperties(null, null, null, SIMULATED, RAZORPAY, STRIPE))
+        assertThatThrownBy(() -> new PaymentProperties(null, null, null, null, null, SIMULATED, RAZORPAY,
+                STRIPE))
                 .hasMessageContaining("payment.new-payments-gateway must be set");
-        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.RAZORPAY, SIMULATED, null, STRIPE))
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.RAZORPAY, null, null, SIMULATED,
+                null, STRIPE))
                 .hasMessageContaining("RAZORPAY, which is not turned on");
-        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.SIMULATED, null, RAZORPAY, STRIPE))
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.SIMULATED, null, null, null,
+                RAZORPAY, STRIPE))
                 .hasMessageContaining("SIMULATED, which is not turned on");
-        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.STRIPE, SIMULATED, RAZORPAY, null))
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.STRIPE, null, null, SIMULATED,
+                RAZORPAY, null))
                 .hasMessageContaining("STRIPE, which is not turned on");
     }
 
@@ -121,12 +170,20 @@ class PaymentPropertiesTest {
 
     @Test
     void nonsenseValuesStopTheAppFromStarting() {
-        assertThatThrownBy(() -> new PaymentProperties(Duration.ofSeconds(30), null, GatewayName.SIMULATED,
+        assertThatThrownBy(() -> new PaymentProperties(Duration.ofSeconds(30), null, GatewayName.SIMULATED, null, null,
                 SIMULATED, null, null))
                 .hasMessageContaining("payment.pay-within");
-        assertThatThrownBy(() -> new PaymentProperties(Duration.ofMinutes(61), null, GatewayName.SIMULATED,
+        assertThatThrownBy(() -> new PaymentProperties(Duration.ofMinutes(61), null, GatewayName.SIMULATED, null, null,
                 SIMULATED, null, null))
                 .hasMessageContaining("payment.pay-within");
+        assertThatThrownBy(() -> new PaymentProperties.CircuitBreaker(0, null))
+                .hasMessageContaining("payment.circuit-breaker.failures-to-open");
+        assertThatThrownBy(() -> new PaymentProperties.CircuitBreaker(101, null))
+                .hasMessageContaining("payment.circuit-breaker.failures-to-open");
+        assertThatThrownBy(() -> new PaymentProperties.CircuitBreaker(null, Duration.ofMillis(500)))
+                .hasMessageContaining("payment.circuit-breaker.open-for");
+        assertThatThrownBy(() -> new PaymentProperties.CircuitBreaker(null, Duration.ofMinutes(11)))
+                .hasMessageContaining("payment.circuit-breaker.open-for");
         assertThatThrownBy(() -> new PaymentProperties.Expiry(Duration.ZERO, null))
                 .hasMessageContaining("payment.expiry.interval");
         assertThatThrownBy(() -> new PaymentProperties.Expiry(null, 0))

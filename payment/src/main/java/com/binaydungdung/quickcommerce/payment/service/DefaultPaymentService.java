@@ -15,11 +15,13 @@ import com.binaydungdung.quickcommerce.payment.api.StartPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.config.PaymentProperties;
 import com.binaydungdung.quickcommerce.payment.domain.Payment;
 import com.binaydungdung.quickcommerce.payment.gateway.CapturedPayment;
+import com.binaydungdung.quickcommerce.payment.gateway.CircuitOpenException;
 import com.binaydungdung.quickcommerce.payment.gateway.GatewayOrder;
 import com.binaydungdung.quickcommerce.payment.gateway.GatewayUnavailableException;
 import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateway;
 import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateways;
 import com.binaydungdung.quickcommerce.payment.repository.PaymentRepository;
+import com.binaydungdung.quickcommerce.payment.repository.RunOutPayment;
 import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import io.micrometer.core.instrument.Counter;
@@ -60,6 +62,7 @@ public class DefaultPaymentService implements PaymentService {
     private final Clock clock;
     private final Counter paidAfterEnd;
     private final Counter amountMismatches;
+    private final MeterRegistry meters;
 
     public DefaultPaymentService(PaymentRepository payments, PaymentGateways gateways,
                                  ObjectProvider<PaymentListener> listeners, PlatformTransactionManager transactionManager,
@@ -77,12 +80,20 @@ public class DefaultPaymentService implements PaymentService {
         this.amountMismatches = Counter.builder("payment.payments.amount_mismatch")
                 .description("Captures whose amount differed from the payment's amount")
                 .register(meters);
+        this.meters = meters;
     }
 
     /**
-     * Three steps: save the payment without a gateway order, open the gateway order at the gateway for new payments,
-     * then attach it. When the gateway cannot be reached, the payment stays without a gateway order, and the next call
-     * tries again. A call that timed out may still have opened the order, so a retry looks for it before opening one.
+     * Three steps: save the payment without a gateway order, open the gateway order, then attach it. The gateways for
+     * new payments are tried in order, the main one first: a gateway that does not answer in time, answers with an
+     * error or has its circuit open is passed over for the next one. This is the only place a payment can move to
+     * another gateway. Once a gateway order is attached the payment stays with that gateway, and a declined card is
+     * reported later by that gateway's webhook, so neither ever leads to another gateway.
+     *
+     * <p>When no gateway can open the order, the payment stays without a gateway order and the next call tries again.
+     * A call that timed out may still have opened an order, so a retry asks each gateway for one before opening one.
+     * An order a gateway opened in a call that timed out, while another gateway took the payment, is never shown to
+     * the customer, so it cannot be paid.
      */
     @Override
     @Transactional(propagation = Propagation.NEVER)
@@ -92,28 +103,62 @@ public class DefaultPaymentService implements PaymentService {
         if (payment.getGatewayOrderId() != null || !payment.isPending()) {
             return Result.success(details(payment));
         }
-        PaymentGateway gateway = gateways.forNewPayments();
         PaymentId paymentId = new PaymentId(payment.getId());
-        GatewayOrder gatewayOrder;
+        List<PaymentGateway> candidates = gateways.forNewPayments();
+        for (int i = 0; i < candidates.size(); i++) {
+            PaymentGateway gateway = candidates.get(i);
+            Optional<GatewayOrder> gatewayOrder = openOrder(gateway, payment, saved.isNew());
+            if (gatewayOrder.isPresent()) {
+                if (i > 0) {
+                    startedOnFallback(gateway.name()).increment();
+                    log.warn("Payment {} went to the fallback gateway {}", payment.getId(), gateway.name());
+                }
+                return Result.success(details(attach(payment.getId(), gateway.name(), gatewayOrder.get())));
+            }
+        }
+        return Result.failure(new StartPaymentFailure.GatewayUnavailable(paymentId));
+    }
+
+    /** The gateway order the gateway opened for the payment, or empty when the gateway cannot be used now. */
+    private Optional<GatewayOrder> openOrder(PaymentGateway gateway, Payment payment, boolean isNew) {
+        PaymentId paymentId = new PaymentId(payment.getId());
         try {
-            Optional<GatewayOrder> openedEarlier = saved.isNew() ? Optional.empty() : gateway.findOrder(paymentId);
-            gatewayOrder = openedEarlier.isPresent() ? openedEarlier.get()
-                    : gateway.createOrder(paymentId, payment.getAmount());
+            Optional<GatewayOrder> openedEarlier = isNew ? Optional.empty() : gateway.findOrder(paymentId);
+            return Optional.of(openedEarlier.isPresent() ? openedEarlier.get()
+                    : gateway.createOrder(paymentId, payment.getAmount()));
+        } catch (CircuitOpenException e) {
+            log.info("{} was not asked to open an order for payment {}: {}", gateway.name(), payment.getId(),
+                    e.getMessage());
+            return Optional.empty();
         } catch (GatewayUnavailableException e) {
             log.warn("{} order for payment {} could not be opened: {}", gateway.name(), payment.getId(),
                     e.getMessage());
-            return Result.failure(new StartPaymentFailure.GatewayUnavailable(paymentId));
+            return Optional.empty();
         }
-        Payment attached = transactions.execute(status -> {
-            Payment locked = payments.lockById(payment.getId()).orElseThrow();
+    }
+
+    /**
+     * Attaches the gateway order unless another call for the same payment attached one first; then that one stays,
+     * and the order opened here is never shown to the customer.
+     */
+    private Payment attach(UUID paymentId, GatewayName gateway, GatewayOrder gatewayOrder) {
+        return transactions.execute(status -> {
+            Payment locked = payments.lockById(paymentId).orElseThrow();
             if (locked.getGatewayOrderId() == null) {
-                locked.attachGatewayOrder(gateway.name(), gatewayOrder.id(), clock.instant());
-                log.info("Payment {} of order {} has {} order {}", locked.getId(), locked.getOrderId(),
-                        gateway.name(), gatewayOrder.id());
+                locked.attachGatewayOrder(gateway, gatewayOrder.id(), clock.instant());
+                log.info("Payment {} of order {} has {} order {}", locked.getId(), locked.getOrderId(), gateway,
+                        gatewayOrder.id());
             }
             return locked;
         });
-        return Result.success(details(attached));
+    }
+
+    private Counter startedOnFallback(GatewayName gateway) {
+        return Counter.builder("payment.payments.started_on_fallback")
+                .description("Payments whose gateway order a fallback gateway opened, because the gateways before it "
+                        + "could not")
+                .tag("gateway", gateway.name())
+                .register(meters);
     }
 
     @Override
@@ -164,15 +209,16 @@ public class DefaultPaymentService implements PaymentService {
         return GatewayEventOutcome.APPLIED;
     }
 
-    /** Ids of up to {@code limit} pending payments whose time ran out. */
-    public List<UUID> findRunOut(int limit) {
-        return payments.findRunOutIds(clock.instant(), limit);
+    /** Up to {@code limit} pending payments whose time ran out and that come after {@code after}. */
+    public List<RunOutPayment> findRunOut(RunOutPayment after, int limit) {
+        return payments.findRunOut(clock.instant(), after.expiresAt(), after.id(), limit);
     }
 
     /**
      * Ends one payment whose time ran out. The payment's own gateway is asked first, outside any transaction, because
-     * its webhook may have been lost: a payment the customer did pay becomes PAID instead of EXPIRED. When that gateway
-     * cannot be reached, or is no longer turned on, the payment is left for the next run.
+     * its webhook may have been lost: a payment the customer did pay becomes PAID instead of EXPIRED. Only that gateway
+     * is asked, never a fallback. When it cannot be reached, has its circuit open, or is no longer turned on, the
+     * payment is left for the next run.
      */
     @Transactional(propagation = Propagation.NEVER)
     public ExpiryOutcome expire(UUID paymentId) {

@@ -201,6 +201,27 @@ Keep PAYMENT_SIMULATED_ENABLED=true while payments started on the simulated gate
 expiry job can check them. With the same two keys exported, `mvn -pl payment test -Dtest=RazorpaySandboxTest`
 calls Razorpay's real test API.
 
+## Gateway failover (optional)
+
+When the gateway for new payments does not answer in time, answers with an error, or has failed 5 times in a row in
+the last 30 seconds, a new payment goes to the next gateway in `PAYMENT_FALLBACK_GATEWAYS` (a comma-separated list,
+empty by default). A payment that already has a gateway order never moves. To try it on a laptop with Razorpay in
+test mode, once online orders exist (Milestone 37), add:
+
+```shell
+export PAYMENT_FALLBACK_GATEWAYS=SIMULATED
+```
+
+then stop Razorpay from answering, for example by turning off Wi-Fi, and place an online order: the log shows
+`Payment ... went to the fallback gateway SIMULATED`, and after 5 failures `RAZORPAY failed 5 times in a row; its
+circuit is open for PT30S`. SIMULATED is refused as a fallback while any gateway uses live keys. In production the
+list names real gateways only, for example `PAYMENT_GATEWAY=RAZORPAY` and `PAYMENT_FALLBACK_GATEWAYS=STRIPE`.
+
+The gauge `payment.gateway.circuit_open` (tag `gateway`) is 1 while a gateway's calls are refused, and the counter
+`payment.payments.started_on_fallback` (tag `gateway`) counts payments a fallback took. The circuit settings are
+`PAYMENT_CIRCUITBREAKER_FAILURESTOOPEN` and `PAYMENT_CIRCUITBREAKER_OPENFOR`; as with the key rotation variables,
+write these without dashes.
+
 ## Get an access token
 
 Every endpoint except health, info, the public key set, register, confirming a registration, login, refresh, asking

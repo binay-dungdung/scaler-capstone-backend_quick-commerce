@@ -42,8 +42,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Batches of 2, so that a run has to go round more than once. Every test starts with no pending payments, and the
- * gateway mock reports nothing paid unless a test says so.
+ * Batches of 2, so that a run has to go round more than once and has to page past payments it leaves pending. Every
+ * test starts with no pending payments, and the gateway mock reports nothing paid unless a test says so.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -92,12 +92,12 @@ class PaymentExpiryTest {
 
         PaymentExpiry.Run run = expiry.expireRunOut();
 
-        assertThat(run).isEqualTo(new PaymentExpiry.Run(3, 0, false));
+        assertThat(run).isEqualTo(new PaymentExpiry.Run(3, 0, 0));
         assertThat(status(first)).isEqualTo(PaymentStatus.EXPIRED);
         assertThat(status(third)).isEqualTo(PaymentStatus.EXPIRED);
         assertThat(status(recent)).isEqualTo(PaymentStatus.PENDING);
         assertThat(listener.heardAbout(second.orderId())).containsExactly("EXPIRED " + second.orderId());
-        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(0, 0, false));
+        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(0, 0, 0));
     }
 
     @Test
@@ -110,24 +110,24 @@ class PaymentExpiryTest {
         PaymentExpiry.Run run = expiry.expireRunOut();
 
         PaymentDetails paid = paymentService.findByOrderId(payment.orderId()).orElseThrow();
-        assertThat(run).isEqualTo(new PaymentExpiry.Run(0, 1, false));
+        assertThat(run).isEqualTo(new PaymentExpiry.Run(0, 1, 0));
         assertThat(paid.status()).isEqualTo(PaymentStatus.PAID);
         assertThat(paid.gatewayPaymentId()).isEqualTo("pay_lost_webhook");
         assertThat(listener.heardAbout(payment.orderId())).containsExactly("PAID " + payment.orderId());
     }
 
     @Test
-    void whenTheGatewayIsDownTheRunStopsAndALaterRunFinishesTheWork() {
+    void whenTheGatewayIsDownThePaymentIsLeftAndALaterRunFinishesTheWork() {
         PaymentDetails payment = start("10");
         when(gateway.findCapturedPayment(payment.gatewayOrderId()))
                 .thenThrow(new GatewayUnavailableException("timed out"))
                 .thenReturn(Optional.empty());
         clock.moveBy(Duration.ofMinutes(10));
 
-        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(0, 0, true));
+        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(0, 0, 1));
         assertThat(status(payment)).isEqualTo(PaymentStatus.PENDING);
 
-        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(1, 0, false));
+        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(1, 0, 0));
         assertThat(status(payment)).isEqualTo(PaymentStatus.EXPIRED);
     }
 
@@ -137,10 +137,29 @@ class PaymentExpiryTest {
         jdbc.update("UPDATE payment.payments SET gateway = 'RAZORPAY' WHERE id = ?", payment.id().value());
         clock.moveBy(Duration.ofMinutes(10));
 
-        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(0, 0, true));
+        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(0, 0, 1));
 
         assertThat(status(payment)).isEqualTo(PaymentStatus.PENDING);
         verify(gateway, never()).findCapturedPayment(anyString());
+    }
+
+    @Test
+    void paymentsAtAGatewayThatCannotBeAskedDoNotHoldUpPaymentsAtOneThatCan() {
+        PaymentDetails first = start("10");
+        PaymentDetails second = start("20");
+        PaymentDetails third = start("30");
+        clock.moveBy(Duration.ofSeconds(1));
+        PaymentDetails atSimulated = start("40");
+        jdbc.update("UPDATE payment.payments SET gateway = 'RAZORPAY' WHERE id IN (?, ?, ?)", first.id().value(),
+                second.id().value(), third.id().value());
+        clock.moveBy(Duration.ofMinutes(10));
+
+        PaymentExpiry.Run run = expiry.expireRunOut();
+
+        assertThat(run).isEqualTo(new PaymentExpiry.Run(1, 0, 3));
+        assertThat(status(atSimulated)).isEqualTo(PaymentStatus.EXPIRED);
+        assertThat(status(first)).isEqualTo(PaymentStatus.PENDING);
+        assertThat(status(third)).isEqualTo(PaymentStatus.PENDING);
     }
 
     @Test
@@ -150,7 +169,7 @@ class PaymentExpiryTest {
         paymentService.startPayment(command);
         clock.moveBy(Duration.ofMinutes(10));
 
-        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(1, 0, false));
+        assertThat(expiry.expireRunOut()).isEqualTo(new PaymentExpiry.Run(1, 0, 0));
 
         assertThat(paymentService.findByOrderId(command.orderId()).orElseThrow().status())
                 .isEqualTo(PaymentStatus.EXPIRED);

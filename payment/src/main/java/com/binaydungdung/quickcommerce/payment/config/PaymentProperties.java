@@ -5,15 +5,21 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * A payment can be paid for payWithin after it starts. Every interval, the expiry job looks at up to batchSize
  * payments whose time ran out. Each gateway is turned on by its own enabled flag, and newPaymentsGateway names the one
- * that opens new payments, which must be turned on. A gateway that is turned on needs all of its secrets, so the app
+ * that opens new payments, which must be turned on. fallbackGateways, in order, open new payments when that one
+ * cannot: each must be turned on and be named once. A gateway that is turned on needs all of its secrets, so the app
  * does not start with one missing.
  */
 @ConfigurationProperties("payment")
 public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName newPaymentsGateway,
+                                List<GatewayName> fallbackGateways, CircuitBreaker circuitBreaker,
                                 Simulated simulated, Razorpay razorpay, Stripe stripe) {
 
     /** Webhook secrets must be at least this long, so that they cannot be guessed. */
@@ -22,6 +28,8 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
     public PaymentProperties {
         payWithin = payWithin == null ? Duration.ofMinutes(10) : payWithin;
         expiry = expiry == null ? new Expiry(null, null) : expiry;
+        fallbackGateways = fallbackGateways == null ? List.of() : List.copyOf(fallbackGateways);
+        circuitBreaker = circuitBreaker == null ? new CircuitBreaker(null, null) : circuitBreaker;
         simulated = simulated == null ? new Simulated(false, null, null) : simulated;
         razorpay = razorpay == null ? new Razorpay(false, null, null, null, null, null, null) : razorpay;
         stripe = stripe == null ? new Stripe(false, null, null, null, null, null, null, null) : stripe;
@@ -31,15 +39,45 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
         if (newPaymentsGateway == null) {
             throw new IllegalArgumentException("payment.new-payments-gateway must be set");
         }
-        boolean turnedOn = switch (newPaymentsGateway) {
+        if (!isTurnedOn(newPaymentsGateway, simulated, razorpay, stripe)) {
+            throw new IllegalArgumentException("payment.new-payments-gateway is " + newPaymentsGateway
+                    + ", which is not turned on");
+        }
+        Set<GatewayName> named = EnumSet.of(newPaymentsGateway);
+        for (GatewayName fallback : fallbackGateways) {
+            if (!named.add(fallback)) {
+                throw new IllegalArgumentException("payment.fallback-gateways names " + fallback
+                        + ", which is already the gateway for new payments or named before");
+            }
+            if (!isTurnedOn(fallback, simulated, razorpay, stripe)) {
+                throw new IllegalArgumentException("payment.fallback-gateways names " + fallback
+                        + ", which is not turned on");
+            }
+        }
+        boolean liveKeys = (razorpay.enabled() && razorpay.keyId().startsWith("rzp_live_"))
+                || (stripe.enabled() && !stripe.testMode());
+        if (liveKeys && fallbackGateways.contains(GatewayName.SIMULATED)) {
+            throw new IllegalArgumentException(
+                    "payment.fallback-gateways cannot name SIMULATED while a gateway uses live keys: customers "
+                            + "would get orders without paying");
+        }
+    }
+
+    /** The gateways to try for a new payment, in order: the one for new payments, then the fallbacks. */
+    public List<GatewayName> gatewaysForNewPayments() {
+        return Stream.concat(Stream.of(newPaymentsGateway), fallbackGateways.stream()).toList();
+    }
+
+    public boolean isTurnedOn(GatewayName gateway) {
+        return isTurnedOn(gateway, simulated, razorpay, stripe);
+    }
+
+    private static boolean isTurnedOn(GatewayName gateway, Simulated simulated, Razorpay razorpay, Stripe stripe) {
+        return switch (gateway) {
             case SIMULATED -> simulated.enabled();
             case RAZORPAY -> razorpay.enabled();
             case STRIPE -> stripe.enabled();
         };
-        if (!turnedOn) {
-            throw new IllegalArgumentException("payment.new-payments-gateway is " + newPaymentsGateway
-                    + ", which is not turned on");
-        }
     }
 
     public record Expiry(Duration interval, Integer batchSize) {
@@ -52,6 +90,25 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
             }
             if (batchSize < 1) {
                 throw new IllegalArgumentException("payment.expiry.batch-size must be at least 1");
+            }
+        }
+    }
+
+    /**
+     * A gateway's circuit opens after failuresToOpen failed calls in a row, and no call is made to it for openFor;
+     * then one trial call decides whether it closes.
+     */
+    public record CircuitBreaker(Integer failuresToOpen, Duration openFor) {
+
+        public CircuitBreaker {
+            failuresToOpen = failuresToOpen == null ? 5 : failuresToOpen;
+            openFor = openFor == null ? Duration.ofSeconds(30) : openFor;
+            if (failuresToOpen < 1 || failuresToOpen > 100) {
+                throw new IllegalArgumentException("payment.circuit-breaker.failures-to-open must be from 1 to 100");
+            }
+            if (openFor.compareTo(Duration.ofSeconds(1)) < 0 || openFor.compareTo(Duration.ofMinutes(10)) > 0) {
+                throw new IllegalArgumentException(
+                        "payment.circuit-breaker.open-for must be from a second to 10 minutes");
             }
         }
     }

@@ -33,13 +33,15 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     Optional<Payment> lockByGatewayOrderId(@Param("gateway") GatewayName gateway,
                                            @Param("gatewayOrderId") String gatewayOrderId);
 
-    /** Pending payments whose time to pay ran out, the longest run out first. */
+    /** Pending payments whose time to pay ran out and that come after {@code after}, the longest run out first. */
     @Query(nativeQuery = true, value = """
-            SELECT id FROM payment.payments
+            SELECT id, expires_at FROM payment.payments
             WHERE status = 'PENDING' AND expires_at <= :now
-            ORDER BY expires_at
+              AND (expires_at, id) > (:afterExpiresAt, :afterId)
+            ORDER BY expires_at, id
             LIMIT :limit""")
-    List<UUID> findRunOutIds(@Param("now") Instant now, @Param("limit") int limit);
+    List<RunOutPayment> findRunOut(@Param("now") Instant now, @Param("afterExpiresAt") Instant afterExpiresAt,
+                                   @Param("afterId") UUID afterId, @Param("limit") int limit);
 
     /**
      * Remembers a gateway's webhook event and returns 1, or returns 0 when it was already there. A second delivery of

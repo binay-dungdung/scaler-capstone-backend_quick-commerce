@@ -91,6 +91,10 @@ payment:
     interval: PT30S
     batch-size: 100
   new-payments-gateway: ${PAYMENT_GATEWAY:SIMULATED}
+  fallback-gateways: ${PAYMENT_FALLBACK_GATEWAYS:}
+  circuit-breaker:
+    failures-to-open: 5
+    open-for: PT30S
   simulated:
     enabled: ${PAYMENT_SIMULATED_ENABLED:false}
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
