@@ -103,6 +103,15 @@ payment:
     webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
     connect-timeout: PT2S
     read-timeout: PT10S
+  stripe:
+    enabled: ${STRIPE_ENABLED:false}
+    base-url: https://api.stripe.com
+    secret-key: ${STRIPE_SECRET_KEY:}
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    api-version: 2026-11-18.endive
+    webhook-tolerance: PT5M
+    connect-timeout: PT2S
+    read-timeout: PT10S
 
 identity:
   jwt:

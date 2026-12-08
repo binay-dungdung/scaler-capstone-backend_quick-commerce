@@ -7,5 +7,6 @@ package com.binaydungdung.quickcommerce.payment.api;
 public enum GatewayName {
     /** In memory, for laptops and tests: no money moves. */
     SIMULATED,
-    RAZORPAY
+    RAZORPAY,
+    STRIPE
 }

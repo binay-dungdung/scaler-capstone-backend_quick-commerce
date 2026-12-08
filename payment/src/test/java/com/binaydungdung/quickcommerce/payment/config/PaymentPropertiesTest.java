@@ -7,6 +7,7 @@ import java.net.URI;
 import java.time.Duration;
 
 import static com.binaydungdung.quickcommerce.payment.TestPayments.RAZORPAY_WEBHOOK_SECRET;
+import static com.binaydungdung.quickcommerce.payment.TestPayments.STRIPE_WEBHOOK_SECRET;
 import static com.binaydungdung.quickcommerce.payment.TestPayments.WEBHOOK_SECRET;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -16,21 +17,24 @@ class PaymentPropertiesTest {
     private static final PaymentProperties.Simulated SIMULATED =
             new PaymentProperties.Simulated(true, WEBHOOK_SECRET, null);
     private static final PaymentProperties.Razorpay RAZORPAY = razorpay("rzp_test_1DP5mmOlF5G5ag", "key-secret");
+    private static final PaymentProperties.Stripe STRIPE = stripe("sk_test_4eC39HqLyjWDarjtT1zdp7dc");
 
     @Test
     void aPaymentCanBePaidForTenMinutesAndRunOutOnesAreLookedAtEveryThirtySeconds() {
-        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.SIMULATED, SIMULATED, null);
+        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.SIMULATED, SIMULATED, null,
+                null);
 
         assertThat(properties.payWithin()).isEqualTo(Duration.ofMinutes(10));
         assertThat(properties.expiry().interval()).isEqualTo(Duration.ofSeconds(30));
         assertThat(properties.expiry().batchSize()).isEqualTo(100);
         assertThat(properties.simulated().webhookTolerance()).isEqualTo(Duration.ofMinutes(5));
         assertThat(properties.razorpay().enabled()).isFalse();
+        assertThat(properties.stripe().enabled()).isFalse();
     }
 
     @Test
     void razorpayIsCalledAtItsOwnAddressAndGivenUpOnAfterTwoSecondsToConnectAndTenToAnswer() {
-        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.RAZORPAY, null, RAZORPAY);
+        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.RAZORPAY, null, RAZORPAY, null);
 
         assertThat(properties.razorpay().baseUrl()).isEqualTo(URI.create("https://api.razorpay.com"));
         assertThat(properties.razorpay().connectTimeout()).isEqualTo(Duration.ofSeconds(2));
@@ -39,13 +43,28 @@ class PaymentPropertiesTest {
     }
 
     @Test
+    void stripeIsCalledAtItsOwnAddressWithAFixedApiVersionAndTheSameTimeoutsAndWebhookTolerance() {
+        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.STRIPE, null, null, STRIPE);
+
+        assertThat(properties.stripe().baseUrl()).isEqualTo(URI.create("https://api.stripe.com"));
+        assertThat(properties.stripe().apiVersion()).isEqualTo(PaymentProperties.Stripe.API_VERSION);
+        assertThat(properties.stripe().webhookTolerance()).isEqualTo(Duration.ofMinutes(5));
+        assertThat(properties.stripe().connectTimeout()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(properties.stripe().readTimeout()).isEqualTo(Duration.ofSeconds(10));
+        assertThat(properties.stripe().testMode()).isTrue();
+        assertThat(stripe("rk_live_51H8xyz").testMode()).isFalse();
+    }
+
+    @Test
     void theGatewayForNewPaymentsMustBeNamedAndTurnedOn() {
-        assertThatThrownBy(() -> new PaymentProperties(null, null, null, SIMULATED, RAZORPAY))
+        assertThatThrownBy(() -> new PaymentProperties(null, null, null, SIMULATED, RAZORPAY, STRIPE))
                 .hasMessageContaining("payment.new-payments-gateway must be set");
-        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.RAZORPAY, SIMULATED, null))
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.RAZORPAY, SIMULATED, null, STRIPE))
                 .hasMessageContaining("RAZORPAY, which is not turned on");
-        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.SIMULATED, null, RAZORPAY))
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.SIMULATED, null, RAZORPAY, STRIPE))
                 .hasMessageContaining("SIMULATED, which is not turned on");
+        assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.STRIPE, SIMULATED, RAZORPAY, null))
+                .hasMessageContaining("STRIPE, which is not turned on");
     }
 
     @Test
@@ -53,9 +72,12 @@ class PaymentPropertiesTest {
         PaymentProperties.Simulated simulatedOff = new PaymentProperties.Simulated(false, null, null);
         PaymentProperties.Razorpay razorpayOff = new PaymentProperties.Razorpay(false, null, null, null, null, null,
                 null);
+        PaymentProperties.Stripe stripeOff = new PaymentProperties.Stripe(false, null, null, null, null, null, null,
+                null);
 
         assertThat(simulatedOff.enabled()).isFalse();
         assertThat(razorpayOff.enabled()).isFalse();
+        assertThat(stripeOff.enabled()).isFalse();
     }
 
     @Test
@@ -73,6 +95,19 @@ class PaymentPropertiesTest {
         assertThatThrownBy(() -> new PaymentProperties.Razorpay(true, null, "rzp_test_1DP5mmOlF5G5ag", "key-secret",
                 "too-short", null, null))
                 .hasMessageContaining("payment.razorpay.webhook-secret");
+        assertThatThrownBy(() -> stripe(null))
+                .hasMessageContaining("payment.stripe.secret-key");
+        assertThatThrownBy(() -> stripe("pk_test_4eC39HqLyjWDarjtT1zdp7dc"))
+                .hasMessageContaining("payment.stripe.secret-key");
+        assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
+                null, null, null, null, null))
+                .hasMessageContaining("payment.stripe.webhook-secret");
+        assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
+                "test-stripe-webhook-secret-without-its-prefix", null, null, null, null))
+                .hasMessageContaining("payment.stripe.webhook-secret must start with whsec_");
+        assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
+                "whsec_short", null, null, null, null))
+                .hasMessageContaining("payment.stripe.webhook-secret must have at least 32 characters");
     }
 
     @Test
@@ -80,15 +115,17 @@ class PaymentPropertiesTest {
         assertThat(RAZORPAY.toString()).contains("rzp_test_1DP5mmOlF5G5ag")
                 .doesNotContain("key-secret", RAZORPAY_WEBHOOK_SECRET);
         assertThat(SIMULATED.toString()).doesNotContain(WEBHOOK_SECRET);
+        assertThat(STRIPE.toString()).contains("testMode=true")
+                .doesNotContain("sk_test_4eC39HqLyjWDarjtT1zdp7dc", STRIPE_WEBHOOK_SECRET);
     }
 
     @Test
     void nonsenseValuesStopTheAppFromStarting() {
         assertThatThrownBy(() -> new PaymentProperties(Duration.ofSeconds(30), null, GatewayName.SIMULATED,
-                SIMULATED, null))
+                SIMULATED, null, null))
                 .hasMessageContaining("payment.pay-within");
         assertThatThrownBy(() -> new PaymentProperties(Duration.ofMinutes(61), null, GatewayName.SIMULATED,
-                SIMULATED, null))
+                SIMULATED, null, null))
                 .hasMessageContaining("payment.pay-within");
         assertThatThrownBy(() -> new PaymentProperties.Expiry(Duration.ZERO, null))
                 .hasMessageContaining("payment.expiry.interval");
@@ -102,9 +139,22 @@ class PaymentPropertiesTest {
         assertThatThrownBy(() -> new PaymentProperties.Razorpay(true, null, "rzp_test_1DP5mmOlF5G5ag", "key-secret",
                 RAZORPAY_WEBHOOK_SECRET, null, Duration.ofSeconds(31)))
                 .hasMessageContaining("payment.razorpay.read-timeout");
+        assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
+                STRIPE_WEBHOOK_SECRET, null, Duration.ofMinutes(16), null, null))
+                .hasMessageContaining("payment.stripe.webhook-tolerance");
+        assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
+                STRIPE_WEBHOOK_SECRET, null, null, Duration.ZERO, null))
+                .hasMessageContaining("payment.stripe.connect-timeout");
+        assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
+                STRIPE_WEBHOOK_SECRET, null, null, null, Duration.ofSeconds(31)))
+                .hasMessageContaining("payment.stripe.read-timeout");
     }
 
     private static PaymentProperties.Razorpay razorpay(String keyId, String keySecret) {
         return new PaymentProperties.Razorpay(true, null, keyId, keySecret, RAZORPAY_WEBHOOK_SECRET, null, null);
+    }
+
+    private static PaymentProperties.Stripe stripe(String secretKey) {
+        return new PaymentProperties.Stripe(true, null, secretKey, STRIPE_WEBHOOK_SECRET, null, null, null, null);
     }
 }

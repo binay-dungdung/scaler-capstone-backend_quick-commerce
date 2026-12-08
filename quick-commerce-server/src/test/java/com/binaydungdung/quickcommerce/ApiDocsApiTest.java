@@ -45,7 +45,8 @@ class ApiDocsApiTest extends ServerTestBase {
             "GET /api/v1/products/{id}",
             "GET /api/v1/stores/{storeId}/availability",
             "POST /api/v1/payments/webhooks/simulated",
-            "POST /api/v1/payments/webhooks/razorpay");
+            "POST /api/v1/payments/webhooks/razorpay",
+            "POST /api/v1/payments/webhooks/stripe");
 
     @Autowired
     private MockMvc mockMvc;
@@ -205,13 +206,14 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(operations()).containsKeys(
                 "POST /api/v1/payments/webhooks/simulated",
                 "POST /api/v1/payments/webhooks/razorpay",
+                "POST /api/v1/payments/webhooks/stripe",
                 "GET /api/v1/admin/payments");
         assertThat(operations().get("GET /api/v1/admin/payments").path("parameters"))
                 .extracting(parameter -> parameter.path("name").asText() + ":" + parameter.path("in").asText() + ":"
                         + parameter.path("required").asBoolean())
                 .containsExactly("orderId:query:true");
         assertThat(operations().keySet()).filteredOn(operation -> operation.contains("/payments"))
-                .hasSize(3);
+                .hasSize(4);
     }
 
     @Test
@@ -333,6 +335,9 @@ class ApiDocsApiTest extends ServerTestBase {
                 .contains("MALFORMED_REQUEST", "VALIDATION_FAILED");
         assertThat(description("POST /api/v1/payments/webhooks/razorpay", "401")).contains("INVALID_SIGNATURE");
         assertThat(description("POST /api/v1/payments/webhooks/razorpay", "400"))
+                .contains("MALFORMED_REQUEST", "VALIDATION_FAILED");
+        assertThat(description("POST /api/v1/payments/webhooks/stripe", "401")).contains("INVALID_SIGNATURE");
+        assertThat(description("POST /api/v1/payments/webhooks/stripe", "400"))
                 .contains("MALFORMED_REQUEST", "VALIDATION_FAILED");
         assertThat(description("GET /api/v1/admin/payments", "404")).contains("PAYMENT_NOT_FOUND");
     }

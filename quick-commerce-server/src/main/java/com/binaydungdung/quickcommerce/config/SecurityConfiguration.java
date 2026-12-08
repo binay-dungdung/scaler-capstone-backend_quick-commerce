@@ -12,6 +12,7 @@ import com.binaydungdung.quickcommerce.ordering.web.CheckoutController;
 import com.binaydungdung.quickcommerce.ordering.web.OrderController;
 import com.binaydungdung.quickcommerce.payment.web.RazorpayWebhookController;
 import com.binaydungdung.quickcommerce.payment.web.SimulatedWebhookController;
+import com.binaydungdung.quickcommerce.payment.web.StripeWebhookController;
 import com.binaydungdung.quickcommerce.storenetwork.web.StoreController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
@@ -63,7 +64,8 @@ public class SecurityConfiguration {
 
     static final String[] PAYMENT_WEBHOOK_PATHS = {
             SimulatedWebhookController.PATH,
-            RazorpayWebhookController.PATH
+            RazorpayWebhookController.PATH,
+            StripeWebhookController.PATH
     };
 
     static final String[] CATALOG_ADMIN_PATHS = {

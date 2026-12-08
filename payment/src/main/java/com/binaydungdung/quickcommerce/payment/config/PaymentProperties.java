@@ -14,7 +14,7 @@ import java.time.Duration;
  */
 @ConfigurationProperties("payment")
 public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName newPaymentsGateway,
-                                Simulated simulated, Razorpay razorpay) {
+                                Simulated simulated, Razorpay razorpay, Stripe stripe) {
 
     /** Webhook secrets must be at least this long, so that they cannot be guessed. */
     public static final int MIN_SECRET_LENGTH = 32;
@@ -24,6 +24,7 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
         expiry = expiry == null ? new Expiry(null, null) : expiry;
         simulated = simulated == null ? new Simulated(false, null, null) : simulated;
         razorpay = razorpay == null ? new Razorpay(false, null, null, null, null, null, null) : razorpay;
+        stripe = stripe == null ? new Stripe(false, null, null, null, null, null, null, null) : stripe;
         if (payWithin.compareTo(Duration.ofMinutes(1)) < 0 || payWithin.compareTo(Duration.ofHours(1)) > 0) {
             throw new IllegalArgumentException("payment.pay-within must be between a minute and an hour");
         }
@@ -33,6 +34,7 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
         boolean turnedOn = switch (newPaymentsGateway) {
             case SIMULATED -> simulated.enabled();
             case RAZORPAY -> razorpay.enabled();
+            case STRIPE -> stripe.enabled();
         };
         if (!turnedOn) {
             throw new IllegalArgumentException("payment.new-payments-gateway is " + newPaymentsGateway
@@ -108,6 +110,59 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
         @Override
         public String toString() {
             return "Razorpay[enabled=" + enabled + ", baseUrl=" + baseUrl + ", keyId=" + keyId + "]";
+        }
+    }
+
+    /**
+     * Stripe's secret key comes from its dashboard (Developers, API keys): it starts with sk_test_ in test mode and
+     * sk_live_ in live mode, or rk_test_ and rk_live_ for a restricted key, which is the safer choice since it can be
+     * limited to PaymentIntents. The webhook secret, starting with whsec_, is shown on the webhook's page in the
+     * dashboard. Every request asks for apiVersion, so that the answers keep their shape when the account's default
+     * version moves; the webhook in the dashboard is set to the same version, so that events have the same shape too.
+     * Stripe signs "timestamp.body", and a request whose timestamp is further than webhookTolerance from our clock is
+     * refused, as Stripe's own libraries do.
+     */
+    public record Stripe(boolean enabled, URI baseUrl, String secretKey, String webhookSecret, String apiVersion,
+                         Duration webhookTolerance, Duration connectTimeout, Duration readTimeout) {
+
+        public static final String API_VERSION = "2026-11-18.endive";
+
+        public Stripe {
+            baseUrl = baseUrl == null ? URI.create("https://api.stripe.com") : baseUrl;
+            apiVersion = apiVersion == null || apiVersion.isBlank() ? API_VERSION : apiVersion.strip();
+            webhookTolerance = webhookTolerance == null ? Duration.ofMinutes(5) : webhookTolerance;
+            connectTimeout = connectTimeout == null ? Duration.ofSeconds(2) : connectTimeout;
+            readTimeout = readTimeout == null ? Duration.ofSeconds(10) : readTimeout;
+            if (enabled) {
+                if (secretKey == null || !(secretKey.startsWith("sk_test_") || secretKey.startsWith("sk_live_")
+                        || secretKey.startsWith("rk_test_") || secretKey.startsWith("rk_live_"))) {
+                    throw new IllegalArgumentException("payment.stripe.secret-key must be set and start with "
+                            + "sk_test_, sk_live_, rk_test_ or rk_live_");
+                }
+                if (webhookSecret == null || !webhookSecret.startsWith("whsec_")) {
+                    throw new IllegalArgumentException("payment.stripe.webhook-secret must start with whsec_");
+                }
+                requireSecret(webhookSecret, "payment.stripe.webhook-secret");
+                if (webhookTolerance.isNegative() || webhookTolerance.isZero()
+                        || webhookTolerance.compareTo(Duration.ofMinutes(15)) > 0) {
+                    throw new IllegalArgumentException(
+                            "payment.stripe.webhook-tolerance must be more than zero and at most 15 minutes");
+                }
+                requireTimeout(connectTimeout, "payment.stripe.connect-timeout");
+                requireTimeout(readTimeout, "payment.stripe.read-timeout");
+            }
+        }
+
+        /** True for test mode keys, where no real money moves. */
+        public boolean testMode() {
+            return secretKey != null && secretKey.contains("_test_");
+        }
+
+        /** The secret key and the webhook secret are left out, so that they never reach a log. */
+        @Override
+        public String toString() {
+            return "Stripe[enabled=" + enabled + ", baseUrl=" + baseUrl + ", testMode=" + testMode()
+                    + ", apiVersion=" + apiVersion + ", webhookTolerance=" + webhookTolerance + "]";
         }
     }
 

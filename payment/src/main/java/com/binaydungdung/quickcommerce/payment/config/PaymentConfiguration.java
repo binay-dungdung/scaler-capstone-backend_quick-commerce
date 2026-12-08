@@ -4,8 +4,10 @@ import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateway;
 import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateways;
 import com.binaydungdung.quickcommerce.payment.gateway.SimulatedPaymentGateway;
 import com.binaydungdung.quickcommerce.payment.gateway.razorpay.RazorpayPaymentGateway;
+import com.binaydungdung.quickcommerce.payment.gateway.stripe.StripePaymentGateway;
 import com.binaydungdung.quickcommerce.payment.security.RazorpayWebhookSignature;
 import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignature;
+import com.binaydungdung.quickcommerce.payment.security.StripeWebhookSignature;
 import com.binaydungdung.quickcommerce.payment.service.DefaultPaymentService;
 import com.binaydungdung.quickcommerce.payment.service.PaymentExpiry;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -28,6 +30,7 @@ public class PaymentConfiguration {
 
     public static final String SIMULATED_ENABLED = "payment.simulated.enabled";
     public static final String RAZORPAY_ENABLED = "payment.razorpay.enabled";
+    public static final String STRIPE_ENABLED = "payment.stripe.enabled";
 
     @Bean
     PaymentGateways paymentGateways(List<PaymentGateway> gateways, PaymentProperties properties) {
@@ -59,6 +62,21 @@ public class PaymentConfiguration {
     @ConditionalOnProperty(name = RAZORPAY_ENABLED, havingValue = "true")
     RazorpayWebhookSignature razorpayWebhookSignature(PaymentProperties properties) {
         return new RazorpayWebhookSignature(properties.razorpay().webhookSecret());
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = STRIPE_ENABLED, havingValue = "true")
+    StripePaymentGateway stripePaymentGateway(RestClient.Builder builder, PaymentProperties properties) {
+        PaymentProperties.Stripe stripe = properties.stripe();
+        return StripePaymentGateway.create(builder, stripe.baseUrl().toString(), stripe.secretKey(),
+                stripe.apiVersion(), stripe.connectTimeout(), stripe.readTimeout());
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = STRIPE_ENABLED, havingValue = "true")
+    StripeWebhookSignature stripeWebhookSignature(PaymentProperties properties, Clock clock) {
+        return new StripeWebhookSignature(properties.stripe().webhookSecret(), properties.stripe().webhookTolerance(),
+                clock);
     }
 
     /** Runs on a schedule only where scheduling is turned on, which is the server. */

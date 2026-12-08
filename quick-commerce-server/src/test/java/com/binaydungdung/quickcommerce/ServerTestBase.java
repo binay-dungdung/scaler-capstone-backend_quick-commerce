@@ -35,9 +35,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * the token from the emailed link and confirms the registration with it. The outbox runs only when a test reads the
  * emails, so a scheduled run never races a test; its schedule is pushed to an hour here. The app runs mid-rotation:
  * {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is published but starts signing only in 2100. New payments
- * go to the simulated gateway, whose webhooks are signed with {@link #WEBHOOK_SECRET}. Razorpay is turned on too, so
- * that its webhook is there, with {@link #RAZORPAY_WEBHOOK_SECRET}; its API address goes nowhere, since no test
- * opens a payment there.
+ * go to the simulated gateway, whose webhooks are signed with {@link #WEBHOOK_SECRET}. Razorpay and Stripe are turned
+ * on too, so that their webhooks are there, with {@link #RAZORPAY_WEBHOOK_SECRET} and {@link #STRIPE_WEBHOOK_SECRET};
+ * their API addresses go nowhere, since no test opens a payment there.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -54,7 +54,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "payment.razorpay.base-url=http://127.0.0.1:9",
         "payment.razorpay.key-id=rzp_test_servertests",
         "payment.razorpay.key-secret=server-test-key-secret",
-        "payment.razorpay.webhook-secret=" + ServerTestBase.RAZORPAY_WEBHOOK_SECRET
+        "payment.razorpay.webhook-secret=" + ServerTestBase.RAZORPAY_WEBHOOK_SECRET,
+        "payment.stripe.enabled=true",
+        "payment.stripe.base-url=http://127.0.0.1:9",
+        "payment.stripe.secret-key=sk_test_servertests",
+        "payment.stripe.webhook-secret=" + ServerTestBase.STRIPE_WEBHOOK_SECRET
 })
 @Import(ServerTestBase.TestEmail.class)
 abstract class ServerTestBase {
@@ -66,6 +70,7 @@ abstract class ServerTestBase {
     static final String NEXT_KEY_ID = "test-key-2";
     static final String WEBHOOK_SECRET = "server-test-webhook-secret-32-chars-long";
     static final String RAZORPAY_WEBHOOK_SECRET = "server-test-razorpay-secret-32-chars-long";
+    static final String STRIPE_WEBHOOK_SECRET = "whsec_server-test-stripe-secret-32-chars";
 
     static {
         POSTGRES.start();

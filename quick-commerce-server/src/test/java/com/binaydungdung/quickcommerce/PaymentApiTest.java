@@ -9,6 +9,7 @@ import com.binaydungdung.quickcommerce.payment.gateway.CapturedPayment;
 import com.binaydungdung.quickcommerce.payment.gateway.SimulatedPaymentGateway;
 import com.binaydungdung.quickcommerce.payment.security.RazorpayWebhookSignature;
 import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignature;
+import com.binaydungdung.quickcommerce.payment.security.StripeWebhookSignature;
 import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,8 @@ class PaymentApiTest extends ServerTestBase {
     private SimulatedWebhookSignature signature;
     @Autowired
     private RazorpayWebhookSignature razorpaySignature;
+    @Autowired
+    private StripeWebhookSignature stripeSignature;
 
     @Test
     void aPaymentTheCustomerPaidAtTheGatewayIsPaidOnceItsSignedWebhookArrives() throws Exception {
@@ -117,6 +120,28 @@ class PaymentApiTest extends ServerTestBase {
     }
 
     @Test
+    void stripesWebhookIsOpenToSignedRequestsAndCannotPayAnotherGatewaysOrder() throws Exception {
+        PaymentDetails payment = startPayment("20");
+        String event = """
+                {"id": "evt_%s", "object": "event", "type": "payment_intent.succeeded", "data": {"object": {
+                  "id": "%s", "object": "payment_intent", "amount": 2000, "amount_received": 2000,
+                  "currency": "inr", "status": "succeeded", "latest_charge": "ch_%s",
+                  "metadata": {"payment_id": "%s"}}}}""".formatted(UUID.randomUUID().toString().replace("-", ""),
+                payment.gatewayOrderId(), UUID.randomUUID().toString().replace("-", ""), payment.id().value());
+
+        mockMvc.perform(stripeWebhook(event))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_SIGNATURE"));
+        mockMvc.perform(stripeWebhook(event)
+                        .header("Stripe-Signature", stripeSignature.sign(Instant.now(), event)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("IGNORED"));
+
+        assertThat(paymentService.findByOrderId(payment.orderId()).orElseThrow().status().name())
+                .isEqualTo("PENDING");
+    }
+
+    @Test
     void onlyPlatformAdminsSeeAnOrdersPayment() throws Exception {
         PaymentDetails payment = startPayment("20");
         String orderId = payment.orderId().toString();
@@ -153,5 +178,9 @@ class PaymentApiTest extends ServerTestBase {
 
     private static MockHttpServletRequestBuilder razorpayWebhook(String body) {
         return post("/api/v1/payments/webhooks/razorpay").contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private static MockHttpServletRequestBuilder stripeWebhook(String body) {
+        return post("/api/v1/payments/webhooks/stripe").contentType(MediaType.APPLICATION_JSON).content(body);
     }
 }
