@@ -32,8 +32,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * The payment webhooks and the admin lookup through the whole app: security rules, the real database, the simulated
- * gateway for new payments and the real signature checks. No endpoint starts a payment yet, so a test starts one
- * through the payment module, as ordering will.
+ * gateway for new payments and the real signature checks. A test starts a payment through the payment module, for an
+ * order id that ordering does not have, so ordering's listener leaves it alone. {@link OrderingApiTest} pays real
+ * orders.
  */
 class PaymentApiTest extends ServerTestBase {
 

@@ -10,12 +10,23 @@ import java.util.Optional;
 /**
  * Orders placed from checkouts, and their way to the customer. Customers see and cancel only their own orders; the
  * store moves an order forward. An order's held units leave the store's stock when it is packed and go back when it is
- * cancelled.
+ * cancelled. An order paid online waits in PAYMENT_PENDING until the payment module says how its payment ended.
  */
 public interface OrderService {
 
-    /** Turns the checkout into a CONFIRMED order and empties the customer's cart. */
+    /**
+     * Turns the checkout into an order and empties the customer's cart. Cash on delivery is CONFIRMED at once. An
+     * online order is PAYMENT_PENDING, saved together with its payment, and then its gateway order is opened; when no
+     * gateway can be reached the order is still placed, and placing it again or startPayment tries the gateways again.
+     * Calls a gateway, so call it outside a transaction.
+     */
     Result<PlacedOrder, PlaceOrderFailure> placeOrder(PlaceOrderCommand command);
+
+    /**
+     * Opens the gateway order of the customer's PAYMENT_PENDING order, or returns the one it has, so the app can show
+     * the gateway's checkout screen again. Calls a gateway, so call it outside a transaction.
+     */
+    Result<OrderDetails, OrderPaymentFailure> startPayment(AccountId accountId, OrderId orderId);
 
     /** Empty when the customer has no order with this id. */
     Optional<OrderDetails> findOrder(AccountId accountId, OrderId orderId);
@@ -24,7 +35,8 @@ public interface OrderService {
     OrderPage listOrders(AccountId accountId, Paging paging);
 
     /**
-     * Cancels the order if the store has not started picking it. Cancelling a cancelled order changes nothing; an
+     * Cancels the order if the store has not started picking it. An unpaid online order's payment is cancelled with
+     * it, so a capture that comes later is kept as money to give back. Cancelling a cancelled order changes nothing; an
      * order of another customer is not found.
      */
     Result<OrderDetails, OrderChangeFailure> cancelOrder(AccountId accountId, OrderId orderId);
@@ -32,6 +44,9 @@ public interface OrderService {
     /** The store's orders with the status, oldest first, so the store works through them in order. */
     OrderPage listStoreOrders(StoreId storeId, OrderStatus status, Paging paging);
 
-    /** Moves the order to the status, for the store. Moving it to the status it already has changes nothing. */
+    /**
+     * Moves the order to the status, for the store. Moving it to the status it already has changes nothing. An order
+     * waiting for its payment cannot be moved by the store: only its payment confirms or cancels it.
+     */
     Result<OrderDetails, OrderChangeFailure> changeStatus(OrderId orderId, OrderStatus status);
 }

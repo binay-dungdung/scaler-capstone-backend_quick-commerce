@@ -73,6 +73,10 @@ public class Payment extends NewEntityTracking {
     @Column(name = "expires_at", nullable = false, updatable = false)
     private Instant expiresAt;
 
+    /** Set only by PaymentRepository.markFirstGatewayCall, never written from here. */
+    @Column(name = "first_gateway_call_at", insertable = false, updatable = false)
+    private Instant firstGatewayCallAt;
+
     @Column(name = "paid_at")
     private Instant paidAt;
 

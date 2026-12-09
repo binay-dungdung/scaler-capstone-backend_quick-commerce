@@ -1,16 +1,22 @@
 package com.binaydungdung.quickcommerce;
 
+import com.binaydungdung.quickcommerce.payment.gateway.CapturedPayment;
+import com.binaydungdung.quickcommerce.payment.gateway.SimulatedPaymentGateway;
+import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignature;
+import com.binaydungdung.quickcommerce.payment.service.PaymentExpiry;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -26,7 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Checkout and order endpoints through the whole app: security rules, error bodies, the real database and the real
  * store, catalog, inventory and cart modules. A customer is a user whose name is a new account id, as the access
  * token's subject would be. Every test adds its own store at a random point in the Southern Ocean, far from the stores
- * other tests look for, and checks out to that same point, so the store it adds is the one that serves it.
+ * other tests look for, and checks out to that same point, so the store it adds is the one that serves it. Online
+ * orders are paid at the simulated gateway, whose signed webhook confirms them.
  */
 class OrderingApiTest extends ServerTestBase {
 
@@ -36,6 +43,14 @@ class OrderingApiTest extends ServerTestBase {
 
     @Autowired
     private MockMvc mockMvc;
+    @Autowired
+    private SimulatedPaymentGateway gateway;
+    @Autowired
+    private SimulatedWebhookSignature signature;
+    @Autowired
+    private PaymentExpiry paymentExpiry;
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     void aCustomerChecksOutPlacesAnOrderAndTheStoreDeliversIt() throws Exception {
@@ -93,6 +108,91 @@ class OrderingApiTest extends ServerTestBase {
                 .andExpect(jsonPath("$.orders[0].id").value(order))
                 .andExpect(jsonPath("$.orders[0].status").value("DELIVERED"))
                 .andExpect(jsonPath("$.orders[0].items[1].name").value("Brown Bread"));
+    }
+
+    @Test
+    void anOnlineOrderWaitsForItsPaymentAndTheGatewaysSignedWebhookConfirmsIt() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        Place place = addStore();
+        String lassi = addProduct("Sweet Lassi", "40", 5);
+        receive(place.store, lassi, 5);
+        setQuantity(binay, place.store, lassi, 2);
+        String checkout = id(mockMvc.perform(checkout(place).with(binay)).andExpect(status().isCreated()));
+
+        MvcResult placed = mockMvc.perform(placeOrder(checkout, "ONLINE").with(binay))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PAYMENT_PENDING"))
+                .andExpect(jsonPath("$.paymentMethod").value("ONLINE"))
+                .andExpect(jsonPath("$.payment.status").value("PENDING"))
+                .andExpect(jsonPath("$.payment.amount.amount").value(80.00))
+                .andExpect(jsonPath("$.payment.gateway").value("SIMULATED"))
+                .andExpect(jsonPath("$.payment.payBy").isNotEmpty())
+                .andReturn();
+        String order = JsonPath.read(placed.getResponse().getContentAsString(), "$.id");
+        String gatewayOrderId = JsonPath.read(placed.getResponse().getContentAsString(), "$.payment.gatewayOrderId");
+        assertStock(place.store, lassi, 5, 2);
+        mockMvc.perform(get("/api/v1/cart").with(binay)).andExpect(jsonPath("$.items").isEmpty());
+        changeStatus(order, "PICKING").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STATUS_CHANGE_NOT_ALLOWED"))
+                .andExpect(jsonPath("$.status").value("PAYMENT_PENDING"));
+        mockMvc.perform(post("/api/v1/orders/{orderId}/payment", order).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payment.gatewayOrderId").value(gatewayOrderId));
+
+        CapturedPayment captured = gateway.pay(gatewayOrderId);
+        mockMvc.perform(capturedWebhook(gatewayOrderId, captured.gatewayPaymentId(), "80.00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("APPLIED"));
+
+        mockMvc.perform(get("/api/v1/orders/{orderId}", order).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.history[0].status").value("PAYMENT_PENDING"))
+                .andExpect(jsonPath("$.history[1].status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.payment.status").value("PAID"))
+                .andExpect(jsonPath("$.payment.paidAt").isNotEmpty());
+        mockMvc.perform(post("/api/v1/orders/{orderId}/payment", order).with(binay))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_AWAITING_PAYMENT"))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+        changeStatus(order, "PICKING").andExpect(status().isOk());
+        changeStatus(order, "PACKED").andExpect(status().isOk());
+        assertStock(place.store, lassi, 3, 0);
+    }
+
+    @Test
+    void anUnpaidOnlineOrderIsCancelledWhenTheCustomerCancelsItOrItsTimeRunsOutAndItsItemsGoBack() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        Place place = addStore();
+        String buttermilk = addProduct("Buttermilk", "15", 5);
+        receive(place.store, buttermilk, 6);
+
+        setQuantity(binay, place.store, buttermilk, 2);
+        String cancelled = placeOnlineOrder(binay, place);
+        assertStock(place.store, buttermilk, 6, 2);
+        mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", cancelled).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.payment.status").value("CANCELLED"));
+        assertStock(place.store, buttermilk, 6, 0);
+
+        setQuantity(binay, place.store, buttermilk, 3);
+        String runOut = placeOnlineOrder(binay, place);
+        assertStock(place.store, buttermilk, 6, 3);
+        jdbc.update("""
+                UPDATE payment.payments SET created_at = created_at - interval '1 hour',
+                                            expires_at = now() - interval '1 second'
+                WHERE order_id = ?""", UUID.fromString(runOut));
+        paymentExpiry.expireRunOut();
+
+        mockMvc.perform(get("/api/v1/orders/{orderId}", runOut).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.payment.status").value("EXPIRED"));
+        mockMvc.perform(post("/api/v1/orders/{orderId}/payment", runOut).with(binay))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_AWAITING_PAYMENT"));
+        assertStock(place.store, buttermilk, 6, 0);
     }
 
     @Test
@@ -309,6 +409,27 @@ class OrderingApiTest extends ServerTestBase {
         return id(mockMvc.perform(placeOrder(checkout).with(customer)).andExpect(status().isCreated()));
     }
 
+    /** Checks out the customer's cart and places it as an online order; returns the order id. */
+    private String placeOnlineOrder(RequestPostProcessor customer, Place place) throws Exception {
+        String checkout = id(mockMvc.perform(checkout(place).with(customer)).andExpect(status().isCreated()));
+        return id(mockMvc.perform(placeOrder(checkout, "ONLINE").with(customer)).andExpect(status().isCreated()));
+    }
+
+    /** The simulated gateway's signed webhook saying that it captured the amount for the gateway order. */
+    private MockHttpServletRequestBuilder capturedWebhook(String gatewayOrderId, String gatewayPaymentId,
+                                                          String amount) {
+        String event = """
+                {"id": "evt_%s", "type": "payment.captured", "gatewayOrderId": "%s", "gatewayPaymentId": "%s",
+                 "amount": %s, "currency": "INR"}""".formatted(UUID.randomUUID(), gatewayOrderId, gatewayPaymentId,
+                amount);
+        Instant now = Instant.now();
+        return post("/api/v1/payments/webhooks/simulated")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(event)
+                .header("X-Webhook-Timestamp", String.valueOf(now.getEpochSecond()))
+                .header("X-Webhook-Signature", signature.sign(now, event));
+    }
+
     private ResultActions changeStatus(String order, String status) throws Exception {
         return mockMvc.perform(post("/api/v1/admin/orders/{orderId}/status", order).with(STORE_OPERATOR)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -325,10 +446,14 @@ class OrderingApiTest extends ServerTestBase {
     }
 
     private static MockHttpServletRequestBuilder placeOrder(String checkout) {
+        return placeOrder(checkout, "CASH_ON_DELIVERY");
+    }
+
+    private static MockHttpServletRequestBuilder placeOrder(String checkout, String paymentMethod) {
         return post("/api/v1/orders")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"checkoutId": "%s", "paymentMethod": "CASH_ON_DELIVERY"}""".formatted(checkout));
+                        {"checkoutId": "%s", "paymentMethod": "%s"}""".formatted(checkout, paymentMethod));
     }
 
     private static String id(ResultActions result) throws Exception {

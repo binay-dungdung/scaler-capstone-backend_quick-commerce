@@ -33,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -108,6 +109,50 @@ class PaymentServiceDatabaseTest {
         verify(gateway, times(1)).createOrder(any(), any());
         verify(gateway, never()).findOrder(any());
         assertThat(paymentService.findByOrderId(command.orderId())).contains(first);
+    }
+
+    @Test
+    void aPaymentCreatedInTheOrdersTransactionIsOpenedAtTheGatewayWithoutLookingForAnEarlierOrder() {
+        StartPaymentCommand command = newOrderPayment("120");
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+        PaymentDetails created = transaction.execute(status -> paymentService.createPayment(command));
+        PaymentDetails createdAgain = transaction.execute(status -> paymentService.createPayment(command));
+        PaymentDetails started = started(paymentService.startPayment(command));
+
+        assertThat(created.status()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(created.gateway()).isNull();
+        assertThat(created.gatewayOrderId()).isNull();
+        assertThat(created.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(10)));
+        assertThat(createdAgain).isEqualTo(created);
+        assertThat(started.id()).isEqualTo(created.id());
+        assertThat(started.gatewayOrderId()).startsWith("order_");
+        verify(gateway, never()).findOrder(any());
+        verify(gateway, times(1)).createOrder(created.id(), rupees("120"));
+    }
+
+    @Test
+    void aPaymentIsCreatedOnlyInsideTheCallersTransactionAndGoesIfThatRollsBack() {
+        StartPaymentCommand command = newOrderPayment("10");
+
+        assertThatThrownBy(() -> paymentService.createPayment(command))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            paymentService.createPayment(command);
+            status.setRollbackOnly();
+        });
+
+        assertThat(paymentService.findByOrderId(command.orderId())).isEmpty();
+    }
+
+    @Test
+    void thePaymentsOfManyOrdersAreReadTogether() {
+        PaymentDetails one = started(paymentService.startPayment(newOrderPayment("10")));
+        PaymentDetails two = started(paymentService.startPayment(newOrderPayment("20")));
+
+        assertThat(paymentService.findByOrderIds(List.of(one.orderId(), two.orderId(), UUID.randomUUID())))
+                .containsExactlyInAnyOrder(one, two);
+        assertThat(paymentService.findByOrderIds(List.of())).isEmpty();
     }
 
     @Test

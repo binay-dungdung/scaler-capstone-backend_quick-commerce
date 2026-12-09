@@ -1,6 +1,8 @@
 package com.binaydungdung.quickcommerce.ordering.api;
 
-/** How the customer pays. Online payment comes with the payment module. */
+/** How the customer pays. */
 public enum PaymentMethod {
-    CASH_ON_DELIVERY
+    CASH_ON_DELIVERY,
+    /** Paid at a payment gateway before the store starts the order. */
+    ONLINE
 }

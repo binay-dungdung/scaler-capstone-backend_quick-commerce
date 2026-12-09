@@ -32,9 +32,11 @@ import java.util.UUID;
 
 /**
  * An order placed from a checkout. It keeps the checkout's items, prices and address, and the same inventory
- * reservation, which now holds the units until they are picked. It is changed only after OrderRepository.lockById has
- * locked its row, so two status changes at the same moment are made one after the other and the status only moves
- * forward. Items and history are read in batches, so a page of orders costs three queries, not one per order.
+ * reservation, which now holds the units until they are picked. An order paid online starts PAYMENT_PENDING and is
+ * confirmed or cancelled by its payment; one paid on delivery starts CONFIRMED. It is changed only after
+ * OrderRepository.lockById has locked its row, so two status changes at the same moment are made one after the other
+ * and the status only moves forward. Items and history are read in batches, so a page of orders costs three queries,
+ * not one per order.
  */
 @Entity
 @Table(schema = "ordering", name = "orders")
@@ -43,6 +45,7 @@ import java.util.UUID;
 public class Order extends NewEntityTracking {
 
     private static final Map<OrderStatus, Set<OrderStatus>> NEXT = new EnumMap<>(Map.of(
+            OrderStatus.PAYMENT_PENDING, EnumSet.of(OrderStatus.CONFIRMED, OrderStatus.CANCELLED),
             OrderStatus.CONFIRMED, EnumSet.of(OrderStatus.PICKING, OrderStatus.CANCELLED),
             OrderStatus.PICKING, EnumSet.of(OrderStatus.PACKED, OrderStatus.CANCELLED),
             OrderStatus.PACKED, EnumSet.of(OrderStatus.OUT_FOR_DELIVERY),
@@ -99,16 +102,19 @@ public class Order extends NewEntityTracking {
         this.storeId = checkout.getStoreId();
         this.checkoutId = checkout.getId();
         this.reservationId = checkout.getReservationId();
-        this.status = OrderStatus.CONFIRMED;
         this.paymentMethod = Objects.requireNonNull(paymentMethod, "paymentMethod must not be null");
+        this.status = paymentMethod == PaymentMethod.ONLINE ? OrderStatus.PAYMENT_PENDING : OrderStatus.CONFIRMED;
         this.items = new ArrayList<>(checkout.getItems().stream().map(PricedItem::copy).toList());
         this.address = new Address(checkout.getAddress().toDeliveryAddress());
-        this.history = new ArrayList<>(List.of(new StatusChange(OrderStatus.CONFIRMED, now)));
+        this.history = new ArrayList<>(List.of(new StatusChange(status, now)));
         this.placedAt = Objects.requireNonNull(now, "now must not be null");
         this.updatedAt = now;
     }
 
-    /** A CONFIRMED order with the checkout's items, prices, address and reservation. */
+    /**
+     * An order with the checkout's items, prices, address and reservation: PAYMENT_PENDING when it is paid online,
+     * CONFIRMED when it is paid on delivery.
+     */
     public static Order place(Checkout checkout, PaymentMethod paymentMethod, Instant now) {
         return new Order(checkout, paymentMethod, now);
     }
@@ -123,6 +129,10 @@ public class Order extends NewEntityTracking {
 
     public Money total() {
         return PricedItem.total(items);
+    }
+
+    public boolean isPaidOnline() {
+        return paymentMethod == PaymentMethod.ONLINE;
     }
 
     /** False for a step backwards, a skipped step, or any change after DELIVERED or CANCELLED. */

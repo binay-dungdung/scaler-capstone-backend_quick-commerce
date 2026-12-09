@@ -21,6 +21,7 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderItemDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderPage;
+import com.binaydungdung.quickcommerce.ordering.api.OrderPaymentFailure;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChange;
@@ -30,6 +31,9 @@ import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderFailure;
 import com.binaydungdung.quickcommerce.ordering.api.PlacedOrder;
 import com.binaydungdung.quickcommerce.ordering.api.StartCheckoutCommand;
 import com.binaydungdung.quickcommerce.ordering.config.OrderingConfiguration;
+import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
+import com.binaydungdung.quickcommerce.payment.api.PaymentId;
+import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.ServingStore;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
@@ -39,13 +43,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -66,7 +75,9 @@ import static com.binaydungdung.quickcommerce.ordering.TestOrdering.newAccountId
 import static com.binaydungdung.quickcommerce.ordering.TestOrdering.newStoreId;
 import static com.binaydungdung.quickcommerce.ordering.TestOrdering.rupees;
 import static com.binaydungdung.quickcommerce.ordering.service.CheckoutServiceDatabaseTest.success;
+import static com.binaydungdung.quickcommerce.ordering.service.FakePaymentService.PAY_WITHIN;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -74,13 +85,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Both service beans on a real database, with the store, cart and inventory modules replaced by mocks. Checkouts are
- * made through the checkout service, as a customer would make them. Every test uses a new account and a new store.
+ * Both service beans and the payment listener on a real database, with the store, cart and inventory modules replaced
+ * by mocks and the payment module by {@link FakePaymentService}. Checkouts are made through the checkout service, as a
+ * customer would make them. The payment module calls the listener inside its own transaction, so a test does too.
+ * Every test uses a new account and a new store.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({DefaultCheckoutService.class, DefaultOrderService.class, OrderingConfiguration.class})
+@Import({DefaultCheckoutService.class, DefaultOrderService.class, OrderPaymentListener.class,
+        OrderingConfiguration.class})
 class OrderServiceDatabaseTest {
 
     private final AccountId binay = newAccountId();
@@ -99,9 +113,24 @@ class OrderServiceDatabaseTest {
     @Autowired
     private OrderService orderService;
     @Autowired
+    private OrderPaymentListener paymentListener;
+    @Autowired
+    private FakePaymentService payments;
+    @Autowired
     private MovableClock clock;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @TestConfiguration
+    static class Payments {
+
+        @Bean
+        FakePaymentService fakePaymentService(MovableClock clock) {
+            return new FakePaymentService(clock);
+        }
+    }
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
@@ -111,6 +140,7 @@ class OrderServiceDatabaseTest {
     @BeforeEach
     void setUp() {
         clock.moveTo(NOW);
+        payments.takeGatewayDown(false);
         when(stores.findServingStore(any())).thenReturn(Result.success(new ServingStore(store, "Indiranagar", 900)));
         when(carts.getCart(any())).thenAnswer(call -> new CartDetails(store, List.of(milk, bread), rupees("99"),
                 false, false));
@@ -335,12 +365,185 @@ class OrderServiceDatabaseTest {
                 .isEmpty();
     }
 
+    @Test
+    void anOnlineOrderWaitsForItsPaymentWhichIsSavedWithItAndOpenedAtTheGatewayAfterwards() {
+        CheckoutDetails checkout = checkout(binay);
+
+        PlacedOrder placed = placed(orderService.placeOrder(placeOnline(binay, checkout.id())));
+
+        OrderDetails order = placed.order();
+        assertThat(placed.newlyPlaced()).isTrue();
+        assertThat(order.status()).isEqualTo(OrderStatus.PAYMENT_PENDING);
+        assertThat(order.paymentMethod()).isEqualTo(PaymentMethod.ONLINE);
+        assertThat(order.history()).containsExactly(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, NOW));
+        assertThat(order.payment().orderId()).isEqualTo(order.id().value());
+        assertThat(order.payment().accountId()).isEqualTo(binay);
+        assertThat(order.payment().amount()).isEqualTo(rupees("99"));
+        assertThat(order.payment().status()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(order.payment().gatewayOrderId()).isEqualTo("order_" + order.payment().id().value());
+        assertThat(payments.callsFor(order.id().value())).containsExactly("start " + order.id().value());
+        verify(inventory).holdUntilPicked(reservationOf(checkout));
+        verify(carts).emptyCart(binay);
+        assertThat(orderService.findOrder(binay, order.id())).contains(order);
+        assertThat(orderService.listOrders(binay, new Paging(0, 20)).orders()).containsExactly(order);
+        assertThat(orderService.listStoreOrders(store, OrderStatus.CONFIRMED, new Paging(0, 20)).orders()).isEmpty();
+    }
+
+    @Test
+    void whenNoGatewayCanBeReachedTheOrderIsStillPlacedAndItsPaymentCanBeStartedAgain() {
+        payments.takeGatewayDown(true);
+        CheckoutDetails checkout = checkout(binay);
+        OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout.id()))).order();
+
+        assertThat(order.status()).isEqualTo(OrderStatus.PAYMENT_PENDING);
+        assertThat(order.payment().gatewayOrderId()).isNull();
+        assertThat(failure(orderService.startPayment(binay, order.id())))
+                .isEqualTo(new OrderPaymentFailure.GatewayUnavailable(order.id()));
+
+        payments.takeGatewayDown(false);
+        OrderDetails started = started(orderService.startPayment(binay, order.id()));
+        PlacedOrder placedAgain = placed(orderService.placeOrder(placeOnline(binay, checkout.id())));
+
+        assertThat(started.payment().gatewayOrderId()).isEqualTo("order_" + order.payment().id().value());
+        assertThat(placedAgain.newlyPlaced()).isFalse();
+        assertThat(placedAgain.order()).isEqualTo(started);
+        assertThat(started(orderService.startPayment(binay, order.id()))).isEqualTo(started);
+        assertThat(payments.callsFor(order.id().value())).hasSize(3);
+        assertThat(ordersOf(binay)).isEqualTo(1);
+    }
+
+    @Test
+    void onlyAnOrderThatWaitsForItsPaymentInTimeGetsItsPaymentStarted() {
+        OrderDetails cash = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order();
+        payments.takeGatewayDown(true);
+        AccountId someoneElse = newAccountId();
+        OrderDetails online = placed(orderService.placeOrder(placeOnline(someoneElse, checkout(someoneElse).id())))
+                .order();
+        payments.takeGatewayDown(false);
+
+        assertThat(failure(orderService.startPayment(binay, cash.id())))
+                .isEqualTo(new OrderPaymentFailure.NotAwaitingPayment(cash.id(), OrderStatus.CONFIRMED));
+        assertThat(failure(orderService.startPayment(binay, online.id())))
+                .isEqualTo(new OrderPaymentFailure.OrderNotFound(online.id()));
+        clock.moveBy(PAY_WITHIN);
+        assertThat(failure(orderService.startPayment(someoneElse, online.id())))
+                .isEqualTo(new OrderPaymentFailure.PaymentTimeRanOut(online.id()));
+        assertThat(payments.callsFor(online.id().value())).hasSize(1);
+        assertThat(cash.payment()).isNull();
+    }
+
+    @Test
+    void aPaidPaymentConfirmsTheOrderAndOnlyThenTheStoreCanStartIt() {
+        OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
+
+        assertThat(failure(orderService.changeStatus(order.id(), OrderStatus.CONFIRMED))).isEqualTo(
+                new OrderChangeFailure.NotAllowed(order.id(), OrderStatus.PAYMENT_PENDING, OrderStatus.CONFIRMED));
+        assertThat(failure(orderService.changeStatus(order.id(), OrderStatus.PICKING))).isEqualTo(
+                new OrderChangeFailure.NotAllowed(order.id(), OrderStatus.PAYMENT_PENDING, OrderStatus.PICKING));
+        clock.moveBy(Duration.ofMinutes(3));
+        PaymentDetails paid = payments.pay(order.id().value());
+        inTransaction(() -> paymentListener.paymentPaid(paid));
+
+        OrderDetails confirmed = orderService.findOrder(binay, order.id()).orElseThrow();
+        assertThat(confirmed.status()).isEqualTo(OrderStatus.CONFIRMED);
+        assertThat(confirmed.history()).containsExactly(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, NOW),
+                new OrderStatusChange(OrderStatus.CONFIRMED, NOW.plus(Duration.ofMinutes(3))));
+        assertThat(confirmed.payment().status()).isEqualTo(PaymentStatus.PAID);
+        assertThat(changed(orderService.changeStatus(order.id(), OrderStatus.PICKING)).status())
+                .isEqualTo(OrderStatus.PICKING);
+        verify(inventory, never()).releaseReservation(any());
+    }
+
+    @Test
+    void theListenerRunsOnlyInsideThePaymentModulesTransaction() {
+        OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
+        PaymentDetails paid = payments.pay(order.id().value());
+
+        assertThatThrownBy(() -> paymentListener.paymentPaid(paid))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        assertThat(orderService.findOrder(binay, order.id()).orElseThrow().status())
+                .isEqualTo(OrderStatus.PAYMENT_PENDING);
+    }
+
+    @Test
+    void aPaymentThatRanOutCancelsTheOrderAndItsUnitsGoBackOnce() {
+        CheckoutDetails checkout = checkout(binay);
+        OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout.id()))).order();
+        clock.moveBy(PAY_WITHIN);
+        PaymentDetails expired = payments.expire(order.id().value());
+
+        inTransaction(() -> paymentListener.paymentExpired(expired));
+        inTransaction(() -> paymentListener.paymentExpired(expired));
+
+        OrderDetails cancelled = orderService.findOrder(binay, order.id()).orElseThrow();
+        assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(cancelled.history()).containsExactly(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, NOW),
+                new OrderStatusChange(OrderStatus.CANCELLED, NOW.plus(PAY_WITHIN)));
+        assertThat(cancelled.payment().status()).isEqualTo(PaymentStatus.EXPIRED);
+        verify(inventory, times(1)).releaseReservation(reservationOf(checkout));
+    }
+
+    @Test
+    void aCustomerCancelsAnUnpaidOnlineOrderAndItsPaymentIsCancelledFirst() {
+        CheckoutDetails checkout = checkout(binay);
+        OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout.id()))).order();
+
+        OrderDetails cancelled = changed(orderService.cancelOrder(binay, order.id()));
+
+        assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(cancelled.payment().status()).isEqualTo(PaymentStatus.CANCELLED);
+        assertThat(payments.callsFor(order.id().value()))
+                .containsExactly("start " + order.id().value(), "cancel " + order.id().value());
+        verify(inventory).releaseReservation(reservationOf(checkout));
+        assertThat(failure(orderService.cancelOrder(newAccountId(), order.id())))
+                .isEqualTo(new OrderChangeFailure.OrderNotFound(order.id()));
+    }
+
+    @Test
+    void aPaidOnlineOrderCanBeCancelledBeforePickingAndItsPaymentStaysPaid() {
+        OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
+        PaymentDetails paid = payments.pay(order.id().value());
+        inTransaction(() -> paymentListener.paymentPaid(paid));
+
+        OrderDetails cancelled = changed(orderService.cancelOrder(binay, order.id()));
+
+        assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(cancelled.history()).extracting(OrderStatusChange::status).containsExactly(
+                OrderStatus.PAYMENT_PENDING, OrderStatus.CONFIRMED, OrderStatus.CANCELLED);
+        assertThat(cancelled.payment().status()).isEqualTo(PaymentStatus.PAID);
+    }
+
+    @Test
+    void aPaymentWhoseOrderIsMissingOrNoLongerWaitsChangesNoOrder() {
+        PaymentDetails stray = new PaymentDetails(new PaymentId(UUID.randomUUID()), UUID.randomUUID(), binay,
+                rupees("10"), PaymentStatus.PAID, null, null, "pay_stray", 0, null, NOW, NOW.plus(PAY_WITHIN), NOW);
+        inTransaction(() -> paymentListener.paymentPaid(stray));
+        inTransaction(() -> paymentListener.paymentExpired(stray));
+
+        OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
+        changed(orderService.cancelOrder(binay, order.id()));
+        PaymentDetails late = payments.pay(order.id().value());
+        inTransaction(() -> paymentListener.paymentPaid(late));
+
+        assertThat(orderService.findOrder(binay, order.id()).orElseThrow().status())
+                .isEqualTo(OrderStatus.CANCELLED);
+        verify(inventory, times(1)).releaseReservation(any());
+    }
+
     private CheckoutDetails checkout(AccountId accountId) {
         return success(checkoutService.startCheckout(new StartCheckoutCommand(accountId, HOME)));
     }
 
     private static PlaceOrderCommand place(AccountId accountId, CheckoutId checkoutId) {
         return new PlaceOrderCommand(accountId, checkoutId, PaymentMethod.CASH_ON_DELIVERY);
+    }
+
+    private static PlaceOrderCommand placeOnline(AccountId accountId, CheckoutId checkoutId) {
+        return new PlaceOrderCommand(accountId, checkoutId, PaymentMethod.ONLINE);
+    }
+
+    private void inTransaction(Runnable work) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> work.run());
     }
 
     private int ordersOf(AccountId accountId) {
@@ -359,6 +562,12 @@ class OrderServiceDatabaseTest {
 
     private static PlacedOrder placed(Result<PlacedOrder, PlaceOrderFailure> result) {
         return result.fold(placed -> placed, failure -> {
+            throw new AssertionError("Failed: " + failure);
+        });
+    }
+
+    private static OrderDetails started(Result<OrderDetails, OrderPaymentFailure> result) {
+        return result.fold(order -> order, failure -> {
             throw new AssertionError("Failed: " + failure);
         });
     }

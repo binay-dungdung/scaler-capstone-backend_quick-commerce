@@ -14,7 +14,8 @@ import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
 public record PlaceOrderRequest(
         @Schema(requiredMode = REQUIRED, description = "The id the checkout answered with")
         @NotNull UUID checkoutId,
-        @Schema(requiredMode = REQUIRED) @NotNull PaymentMethod paymentMethod
+        @Schema(requiredMode = REQUIRED, description = "ONLINE orders wait for their payment before the store starts "
+                + "them") @NotNull PaymentMethod paymentMethod
 ) {
 
     PlaceOrderCommand toCommand(AccountId accountId) {

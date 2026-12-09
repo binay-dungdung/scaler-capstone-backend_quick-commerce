@@ -179,9 +179,14 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 String.class))
                 .containsExactly("V1__create_carts.sql");
         assertThat(jdbc.queryForList(
-                "SELECT script FROM ordering.flyway_schema_history WHERE version IS NOT NULL AND success",
-                String.class))
-                .containsExactly("V1__create_checkouts_and_orders.sql");
+                "SELECT script FROM ordering.flyway_schema_history WHERE version IS NOT NULL AND success "
+                        + "ORDER BY installed_rank", String.class))
+                .containsExactly("V1__create_checkouts_and_orders.sql", "V2__add_online_payment.sql");
+        assertThat(jdbc.queryForList(
+                "SELECT script FROM payment.flyway_schema_history WHERE version IS NOT NULL AND success "
+                        + "ORDER BY installed_rank", String.class))
+                .containsExactly("V1__create_payments.sql", "V2__add_payment_gateway.sql",
+                        "V3__add_stripe_gateway.sql", "V4__add_first_gateway_call.sql");
     }
 
     @Test

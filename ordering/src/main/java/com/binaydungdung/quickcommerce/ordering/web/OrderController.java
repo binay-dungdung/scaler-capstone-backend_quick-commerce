@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce.ordering.web;
 
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
+import com.binaydungdung.quickcommerce.ordering.api.OrderPaymentFailure;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderFailure;
 import com.binaydungdung.quickcommerce.ordering.api.PlacedOrder;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
 import java.security.Principal;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -36,6 +38,7 @@ public class OrderController {
     public static final String ORDERS_PATH = "/api/v1/orders";
     public static final String ORDER_PATH = "/api/v1/orders/{orderId}";
     public static final String CANCEL_PATH = "/api/v1/orders/{orderId}/cancel";
+    public static final String PAYMENT_PATH = "/api/v1/orders/{orderId}/payment";
 
     /** Every path of this controller, for the server's security rules. */
     public static final String[] ALL_PATHS = {ORDERS_PATH, ORDERS_PATH + "/**"};
@@ -49,9 +52,13 @@ public class OrderController {
     @PostMapping(ORDERS_PATH)
     @Operation(summary = "Place an order from my checkout",
         description = """
-            The order is CONFIRMED and keeps the checkout's prices, and my cart is emptied. A checkout becomes at most \
-            one order: sending the same checkoutId again answers 200 with that order, so a request whose answer was \
-            lost can be sent again safely.""")
+            The order keeps the checkout's prices, and my cart is emptied. Cash on delivery is CONFIRMED at once. An \
+            ONLINE order is PAYMENT_PENDING and comes with its payment: the app opens the gateway's checkout screen \
+            with payment.gateway and payment.gatewayOrderId. Once the gateway captures the money the order is \
+            CONFIRMED; when nobody pays by payment.payBy it is CANCELLED and its items go back to the store. If no \
+            gateway could be reached, payment.gatewayOrderId is null and POST /api/v1/orders/{orderId}/payment tries \
+            again. A checkout becomes at most one order: sending the same checkoutId again answers 200 with that \
+            order, so a request whose answer was lost can be sent again safely.""")
     @ApiResponse(responseCode = "201", description = "The new order")
     @ApiResponse(responseCode = "200", description = "The checkout had already become this order")
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
@@ -95,8 +102,8 @@ public class OrderController {
     @PostMapping(CANCEL_PATH)
     @Operation(summary = "Cancel one of my orders",
         description = """
-            Possible until the store starts picking it; its items go back to the store. Cancelling a cancelled order \
-            answers 200 with it.""")
+            Possible until the store starts picking it; its items go back to the store. An ONLINE order that is not \
+            paid yet has its payment cancelled too. Cancelling a cancelled order answers 200 with it.""")
     @ApiResponse(responseCode = "200", description = "The cancelled order")
     @ApiResponse(responseCode = "403", description = "The caller is not a customer", content = @Content)
     @ApiResponse(responseCode = "404", description = "ORDER_NOT_FOUND",
@@ -108,6 +115,27 @@ public class OrderController {
         return orderService.cancelOrder(accountId(principal), new OrderId(orderId)).fold(
                 order -> ok(OrderResponse.of(order)),
                 OrderProblems::of);
+    }
+
+    @PostMapping(PAYMENT_PATH)
+    @Operation(summary = "Open the payment of one of my orders at the gateway",
+        description = """
+            For a PAYMENT_PENDING order whose payment.gatewayOrderId is null because no gateway could be reached. An \
+            order that already has its gateway order answers 200 with it, so this is safe to send again.""")
+    @ApiResponse(responseCode = "200", description = "The order, with payment.gateway and payment.gatewayOrderId")
+    @ApiResponse(responseCode = "403", description = "The caller is not a customer", content = @Content)
+    @ApiResponse(responseCode = "404", description = "ORDER_NOT_FOUND",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    @ApiResponse(responseCode = "409", description = """
+        ORDER_NOT_AWAITING_PAYMENT, with the order's status: it is paid on delivery, already paid or cancelled; \
+        PAYMENT_TIME_RAN_OUT: the order is confirmed if the gateway did take the money, and cancelled otherwise.""",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    @ApiResponse(responseCode = "503", description = "PAYMENT_GATEWAY_UNAVAILABLE: try again shortly",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    public ResponseEntity<?> startPayment(Principal principal, @PathVariable UUID orderId) {
+        return orderService.startPayment(accountId(principal), new OrderId(orderId)).fold(
+                order -> ok(OrderResponse.of(order)),
+                OrderController::problem);
     }
 
     private static ResponseEntity<OrderResponse> ok(OrderResponse order) {
@@ -140,6 +168,27 @@ public class OrderController {
         if (failure instanceof PlaceOrderFailure.CheckoutReplaced) {
             return Problems.of(HttpStatus.CONFLICT, "CHECKOUT_REPLACED",
                     "A newer checkout replaced this one; place the order from that one");
+        }
+        throw new IllegalStateException("No response defined for " + failure.getClass().getName());
+    }
+
+    private static ResponseEntity<?> problem(OrderPaymentFailure failure) {
+        if (failure instanceof OrderPaymentFailure.OrderNotFound) {
+            return OrderProblems.notFound();
+        }
+        if (failure instanceof OrderPaymentFailure.NotAwaitingPayment notAwaiting) {
+            return Problems.of(HttpStatus.CONFLICT, "ORDER_NOT_AWAITING_PAYMENT",
+                    "The order is " + notAwaiting.status() + " and does not wait for a payment",
+                    Map.of("status", notAwaiting.status()));
+        }
+        if (failure instanceof OrderPaymentFailure.PaymentTimeRanOut) {
+            return Problems.of(HttpStatus.CONFLICT, "PAYMENT_TIME_RAN_OUT",
+                    "The time to pay for the order ran out");
+        }
+        if (failure instanceof OrderPaymentFailure.GatewayUnavailable) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "5")
+                    .body(Problems.of(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_GATEWAY_UNAVAILABLE",
+                            "No payment gateway can be reached now; try again shortly").getBody());
         }
         throw new IllegalStateException("No response defined for " + failure.getClass().getName());
     }

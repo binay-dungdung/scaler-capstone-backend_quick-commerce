@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,6 +18,18 @@ import java.util.UUID;
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
     Optional<Payment> findByOrderId(UUID orderId);
+
+    List<Payment> findByOrderIdIn(Collection<UUID> orderIds);
+
+    /**
+     * Records that a gateway is about to be asked to open an order for the payment, and returns 1 only to the first
+     * caller ever. Two calls at the same moment are made one after the other on the row, so exactly one gets 1.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            UPDATE payment.payments SET first_gateway_call_at = :now
+            WHERE id = :id AND first_gateway_call_at IS NULL""")
+    int markFirstGatewayCall(@Param("id") UUID id, @Param("now") Instant now);
 
     /** Reads the payment and locks its row until the transaction ends. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

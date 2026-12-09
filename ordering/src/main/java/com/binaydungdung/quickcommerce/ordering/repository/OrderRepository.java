@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.ordering.repository;
 
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
+import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.ordering.domain.Order;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
@@ -18,6 +19,13 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     Optional<Order> findByCheckoutIdAndAccountId(UUID checkoutId, UUID accountId);
 
     Optional<Order> findByIdAndAccountId(UUID id, UUID accountId);
+
+    /**
+     * How the account's order is paid, read without loading the order: an order read here would stay in the
+     * persistence context with the status it had before a later lockById waited for another transaction.
+     */
+    @Query("select o.paymentMethod from Order o where o.id = :id and o.accountId = :accountId")
+    Optional<PaymentMethod> findPaymentMethod(@Param("id") UUID id, @Param("accountId") UUID accountId);
 
     /** Reads the order and locks its row until the transaction ends, so status changes never overwrite each other. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

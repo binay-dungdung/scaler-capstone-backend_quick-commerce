@@ -43,6 +43,32 @@ class OrderTest {
     }
 
     @Test
+    void anOnlineOrderWaitsForItsPaymentAndOnlyItsPaymentConfirmsOrCancelsIt() {
+        Order order = Order.place(open(milk(1)), PaymentMethod.ONLINE, NOW);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAYMENT_PENDING);
+        assertThat(order.isPaidOnline()).isTrue();
+        assertThat(order.getHistory()).extracting(StatusChange::getStatus).containsExactly(OrderStatus.PAYMENT_PENDING);
+        assertThat(order.canMoveTo(OrderStatus.CONFIRMED)).isTrue();
+        assertThat(order.canMoveTo(OrderStatus.CANCELLED)).isTrue();
+        assertThat(order.canMoveTo(OrderStatus.PICKING)).isFalse();
+
+        order.moveTo(OrderStatus.CONFIRMED, LATER);
+
+        assertThat(order.getHistory()).extracting(StatusChange::getStatus, StatusChange::getChangedAt)
+                .containsExactly(tuple(OrderStatus.PAYMENT_PENDING, NOW), tuple(OrderStatus.CONFIRMED, LATER));
+        assertThat(order.canMoveTo(OrderStatus.PAYMENT_PENDING)).isFalse();
+    }
+
+    @Test
+    void anOrderPaidOnDeliveryNeverWaitsForAPayment() {
+        Order order = Order.place(open(milk(1)), PaymentMethod.CASH_ON_DELIVERY, NOW);
+
+        assertThat(order.isPaidOnline()).isFalse();
+        assertThat(order.canMoveTo(OrderStatus.PAYMENT_PENDING)).isFalse();
+    }
+
+    @Test
     void anOrderMovesForwardOneStepAtATimeAndKeepsItsHistory() {
         Order order = Order.place(open(milk(1)), PaymentMethod.CASH_ON_DELIVERY, NOW);
 

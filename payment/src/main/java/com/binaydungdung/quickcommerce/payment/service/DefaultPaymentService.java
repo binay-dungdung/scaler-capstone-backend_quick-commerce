@@ -39,6 +39,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -91,7 +92,9 @@ public class DefaultPaymentService implements PaymentService {
      * reported later by that gateway's webhook, so neither ever leads to another gateway.
      *
      * <p>When no gateway can open the order, the payment stays without a gateway order and the next call tries again.
-     * A call that timed out may still have opened an order, so a retry asks each gateway for one before opening one.
+     * A call that timed out may still have opened an order, so every call but the first asks each gateway for one
+     * before opening one. The first call is the one that marked the payment's first gateway call, which also covers a
+     * payment that createPayment saved earlier.
      * An order a gateway opened in a call that timed out, while another gateway took the payment, is never shown to
      * the customer, so it cannot be paid.
      */
@@ -107,7 +110,7 @@ public class DefaultPaymentService implements PaymentService {
         List<PaymentGateway> candidates = gateways.forNewPayments();
         for (int i = 0; i < candidates.size(); i++) {
             PaymentGateway gateway = candidates.get(i);
-            Optional<GatewayOrder> gatewayOrder = openOrder(gateway, payment, saved.isNew());
+            Optional<GatewayOrder> gatewayOrder = openOrder(gateway, payment, saved.firstCall());
             if (gatewayOrder.isPresent()) {
                 if (i > 0) {
                     startedOnFallback(gateway.name()).increment();
@@ -120,10 +123,10 @@ public class DefaultPaymentService implements PaymentService {
     }
 
     /** The gateway order the gateway opened for the payment, or empty when the gateway cannot be used now. */
-    private Optional<GatewayOrder> openOrder(PaymentGateway gateway, Payment payment, boolean isNew) {
+    private Optional<GatewayOrder> openOrder(PaymentGateway gateway, Payment payment, boolean firstCall) {
         PaymentId paymentId = new PaymentId(payment.getId());
         try {
-            Optional<GatewayOrder> openedEarlier = isNew ? Optional.empty() : gateway.findOrder(paymentId);
+            Optional<GatewayOrder> openedEarlier = firstCall ? Optional.empty() : gateway.findOrder(paymentId);
             return Optional.of(openedEarlier.isPresent() ? openedEarlier.get()
                     : gateway.createOrder(paymentId, payment.getAmount()));
         } catch (CircuitOpenException e) {
@@ -162,8 +165,29 @@ public class DefaultPaymentService implements PaymentService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PaymentDetails createPayment(StartPaymentCommand command) {
+        Optional<Payment> existing = payments.findByOrderId(command.orderId());
+        if (existing.isPresent()) {
+            return details(requireSame(existing.get(), command));
+        }
+        Payment payment = newPayment(command);
+        payments.save(payment);
+        logStarted(payment);
+        return details(payment);
+    }
+
+    @Override
     public Optional<PaymentDetails> findByOrderId(UUID orderId) {
         return payments.findByOrderId(orderId).map(DefaultPaymentService::details);
+    }
+
+    @Override
+    public List<PaymentDetails> findByOrderIds(Collection<UUID> orderIds) {
+        if (orderIds.isEmpty()) {
+            return List.of();
+        }
+        return payments.findByOrderIdIn(orderIds).stream().map(DefaultPaymentService::details).toList();
     }
 
     @Override
@@ -293,33 +317,51 @@ public class DefaultPaymentService implements PaymentService {
         return GatewayEventOutcome.APPLIED;
     }
 
-    /** The order's payment, saved now if it has none, and whether this call saved it. */
+    /**
+     * The order's payment, saved now if it has none, and whether this call is the first to send it to a gateway. A
+     * payment that is paid, ended or already has a gateway order needs no gateway call, so it is not marked.
+     */
     private Saved findOrSave(StartPaymentCommand command) {
         Saved saved = transactions.execute(status -> {
             Optional<Payment> existing = payments.findByOrderId(command.orderId());
             if (existing.isPresent()) {
-                return new Saved(requireSame(existing.get(), command), false);
+                return markFirstCall(requireSame(existing.get(), command));
             }
-            Instant now = clock.instant();
-            Payment payment = Payment.start(command.orderId(), command.accountId().value(), command.amount(), now,
-                    now.plus(payWithin));
+            Payment payment = newPayment(command);
             try {
                 payments.saveAndFlush(payment);
             } catch (DataIntegrityViolationException anotherRequestWon) {
                 status.setRollbackOnly();
                 return null;
             }
-            log.info("Payment {} of order {} started for {} {}", payment.getId(), command.orderId(),
-                    command.amount().amount(), command.amount().currency());
-            return new Saved(payment, true);
+            logStarted(payment);
+            return markFirstCall(payment);
         });
         return saved != null ? saved : readExisting(command);
     }
 
     /** The request that saved the order's payment at the same moment won; its payment is the order's. */
     private Saved readExisting(StartPaymentCommand command) {
-        return transactions.execute(status -> new Saved(
-                requireSame(payments.findByOrderId(command.orderId()).orElseThrow(), command), false));
+        return transactions.execute(status ->
+                markFirstCall(requireSame(payments.findByOrderId(command.orderId()).orElseThrow(), command)));
+    }
+
+    private Saved markFirstCall(Payment payment) {
+        if (payment.getGatewayOrderId() != null || !payment.isPending()) {
+            return new Saved(payment, false);
+        }
+        return new Saved(payment, payments.markFirstGatewayCall(payment.getId(), clock.instant()) == 1);
+    }
+
+    private Payment newPayment(StartPaymentCommand command) {
+        Instant now = clock.instant();
+        return Payment.start(command.orderId(), command.accountId().value(), command.amount(), now,
+                now.plus(payWithin));
+    }
+
+    private static void logStarted(Payment payment) {
+        log.info("Payment {} of order {} started for {} {}", payment.getId(), payment.getOrderId(),
+                payment.getAmount().amount(), payment.getAmount().currency());
     }
 
     /** An order is paid once, by its customer, for one amount; anything else is a bug in the caller. */
@@ -343,8 +385,8 @@ public class DefaultPaymentService implements PaymentService {
                 payment.getLastFailureReason(), payment.getCreatedAt(), payment.getExpiresAt(), payment.getPaidAt());
     }
 
-    /** isNew is true when this call saved the payment, so no gateway order can have been opened for it yet. */
-    private record Saved(Payment payment, boolean isNew) {
+    /** firstCall is true when no gateway was asked to open an order for the payment before this call. */
+    private record Saved(Payment payment, boolean firstCall) {
     }
 
     public enum ExpiryOutcome {

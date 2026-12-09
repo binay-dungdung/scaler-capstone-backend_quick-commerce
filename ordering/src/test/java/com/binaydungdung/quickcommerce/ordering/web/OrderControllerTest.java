@@ -9,6 +9,7 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderItemDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderPage;
+import com.binaydungdung.quickcommerce.ordering.api.OrderPaymentFailure;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChange;
@@ -16,6 +17,10 @@ import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderCommand;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderFailure;
 import com.binaydungdung.quickcommerce.ordering.api.PlacedOrder;
+import com.binaydungdung.quickcommerce.payment.api.GatewayName;
+import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
+import com.binaydungdung.quickcommerce.payment.api.PaymentId;
+import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import org.junit.jupiter.api.Test;
@@ -62,7 +67,15 @@ class OrderControllerTest {
             new OrderId(UUID.fromString("9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a")), STORE, OrderStatus.CONFIRMED,
             List.of(new OrderItemDetails(MILK, "Toned Milk", "500 ml", 2, rupees("27"), rupees("54"))),
             rupees("54"), PaymentMethod.CASH_ON_DELIVERY, HOME, PLACED_AT,
-            List.of(new OrderStatusChange(OrderStatus.CONFIRMED, PLACED_AT)));
+            List.of(new OrderStatusChange(OrderStatus.CONFIRMED, PLACED_AT)), null);
+    private static final OrderId ONLINE_ID = new OrderId(UUID.fromString("5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b"));
+    private static final PaymentDetails PAYMENT = new PaymentDetails(
+            new PaymentId(UUID.fromString("7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d")), ONLINE_ID.value(), BINAY,
+            rupees("54"), PaymentStatus.PENDING, GatewayName.RAZORPAY, "order_IluGWxBm9U8zJ8", null, 1,
+            "Card declined by the bank", PLACED_AT, PLACED_AT.plusSeconds(600), null);
+    private static final OrderDetails ONLINE_ORDER = new OrderDetails(ONLINE_ID, STORE, OrderStatus.PAYMENT_PENDING,
+            ORDER.items(), rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
+            List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT)), PAYMENT);
 
     @Autowired
     private MockMvc mockMvc;
@@ -88,13 +101,62 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.paymentMethod").value("CASH_ON_DELIVERY"))
                 .andExpect(jsonPath("$.deliveryAddress.address").value(HOME.text()))
                 .andExpect(jsonPath("$.placedAt").value("2026-12-05T04:32:00Z"))
-                .andExpect(jsonPath("$.history[0].status").value("CONFIRMED"));
+                .andExpect(jsonPath("$.history[0].status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.payment").doesNotExist());
         mockMvc.perform(placeOrder())
                 .andExpect(status().isOk())
                 .andExpect(header().doesNotExist(HttpHeaders.LOCATION))
                 .andExpect(jsonPath("$.id").value(id));
         verify(orderService, times(2))
                 .placeOrder(new PlaceOrderCommand(BINAY, CHECKOUT, PaymentMethod.CASH_ON_DELIVERY));
+    }
+
+    @Test
+    void anOnlineOrderComesWithWhatTheAppNeedsToOpenTheGatewaysCheckoutScreen() throws Exception {
+        when(orderService.placeOrder(any())).thenReturn(Result.success(new PlacedOrder(ONLINE_ORDER, true)));
+
+        mockMvc.perform(post("/api/v1/orders").principal(CALLER)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"checkoutId": "%s", "paymentMethod": "ONLINE"}""".formatted(CHECKOUT.value())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PAYMENT_PENDING"))
+                .andExpect(jsonPath("$.paymentMethod").value("ONLINE"))
+                .andExpect(jsonPath("$.payment.status").value("PENDING"))
+                .andExpect(jsonPath("$.payment.amount.amount").value(54.00))
+                .andExpect(jsonPath("$.payment.gateway").value("RAZORPAY"))
+                .andExpect(jsonPath("$.payment.gatewayOrderId").value("order_IluGWxBm9U8zJ8"))
+                .andExpect(jsonPath("$.payment.payBy").value("2026-12-05T04:42:00Z"))
+                .andExpect(jsonPath("$.payment.failedAttempts").value(1))
+                .andExpect(jsonPath("$.payment.lastFailureReason").value("Card declined by the bank"))
+                .andExpect(jsonPath("$.payment.id").doesNotExist())
+                .andExpect(jsonPath("$.payment.accountId").doesNotExist());
+        verify(orderService).placeOrder(new PlaceOrderCommand(BINAY, CHECKOUT, PaymentMethod.ONLINE));
+    }
+
+    @Test
+    void startingAnOrdersPaymentAnswersWithTheOrderOrSaysWhyItCannot() throws Exception {
+        when(orderService.startPayment(BINAY, ONLINE_ID))
+                .thenReturn(Result.success(ONLINE_ORDER))
+                .thenReturn(Result.failure(new OrderPaymentFailure.OrderNotFound(ONLINE_ID)))
+                .thenReturn(Result.failure(new OrderPaymentFailure.NotAwaitingPayment(ONLINE_ID,
+                        OrderStatus.CONFIRMED)))
+                .thenReturn(Result.failure(new OrderPaymentFailure.PaymentTimeRanOut(ONLINE_ID)))
+                .thenReturn(Result.failure(new OrderPaymentFailure.GatewayUnavailable(ONLINE_ID)));
+
+        mockMvc.perform(startPayment()).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.payment.gatewayOrderId").value("order_IluGWxBm9U8zJ8"));
+        mockMvc.perform(startPayment()).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+        mockMvc.perform(startPayment()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_AWAITING_PAYMENT"))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+        mockMvc.perform(startPayment()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_TIME_RAN_OUT"));
+        mockMvc.perform(startPayment()).andExpect(status().isServiceUnavailable())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "5"))
+                .andExpect(jsonPath("$.code").value("PAYMENT_GATEWAY_UNAVAILABLE"));
     }
 
     @Test
@@ -165,6 +227,10 @@ class OrderControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"checkoutId": "%s", "paymentMethod": "CASH_ON_DELIVERY"}""".formatted(CHECKOUT.value()));
+    }
+
+    private static MockHttpServletRequestBuilder startPayment() {
+        return post("/api/v1/orders/{orderId}/payment", ONLINE_ID.value()).principal(CALLER);
     }
 
     private static MockHttpServletRequestBuilder changeStatus(String status) {
