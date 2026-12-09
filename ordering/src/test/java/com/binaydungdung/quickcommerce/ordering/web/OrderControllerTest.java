@@ -18,6 +18,7 @@ import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderCommand;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderFailure;
 import com.binaydungdung.quickcommerce.ordering.api.PlacedOrder;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
+import com.binaydungdung.quickcommerce.payment.api.PaymentCheckout;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
@@ -76,7 +77,8 @@ class OrderControllerTest {
     private static final PaymentDetails PAYMENT = new PaymentDetails(
             new PaymentId(UUID.fromString("7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d")), ONLINE_ID.value(), BINAY,
             rupees("54"), PaymentStatus.PENDING, GatewayName.RAZORPAY, "order_IluGWxBm9U8zJ8", null, 1,
-            "Card declined by the bank", PLACED_AT, PLACED_AT.plusSeconds(600), null, null);
+            "Card declined by the bank", PLACED_AT, PLACED_AT.plusSeconds(600), null, null,
+            new PaymentCheckout(GatewayName.RAZORPAY, "order_IluGWxBm9U8zJ8", "rzp_test_1DP5mmOlF5G5ag", null));
     private static final OrderDetails ONLINE_ORDER = new OrderDetails(ONLINE_ID, STORE, OrderStatus.PAYMENT_PENDING,
             ORDER.items(), rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
             List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT)), PAYMENT);
@@ -133,10 +135,51 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.payment.payBy").value("2026-12-05T04:42:00Z"))
                 .andExpect(jsonPath("$.payment.failedAttempts").value(1))
                 .andExpect(jsonPath("$.payment.lastFailureReason").value("Card declined by the bank"))
+                .andExpect(jsonPath("$.payment.checkout.gateway").value("RAZORPAY"))
+                .andExpect(jsonPath("$.payment.checkout.orderId").value("order_IluGWxBm9U8zJ8"))
+                .andExpect(jsonPath("$.payment.checkout.key").value("rzp_test_1DP5mmOlF5G5ag"))
+                .andExpect(jsonPath("$.payment.checkout.clientSecret").doesNotExist())
                 .andExpect(jsonPath("$.payment.id").doesNotExist())
                 .andExpect(jsonPath("$.payment.accountId").doesNotExist())
                 .andExpect(jsonPath("$.payment.refund").doesNotExist());
         verify(orderService).placeOrder(new PlaceOrderCommand(BINAY, CHECKOUT, PaymentMethod.ONLINE));
+    }
+
+    @Test
+    void aStripePaymentGivesTheCustomerItsPublishableKeyAndClientSecretButNeverTheStore() throws Exception {
+        String clientSecret = "pi_3MtwBwLkdIwHu7ix28a3tqPa_secret_YrKJUKribcBjcG8HVhfZluoGH";
+        PaymentDetails atStripe = new PaymentDetails(PAYMENT.id(), ONLINE_ID.value(), BINAY, rupees("54"),
+                PaymentStatus.PENDING, GatewayName.STRIPE, "pi_3MtwBwLkdIwHu7ix28a3tqPa", null, 0, null, PLACED_AT,
+                PLACED_AT.plusSeconds(600), null, null, new PaymentCheckout(GatewayName.STRIPE,
+                "pi_3MtwBwLkdIwHu7ix28a3tqPa", "pk_test_TYooMQauvdEDq54NiTphI7jx", clientSecret));
+        OrderDetails order = new OrderDetails(ONLINE_ID, STORE, OrderStatus.PAYMENT_PENDING, ORDER.items(),
+                rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
+                List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT)), atStripe);
+        when(orderService.findOrder(BINAY, ONLINE_ID)).thenReturn(Optional.of(order));
+        when(orderService.startPayment(BINAY, ONLINE_ID)).thenReturn(Result.success(order));
+        when(orderService.listOrders(BINAY, new Paging(0, 20))).thenReturn(new OrderPage(List.of(order), 0, 20,
+                false));
+        when(orderService.listStoreOrders(STORE, OrderStatus.PAYMENT_PENDING, new Paging(0, 20)))
+                .thenReturn(new OrderPage(List.of(order), 0, 20, false));
+
+        mockMvc.perform(get("/api/v1/orders/{orderId}", ONLINE_ID.value()).principal(CALLER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payment.gateway").value("STRIPE"))
+                .andExpect(jsonPath("$.payment.checkout.gateway").value("STRIPE"))
+                .andExpect(jsonPath("$.payment.checkout.orderId").value("pi_3MtwBwLkdIwHu7ix28a3tqPa"))
+                .andExpect(jsonPath("$.payment.checkout.key").value("pk_test_TYooMQauvdEDq54NiTphI7jx"))
+                .andExpect(jsonPath("$.payment.checkout.clientSecret").value(clientSecret));
+        mockMvc.perform(startPayment()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.payment.checkout.clientSecret").value(clientSecret));
+        mockMvc.perform(get("/api/v1/orders").principal(CALLER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders[0].payment.gatewayOrderId").value("pi_3MtwBwLkdIwHu7ix28a3tqPa"))
+                .andExpect(jsonPath("$.orders[0].payment.checkout").doesNotExist());
+        mockMvc.perform(get("/api/v1/admin/orders").param("storeId", STORE.value().toString())
+                        .param("status", "PAYMENT_PENDING"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders[0].payment.gateway").value("STRIPE"))
+                .andExpect(jsonPath("$.orders[0].payment.checkout").doesNotExist());
     }
 
     @Test
@@ -147,7 +190,8 @@ class OrderControllerTest {
                 GatewayName.RAZORPAY, "rfnd_FP8QHiV938haTz", 1, 1, null, null, cancelledAt, null, null);
         PaymentDetails paid = new PaymentDetails(PAYMENT.id(), ONLINE_ID.value(), BINAY, rupees("54"),
                 PaymentStatus.PAID, GatewayName.RAZORPAY, "order_IluGWxBm9U8zJ8", "pay_29QQoUBi66xm2f", 1,
-                "Card declined by the bank", PLACED_AT, PLACED_AT.plusSeconds(600), PLACED_AT.plusSeconds(60), refund);
+                "Card declined by the bank", PLACED_AT, PLACED_AT.plusSeconds(600), PLACED_AT.plusSeconds(60), refund,
+                null);
         OrderDetails cancelled = new OrderDetails(ONLINE_ID, STORE, OrderStatus.CANCELLED, ORDER.items(),
                 rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
                 List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT),
@@ -164,7 +208,8 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.payment.refund.requestedAt").value("2026-12-05T04:37:00Z"))
                 .andExpect(jsonPath("$.payment.refund.refundedAt").doesNotExist())
                 .andExpect(jsonPath("$.payment.refund.gatewayRefundId").doesNotExist())
-                .andExpect(jsonPath("$.payment.refund.id").doesNotExist());
+                .andExpect(jsonPath("$.payment.refund.id").doesNotExist())
+                .andExpect(jsonPath("$.payment.checkout").doesNotExist());
     }
 
     @Test

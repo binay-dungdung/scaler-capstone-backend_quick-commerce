@@ -24,9 +24,11 @@ class StripePaymentGatewayTest {
     private static final String SECRET_KEY = "sk_test_4eC39HqLyjWDarjtT1zdp7dc";
     private static final String API_VERSION = "2026-11-18.endive";
     private static final PaymentId PAYMENT_ID = new PaymentId(UUID.fromString("5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c"));
+    private static final String CLIENT_SECRET = "pi_3MtwBwLkdIwHu7ix28a3tqPa_secret_YrKJUKribcBjcG8HVhfZluoGH";
     private static final String SUCCEEDED = """
             {"id": "pi_3MtwBwLkdIwHu7ix28a3tqPa", "object": "payment_intent", "amount": 14950,
              "amount_received": 14950, "currency": "inr", "status": "succeeded",
+             "client_secret": "pi_3MtwBwLkdIwHu7ix28a3tqPa_secret_YrKJUKribcBjcG8HVhfZluoGH",
              "latest_charge": "ch_3MtwBwLkdIwHu7ix28a3tqPb", "last_payment_error": null,
              "metadata": {"payment_id": "5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c"}}""";
 
@@ -55,7 +57,8 @@ class StripePaymentGatewayTest {
         GatewayOrder order = gateway.createOrder(PAYMENT_ID, rupees("149.50"));
 
         assertThat(gateway.name()).isEqualTo(GatewayName.STRIPE);
-        assertThat(order).isEqualTo(new GatewayOrder("pi_3MtwBwLkdIwHu7ix28a3tqPa"));
+        assertThat(order).isEqualTo(new GatewayOrder("pi_3MtwBwLkdIwHu7ix28a3tqPa", CLIENT_SECRET));
+        assertThat(order.toString()).doesNotContain(CLIENT_SECRET);
         FakeStripe.Request request = stripe.lastRequest();
         assertThat(request.method()).isEqualTo("POST");
         assertThat(request.uri()).isEqualTo("/v1/payment_intents");
@@ -80,6 +83,65 @@ class StripePaymentGatewayTest {
 
         assertThat(stripe.lastRequest().header("Idempotency-Key")).isEqualTo(first);
         assertThat(gateway.findOrder(PAYMENT_ID)).isEmpty();
+    }
+
+    @Test
+    void aPaymentIntentAnsweredWithoutItsClientSecretCannotBePaidSoTheGatewayIsUnavailable() {
+        stripe.answer(200, """
+                {"id": "pi_3MtwBwLkdIwHu7ix28a3tqPa", "amount": 14950, "amount_received": 0, "currency": "inr",
+                 "status": "requires_payment_method", "client_secret": null}""");
+
+        assertThatThrownBy(() -> gateway.createOrder(PAYMENT_ID, rupees("149.50")))
+                .isInstanceOf(GatewayUnavailableException.class)
+                .hasMessageContaining("without its client secret");
+    }
+
+    @Test
+    void closingAnOrderCancelsThePaymentIntentAsAbandoned() {
+        stripe.answer(200, """
+                {"id": "pi_3MtwBwLkdIwHu7ix28a3tqPa", "object": "payment_intent", "status": "canceled",
+                 "cancellation_reason": "abandoned"}""");
+
+        gateway.closeOrder("pi_3MtwBwLkdIwHu7ix28a3tqPa");
+
+        FakeStripe.Request request = stripe.lastRequest();
+        assertThat(request.method()).isEqualTo("POST");
+        assertThat(request.uri()).isEqualTo("/v1/payment_intents/pi_3MtwBwLkdIwHu7ix28a3tqPa/cancel");
+        assertThat(request.header("Authorization")).isEqualTo("Bearer " + SECRET_KEY);
+        assertThat(request.header("Stripe-Version")).isEqualTo(API_VERSION);
+        assertThat(request.form()).containsEntry("cancellation_reason", "abandoned");
+    }
+
+    @Test
+    void aPaymentIntentThatIsAlreadyCanceledOrSucceededIsLeftAsItIs() {
+        stripe.answer(400, """
+                {"error": {"type": "invalid_request_error", "code": "payment_intent_unexpected_state",
+                 "message": "You cannot cancel this PaymentIntent because it has a status of succeeded."}}""");
+
+        gateway.closeOrder("pi_3MtwBwLkdIwHu7ix28a3tqPa");
+
+        assertThat(stripe.lastRequest().uri()).isEqualTo("/v1/payment_intents/pi_3MtwBwLkdIwHu7ix28a3tqPa/cancel");
+    }
+
+    @Test
+    void aPaymentIntentThatCannotBeCancelledForAnotherReasonIsTriedAgainLater() {
+        stripe.answer(404, """
+                {"error": {"type": "invalid_request_error", "code": "resource_missing",
+                 "message": "No such payment_intent: 'pi_1'"}}""");
+        assertThatThrownBy(() -> gateway.closeOrder("pi_1"))
+                .isInstanceOf(GatewayUnavailableException.class)
+                .hasMessageContaining("HTTP 404");
+
+        stripe.answer(400, """
+                {"error": {"type": "invalid_request_error", "code": "parameter_invalid_empty"}}""");
+        assertThatThrownBy(() -> gateway.closeOrder("pi_1"))
+                .isInstanceOf(GatewayUnavailableException.class)
+                .hasMessageContaining("HTTP 400");
+
+        stripe.answer(500, "not json");
+        assertThatThrownBy(() -> gateway.closeOrder("pi_1"))
+                .isInstanceOf(GatewayUnavailableException.class)
+                .hasMessageContaining("HTTP 500");
     }
 
     @Test

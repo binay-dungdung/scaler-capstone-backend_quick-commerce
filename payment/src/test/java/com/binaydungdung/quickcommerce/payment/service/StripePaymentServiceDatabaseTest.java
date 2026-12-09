@@ -6,6 +6,7 @@ import com.binaydungdung.quickcommerce.payment.TestPostgres;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
+import com.binaydungdung.quickcommerce.payment.api.PaymentCheckout;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
@@ -68,6 +69,7 @@ class StripePaymentServiceDatabaseTest {
         registry.add("payment.stripe.enabled", () -> "true");
         registry.add("payment.stripe.base-url", () -> "http://127.0.0.1:9");
         registry.add("payment.stripe.secret-key", () -> "sk_test_databasetests");
+        registry.add("payment.stripe.publishable-key", () -> "pk_test_databasetests");
         registry.add("payment.stripe.webhook-secret", () -> TestPayments.STRIPE_WEBHOOK_SECRET);
     }
 
@@ -96,6 +98,24 @@ class StripePaymentServiceDatabaseTest {
         assertThat(paid.status()).isEqualTo(PaymentStatus.PAID);
         assertThat(paid.gatewayPaymentId()).isEqualTo("ch_" + command.orderId());
         assertThat(listener.heardAbout(command.orderId())).containsExactly("PAID " + command.orderId());
+    }
+
+    @Test
+    void theAppGetsThePublishableKeyAndTheClientSecretToPayThePaymentIntentUntilItIsPaid() {
+        StartPaymentCommand command = newOrderPayment("149.50");
+        String clientSecret = "pi_" + command.orderId() + "_secret_YrKJUKribcBjcG8HVhfZluoGH";
+        when(stripe.createOrder(any(), any())).thenReturn(new GatewayOrder("pi_" + command.orderId(), clientSecret));
+
+        PaymentDetails payment = started(paymentService.startPayment(command));
+        PaymentDetails readAgain = paymentService.findByOrderId(command.orderId()).orElseThrow();
+        paymentService.recordGatewayEvent(GatewayName.STRIPE, new GatewayEvent.PaymentCaptured(newEventId(),
+                payment.gatewayOrderId(), "ch_" + command.orderId(), rupees("149.50")));
+
+        assertThat(payment.checkout()).isEqualTo(new PaymentCheckout(GatewayName.STRIPE, "pi_" + command.orderId(),
+                "pk_test_databasetests", clientSecret));
+        assertThat(readAgain.checkout()).isEqualTo(payment.checkout());
+        assertThat(payment.toString()).doesNotContain(clientSecret);
+        assertThat(paymentService.findByOrderId(command.orderId()).orElseThrow().checkout()).isNull();
     }
 
     @Test

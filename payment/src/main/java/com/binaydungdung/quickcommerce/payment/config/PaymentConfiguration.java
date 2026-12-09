@@ -12,6 +12,7 @@ import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignatur
 import com.binaydungdung.quickcommerce.payment.security.StripeWebhookSignature;
 import com.binaydungdung.quickcommerce.payment.service.DefaultPaymentService;
 import com.binaydungdung.quickcommerce.payment.service.DefaultRefundService;
+import com.binaydungdung.quickcommerce.payment.service.GatewayOrderCloser;
 import com.binaydungdung.quickcommerce.payment.service.PaymentExpiry;
 import com.binaydungdung.quickcommerce.payment.service.RefundSender;
 import io.micrometer.core.instrument.Gauge;
@@ -32,7 +33,8 @@ import java.util.Map;
  * controller has the same condition, so a gateway that is turned off has no webhook path anybody could call.
  */
 @Configuration
-@EnableConfigurationProperties({PaymentProperties.class, RefundProperties.class})
+@EnableConfigurationProperties({PaymentProperties.class, RefundProperties.class,
+        GatewayOrderClosingProperties.class})
 public class PaymentConfiguration {
 
     public static final String SIMULATED_ENABLED = "payment.simulated.enabled";
@@ -114,5 +116,14 @@ public class PaymentConfiguration {
     @Bean
     RefundSender refundSender(DefaultRefundService refunds, PaymentGateways gateways, RefundProperties properties) {
         return new RefundSender(refunds, gateways, properties.batchSize());
+    }
+
+    /** Runs on a schedule only where scheduling is turned on, which is the server. */
+    @Bean
+    GatewayOrderCloser gatewayOrderCloser(DefaultPaymentService payments, PaymentGateways gateways,
+                                          GatewayOrderClosingProperties properties, Clock clock,
+                                          MeterRegistry meters) {
+        return new GatewayOrderCloser(payments, gateways, properties.batchSize(), properties.stopAfter(), clock,
+                meters);
     }
 }

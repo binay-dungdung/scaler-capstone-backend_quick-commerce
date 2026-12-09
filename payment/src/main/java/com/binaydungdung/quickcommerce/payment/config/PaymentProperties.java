@@ -32,7 +32,7 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
         circuitBreaker = circuitBreaker == null ? new CircuitBreaker(null, null) : circuitBreaker;
         simulated = simulated == null ? new Simulated(false, null, null) : simulated;
         razorpay = razorpay == null ? new Razorpay(false, null, null, null, null, null, null) : razorpay;
-        stripe = stripe == null ? new Stripe(false, null, null, null, null, null, null, null) : stripe;
+        stripe = stripe == null ? new Stripe(false, null, null, null, null, null, null, null, null) : stripe;
         if (payWithin.compareTo(Duration.ofMinutes(1)) < 0 || payWithin.compareTo(Duration.ofHours(1)) > 0) {
             throw new IllegalArgumentException("payment.pay-within must be between a minute and an hour");
         }
@@ -70,6 +70,18 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
 
     public boolean isTurnedOn(GatewayName gateway) {
         return isTurnedOn(gateway, simulated, razorpay, stripe);
+    }
+
+    /**
+     * The key the app opens the gateway's checkout screen with: Razorpay's key id or Stripe's publishable key. Both are
+     * meant to be public. The simulated gateway has none, and neither has a gateway that is turned off.
+     */
+    public String publicKey(GatewayName gateway) {
+        return switch (gateway) {
+            case SIMULATED -> null;
+            case RAZORPAY -> razorpay.enabled() ? razorpay.keyId() : null;
+            case STRIPE -> stripe.enabled() ? stripe.publishableKey() : null;
+        };
     }
 
     private static boolean isTurnedOn(GatewayName gateway, Simulated simulated, Razorpay razorpay, Stripe stripe) {
@@ -173,14 +185,16 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
     /**
      * Stripe's secret key comes from its dashboard (Developers, API keys): it starts with sk_test_ in test mode and
      * sk_live_ in live mode, or rk_test_ and rk_live_ for a restricted key, which is the safer choice since it can be
-     * limited to PaymentIntents. The webhook secret, starting with whsec_, is shown on the webhook's page in the
-     * dashboard. Every request asks for apiVersion, so that the answers keep their shape when the account's default
-     * version moves; the webhook in the dashboard is set to the same version, so that events have the same shape too.
-     * Stripe signs "timestamp.body", and a request whose timestamp is further than webhookTolerance from our clock is
+     * limited to PaymentIntents. The publishable key, on the same page, is the one the app opens Stripe's checkout
+     * screen with: it starts with pk_test_ or pk_live_, in the same mode as the secret key. The webhook secret, starting
+     * with whsec_, is shown on the webhook's page in the dashboard. Every request asks for apiVersion, so that the
+     * answers keep their shape when the account's default version moves; the webhook in the dashboard is set to the
+     * same version, so that events have the same shape too. Stripe signs "timestamp.body", and a request whose timestamp is further than webhookTolerance from our clock is
      * refused, as Stripe's own libraries do.
      */
-    public record Stripe(boolean enabled, URI baseUrl, String secretKey, String webhookSecret, String apiVersion,
-                         Duration webhookTolerance, Duration connectTimeout, Duration readTimeout) {
+    public record Stripe(boolean enabled, URI baseUrl, String secretKey, String publishableKey, String webhookSecret,
+                         String apiVersion, Duration webhookTolerance, Duration connectTimeout,
+                         Duration readTimeout) {
 
         public static final String API_VERSION = "2026-11-18.endive";
 
@@ -195,6 +209,11 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
                         || secretKey.startsWith("rk_test_") || secretKey.startsWith("rk_live_"))) {
                     throw new IllegalArgumentException("payment.stripe.secret-key must be set and start with "
                             + "sk_test_, sk_live_, rk_test_ or rk_live_");
+                }
+                String publishablePrefix = secretKey.contains("_test_") ? "pk_test_" : "pk_live_";
+                if (publishableKey == null || !publishableKey.startsWith(publishablePrefix)) {
+                    throw new IllegalArgumentException("payment.stripe.publishable-key must be set and start with "
+                            + publishablePrefix + ", in the same mode as payment.stripe.secret-key");
                 }
                 if (webhookSecret == null || !webhookSecret.startsWith("whsec_")) {
                     throw new IllegalArgumentException("payment.stripe.webhook-secret must start with whsec_");
@@ -219,7 +238,8 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
         @Override
         public String toString() {
             return "Stripe[enabled=" + enabled + ", baseUrl=" + baseUrl + ", testMode=" + testMode()
-                    + ", apiVersion=" + apiVersion + ", webhookTolerance=" + webhookTolerance + "]";
+                    + ", publishableKey=" + publishableKey + ", apiVersion=" + apiVersion
+                    + ", webhookTolerance=" + webhookTolerance + "]";
         }
     }
 

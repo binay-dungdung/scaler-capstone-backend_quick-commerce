@@ -27,6 +27,14 @@ public interface PaymentGateway {
      */
     Optional<GatewayOrder> findOrder(PaymentId paymentId);
 
+    /**
+     * Stops the gateway order from taking money, once our payment ended without being paid. A gateway order that is
+     * already closed, or that the customer paid just now, is left as it is and the call returns normally: money
+     * captured that way reaches us as a capture after the end and goes back as a refund. A gateway that cannot close
+     * its orders does nothing.
+     */
+    void closeOrder(String gatewayOrderId);
+
     /** The captured payment of the gateway order, or empty when the customer has not paid it. */
     Optional<CapturedPayment> findCapturedPayment(String gatewayOrderId);
 

@@ -39,6 +39,10 @@ import java.util.function.Supplier;
  * one. Stripe keeps a key for at least 24 hours, and a payment runs out within an hour, so a retry always falls in that
  * window. Stripe also keeps an answer of 500 for the key, so a payment whose create failed that way stays without a
  * gateway order until it runs out.
+ *
+ * <p>The app pays a PaymentIntent with its client secret, which comes back when it is created, so createOrder returns
+ * it with the id. Once our payment ends unpaid, closeOrder cancels the PaymentIntent, so that the customer can no
+ * longer pay it.
  */
 public class StripePaymentGateway implements PaymentGateway {
 
@@ -46,6 +50,9 @@ public class StripePaymentGateway implements PaymentGateway {
     static final String VERSION_HEADER = "Stripe-Version";
 
     private static final Logger log = LoggerFactory.getLogger(StripePaymentGateway.class);
+    /** The error code of a PaymentIntent that cannot be cancelled because it is already canceled or succeeded. */
+    static final String UNEXPECTED_STATE = "payment_intent_unexpected_state";
+
     /** Stripe saying no to a refund: a bad request, a declined one, or a charge it does not know. */
     private static final Set<Integer> REFUSED = Set.of(400, 402, 404);
 
@@ -94,7 +101,11 @@ public class StripePaymentGateway implements PaymentGateway {
                 .body(form)
                 .retrieve()
                 .body(StripePaymentIntent.class));
-        return new GatewayOrder(requireId(intent));
+        String id = requireId(intent);
+        if (intent.clientSecret() == null || intent.clientSecret().isBlank()) {
+            throw new GatewayUnavailableException("Stripe answered PaymentIntent " + id + " without its client secret");
+        }
+        return new GatewayOrder(id, intent.clientSecret());
     }
 
     /**
@@ -104,6 +115,33 @@ public class StripePaymentGateway implements PaymentGateway {
     @Override
     public Optional<GatewayOrder> findOrder(PaymentId paymentId) {
         return Optional.empty();
+    }
+
+    /**
+     * Cancels the PaymentIntent as abandoned. Stripe answers 400 with payment_intent_unexpected_state for one that is
+     * already canceled, which a second instance or an earlier run may have done, or that succeeded, whose money comes
+     * back as a refund; neither is left to close.
+     */
+    @Override
+    public void closeOrder(String gatewayOrderId) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("cancellation_reason", "abandoned");
+        try {
+            client.post()
+                    .uri("/v1/payment_intents/{id}/cancel", gatewayOrderId)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException e) {
+            if (e.getStatusCode().value() == 400 && UNEXPECTED_STATE.equals(codeOf(e))) {
+                log.info("PaymentIntent {} was not cancelled: it is already canceled or succeeded", gatewayOrderId);
+                return;
+            }
+            throw unavailable("cancel a PaymentIntent", e);
+        } catch (RestClientException e) {
+            throw new GatewayUnavailableException("Stripe could not cancel a PaymentIntent: " + e.getMessage(), e);
+        }
     }
 
     @Override
@@ -180,6 +218,15 @@ public class StripePaymentGateway implements PaymentGateway {
             return error == null ? "Stripe gave no reason" : error.reason();
         } catch (RuntimeException unreadable) {
             return "Stripe answered HTTP " + e.getStatusCode().value();
+        }
+    }
+
+    private static String codeOf(RestClientResponseException e) {
+        try {
+            StripeError error = e.getResponseBodyAs(StripeError.class);
+            return error == null ? null : error.code();
+        } catch (RuntimeException unreadable) {
+            return null;
         }
     }
 

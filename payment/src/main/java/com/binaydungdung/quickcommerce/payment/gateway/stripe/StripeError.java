@@ -6,6 +6,11 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 @JsonIgnoreProperties(ignoreUnknown = true)
 record StripeError(Detail error) {
 
+    /** Stripe's error code, such as payment_intent_unexpected_state, or null when it gave none. */
+    String code() {
+        return error == null ? null : error.code();
+    }
+
     String reason() {
         if (error == null) {
             return "Stripe gave no reason";

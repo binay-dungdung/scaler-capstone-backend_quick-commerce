@@ -101,6 +101,14 @@ public class RazorpayPaymentGateway implements PaymentGateway {
         return found.stream().findFirst().map(order -> new GatewayOrder(requireId(order)));
     }
 
+    /**
+     * Razorpay has no call to close an order, so this does nothing. Its checkout screen opens only from our app, which
+     * stops offering a payment once it ended, and money captured after that goes back as a refund.
+     */
+    @Override
+    public void closeOrder(String gatewayOrderId) {
+    }
+
     @Override
     public Optional<CapturedPayment> findCapturedPayment(String gatewayOrderId) {
         RazorpayList<RazorpayPayment> payments = call("read an order's payments", () -> client.get()

@@ -161,7 +161,7 @@ class RefundTest {
     private static Payment withGatewayOrder() {
         Payment payment = Payment.start(UUID.randomUUID(), UUID.randomUUID(), rupees("149.50"), NOW,
                 NOW.plusSeconds(600));
-        payment.attachGatewayOrder(GatewayName.RAZORPAY, "order_IluGWxBm9U8zJ8", NOW);
+        payment.attachGatewayOrder(GatewayName.RAZORPAY, "order_IluGWxBm9U8zJ8", null, NOW);
         return payment;
     }
 

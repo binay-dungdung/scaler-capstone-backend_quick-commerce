@@ -187,7 +187,8 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 "SELECT script FROM payment.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
                 .containsExactly("V1__create_payments.sql", "V2__add_payment_gateway.sql",
-                        "V3__add_stripe_gateway.sql", "V4__add_first_gateway_call.sql", "V5__create_refunds.sql");
+                        "V3__add_stripe_gateway.sql", "V4__add_first_gateway_call.sql", "V5__create_refunds.sql",
+                        "V6__add_checkout_and_order_closing.sql");
     }
 
     @Test

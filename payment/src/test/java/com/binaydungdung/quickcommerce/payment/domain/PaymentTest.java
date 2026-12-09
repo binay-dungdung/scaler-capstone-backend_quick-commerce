@@ -43,13 +43,44 @@ class PaymentTest {
     void aGatewayOrderIsAttachedOnceAndThePaymentStaysWithItsGateway() {
         Payment payment = newPayment();
 
-        payment.attachGatewayOrder(GatewayName.RAZORPAY, "order_1", NOW);
+        payment.attachGatewayOrder(GatewayName.RAZORPAY, "order_1", null, NOW);
 
         assertThat(payment.getGateway()).isEqualTo(GatewayName.RAZORPAY);
         assertThat(payment.getGatewayOrderId()).isEqualTo("order_1");
-        assertThatThrownBy(() -> payment.attachGatewayOrder(GatewayName.SIMULATED, "order_2", NOW))
+        assertThat(payment.getClientSecret()).isNull();
+        assertThatThrownBy(() -> payment.attachGatewayOrder(GatewayName.SIMULATED, "order_2", null, NOW))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(payment.getGateway()).isEqualTo(GatewayName.RAZORPAY);
+    }
+
+    @Test
+    void aStripePaymentKeepsItsClientSecretForTheCheckoutScreen() {
+        Payment payment = newPayment();
+
+        payment.attachGatewayOrder(GatewayName.STRIPE, "pi_1", "pi_1_secret_2", NOW);
+
+        assertThat(payment.getGatewayOrderId()).isEqualTo("pi_1");
+        assertThat(payment.getClientSecret()).isEqualTo("pi_1_secret_2");
+    }
+
+    @Test
+    void aPaymentCanBePaidOnlyWhilePendingWithAGatewayOrderAndBeforeItsTimeRunsOut() {
+        Payment withoutOrder = newPayment();
+        Payment opened = newPayment();
+        opened.attachGatewayOrder(GatewayName.RAZORPAY, "order_1", null, NOW);
+        Payment paid = newPayment();
+        paid.attachGatewayOrder(GatewayName.RAZORPAY, "order_2", null, NOW);
+        paid.markPaid("pay_2", NOW.plusSeconds(30));
+        Payment cancelled = newPayment();
+        cancelled.attachGatewayOrder(GatewayName.RAZORPAY, "order_3", null, NOW);
+        cancelled.markCancelled(NOW.plusSeconds(30));
+
+        assertThat(withoutOrder.canBePaid(NOW)).isFalse();
+        assertThat(opened.canBePaid(NOW)).isTrue();
+        assertThat(opened.canBePaid(EXPIRES_AT.minusSeconds(1))).isTrue();
+        assertThat(opened.canBePaid(EXPIRES_AT)).isFalse();
+        assertThat(paid.canBePaid(NOW.plusSeconds(60))).isFalse();
+        assertThat(cancelled.canBePaid(NOW.plusSeconds(60))).isFalse();
     }
 
     @Test

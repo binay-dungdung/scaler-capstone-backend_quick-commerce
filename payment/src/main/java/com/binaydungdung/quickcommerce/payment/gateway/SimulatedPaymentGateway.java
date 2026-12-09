@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -22,6 +23,7 @@ public class SimulatedPaymentGateway implements PaymentGateway {
     private final Map<String, Money> orders = new ConcurrentHashMap<>();
     private final Map<PaymentId, GatewayOrder> ordersByPayment = new ConcurrentHashMap<>();
     private final Map<String, CapturedPayment> captured = new ConcurrentHashMap<>();
+    private final Set<String> closed = ConcurrentHashMap.newKeySet();
     private final Map<String, GatewayRefund> refundsByKey = new ConcurrentHashMap<>();
     private final Map<String, GatewayRefund> refunds = new ConcurrentHashMap<>();
 
@@ -47,16 +49,31 @@ public class SimulatedPaymentGateway implements PaymentGateway {
         return Optional.ofNullable(ordersByPayment.get(paymentId));
     }
 
+    /** A closed order can no longer be paid; one that was paid stays paid. */
+    @Override
+    public void closeOrder(String gatewayOrderId) {
+        if (!captured.containsKey(gatewayOrderId)) {
+            closed.add(gatewayOrderId);
+        }
+    }
+
+    public boolean isClosed(String gatewayOrderId) {
+        return closed.contains(gatewayOrderId);
+    }
+
     @Override
     public Optional<CapturedPayment> findCapturedPayment(String gatewayOrderId) {
         return Optional.ofNullable(captured.get(gatewayOrderId));
     }
 
-    /** Pays the gateway order in full, as a customer would on the checkout screen. */
+    /** Pays the gateway order in full, as a customer would on the checkout screen. A closed order cannot be paid. */
     public CapturedPayment pay(String gatewayOrderId) {
         Money amount = orders.get(gatewayOrderId);
         if (amount == null) {
             throw new IllegalArgumentException("There is no gateway order " + gatewayOrderId);
+        }
+        if (closed.contains(gatewayOrderId)) {
+            throw new IllegalStateException("Gateway order " + gatewayOrderId + " is closed");
         }
         return captured.computeIfAbsent(gatewayOrderId,
                 id -> new CapturedPayment("sim_pay_" + UUID.randomUUID(), amount));

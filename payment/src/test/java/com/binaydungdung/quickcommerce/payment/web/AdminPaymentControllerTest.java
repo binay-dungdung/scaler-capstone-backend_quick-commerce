@@ -45,7 +45,7 @@ class AdminPaymentControllerTest {
     private static final PaymentDetails PAYMENT = new PaymentDetails(PAYMENT_ID, ORDER,
             new AccountId(UUID.fromString("0f0e5a7c-3b1d-4c55-9d1e-2a6b8c4d7e01")), rupees("149.50"),
             PaymentStatus.EXPIRED, GatewayName.RAZORPAY, "order_1", "pay_1", 2, "Card declined by the bank", NOW,
-            NOW.plus(Duration.ofMinutes(10)), NOW.plus(Duration.ofMinutes(11)), REFUND);
+            NOW.plus(Duration.ofMinutes(10)), NOW.plus(Duration.ofMinutes(11)), REFUND, null);
 
     @Autowired
     private MockMvc mockMvc;

@@ -56,7 +56,7 @@ public class OrderController {
             ONLINE order is PAYMENT_PENDING and comes with its payment: the app opens the gateway's checkout screen \
             with payment.gateway and payment.gatewayOrderId. Once the gateway captures the money the order is \
             CONFIRMED; when nobody pays by payment.payBy it is CANCELLED and its items go back to the store. If no \
-            gateway could be reached, payment.gatewayOrderId is null and POST /api/v1/orders/{orderId}/payment tries \
+            gateway could be reached, payment.checkout is null and POST /api/v1/orders/{orderId}/payment tries \
             again. A checkout becomes at most one order: sending the same checkoutId again answers 200 with that \
             order, so a request whose answer was lost can be sent again safely.""")
     @ApiResponse(responseCode = "201", description = "The new order")
@@ -95,7 +95,7 @@ public class OrderController {
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     public ResponseEntity<?> getOrder(Principal principal, @PathVariable UUID orderId) {
         return orderService.findOrder(accountId(principal), new OrderId(orderId))
-                .<ResponseEntity<?>>map(order -> ok(OrderResponse.of(order)))
+                .<ResponseEntity<?>>map(order -> ok(OrderResponse.forCustomer(order)))
                 .orElseGet(OrderProblems::notFound);
     }
 
@@ -114,16 +114,16 @@ public class OrderController {
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     public ResponseEntity<?> cancelOrder(Principal principal, @PathVariable UUID orderId) {
         return orderService.cancelOrder(accountId(principal), new OrderId(orderId)).fold(
-                order -> ok(OrderResponse.of(order)),
+                order -> ok(OrderResponse.forCustomer(order)),
                 OrderProblems::of);
     }
 
     @PostMapping(PAYMENT_PATH)
     @Operation(summary = "Open the payment of one of my orders at the gateway",
         description = """
-            For a PAYMENT_PENDING order whose payment.gatewayOrderId is null because no gateway could be reached. An \
+            For a PAYMENT_PENDING order whose payment.checkout is null because no gateway could be reached. An \
             order that already has its gateway order answers 200 with it, so this is safe to send again.""")
-    @ApiResponse(responseCode = "200", description = "The order, with payment.gateway and payment.gatewayOrderId")
+    @ApiResponse(responseCode = "200", description = "The order, with payment.checkout")
     @ApiResponse(responseCode = "403", description = "The caller is not a customer", content = @Content)
     @ApiResponse(responseCode = "404", description = "ORDER_NOT_FOUND",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
@@ -135,7 +135,7 @@ public class OrderController {
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     public ResponseEntity<?> startPayment(Principal principal, @PathVariable UUID orderId) {
         return orderService.startPayment(accountId(principal), new OrderId(orderId)).fold(
-                order -> ok(OrderResponse.of(order)),
+                order -> ok(OrderResponse.forCustomer(order)),
                 OrderController::problem);
     }
 
@@ -144,7 +144,7 @@ public class OrderController {
     }
 
     private static ResponseEntity<OrderResponse> placed(PlacedOrder placed) {
-        OrderResponse order = OrderResponse.of(placed.order());
+        OrderResponse order = OrderResponse.forCustomer(placed.order());
         if (!placed.newlyPlaced()) {
             return ok(order);
         }

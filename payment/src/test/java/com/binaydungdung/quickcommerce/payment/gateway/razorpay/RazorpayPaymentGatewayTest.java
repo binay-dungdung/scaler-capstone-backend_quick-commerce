@@ -84,6 +84,13 @@ class RazorpayPaymentGatewayTest {
     }
 
     @Test
+    void razorpayHasNoCallToCloseAnOrderSoClosingOneSendsNothing() {
+        gateway.closeOrder("order_IluGWxBm9U8zJ8");
+
+        assertThat(razorpay.requests()).isEmpty();
+    }
+
+    @Test
     void theCapturedPaymentOfAnOrderIsFoundAmongItsFailedAttempts() {
         razorpay.answer(200, """
                 {"entity": "collection", "count": 2, "items": [

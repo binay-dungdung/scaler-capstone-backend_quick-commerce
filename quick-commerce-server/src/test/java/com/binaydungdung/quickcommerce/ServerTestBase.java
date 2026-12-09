@@ -59,6 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "payment.stripe.enabled=true",
         "payment.stripe.base-url=http://127.0.0.1:9",
         "payment.stripe.secret-key=sk_test_servertests",
+        "payment.stripe.publishable-key=pk_test_servertests",
         "payment.stripe.webhook-secret=" + ServerTestBase.STRIPE_WEBHOOK_SECRET
 })
 @Import(ServerTestBase.TestEmail.class)

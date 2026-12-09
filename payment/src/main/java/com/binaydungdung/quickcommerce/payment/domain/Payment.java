@@ -58,6 +58,10 @@ public class Payment extends NewEntityTracking {
     @Column(name = "gateway_order_id", length = 100)
     private String gatewayOrderId;
 
+    /** Only Stripe gives one. It is never logged, and only the paying customer's app is shown it. */
+    @Column(name = "client_secret", length = 200)
+    private String clientSecret;
+
     @Column(name = "gateway_payment_id", length = 100)
     private String gatewayPaymentId;
 
@@ -127,17 +131,24 @@ public class Payment extends NewEntityTracking {
         return !now.isBefore(expiresAt);
     }
 
+    /** The customer can still pay it on the gateway's checkout screen: it is pending, opened and not run out. */
+    public boolean canBePaid(Instant now) {
+        return isPending() && gatewayOrderId != null && !hasRunOut(now);
+    }
+
     /**
      * Keeps the first gateway order only: when two requests both opened one, the other is never shown to anybody. From
-     * now on the payment belongs to that gateway.
+     * now on the payment belongs to that gateway. clientSecret is null for a gateway whose checkout screen needs only
+     * the gateway order id.
      */
-    public void attachGatewayOrder(GatewayName gateway, String gatewayOrderId, Instant now) {
+    public void attachGatewayOrder(GatewayName gateway, String gatewayOrderId, String clientSecret, Instant now) {
         if (this.gatewayOrderId != null) {
             throw new IllegalStateException("payment " + id + " already has gateway order " + this.gatewayOrderId
                     + " at " + this.gateway);
         }
         this.gateway = Objects.requireNonNull(gateway, "gateway must not be null");
         this.gatewayOrderId = Objects.requireNonNull(gatewayOrderId, "gatewayOrderId must not be null");
+        this.clientSecret = clientSecret;
         this.updatedAt = now;
     }
 

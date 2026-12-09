@@ -13,7 +13,7 @@ import java.util.Map;
  * Stripe's checkout screen, and may fail several times before one attempt succeeds. Amounts are in the currency's
  * smallest unit, such as paise, and the currency code is in lower case. latestCharge is the id of the last attempt's
  * charge; lastPaymentError says why the last attempt failed. metadata holds our payment id, which we send when we
- * create the PaymentIntent.
+ * create the PaymentIntent. clientSecret is what Stripe's checkout screen in the app confirms the payment with.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record StripePaymentIntent(
@@ -22,6 +22,7 @@ public record StripePaymentIntent(
         @JsonProperty("amount_received") long amountReceived,
         String currency,
         String status,
+        @JsonProperty("client_secret") String clientSecret,
         @JsonProperty("latest_charge") String latestCharge,
         @JsonProperty("last_payment_error") PaymentError lastPaymentError,
         Map<String, String> metadata
@@ -71,6 +72,12 @@ public record StripePaymentIntent(
             return lastPaymentError.declineCode();
         }
         return lastPaymentError.code();
+    }
+
+    /** The client secret is left out, so that it never reaches a log. */
+    @Override
+    public String toString() {
+        return "StripePaymentIntent[id=" + id + ", status=" + status + "]";
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -553,7 +553,7 @@ class OrderServiceDatabaseTest {
     void aPaymentWhoseOrderIsMissingOrNoLongerWaitsChangesNoOrder() {
         PaymentDetails stray = new PaymentDetails(new PaymentId(UUID.randomUUID()), UUID.randomUUID(), binay,
                 rupees("10"), PaymentStatus.PAID, null, null, "pay_stray", 0, null, NOW, NOW.plus(PAY_WITHIN), NOW,
-                null);
+                null, null);
         inTransaction(() -> paymentListener.paymentPaid(stray));
         inTransaction(() -> paymentListener.paymentExpired(stray));
 

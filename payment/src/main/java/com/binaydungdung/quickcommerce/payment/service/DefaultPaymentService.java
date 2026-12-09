@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.payment.api.CancelPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
+import com.binaydungdung.quickcommerce.payment.api.PaymentCheckout;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.payment.api.PaymentListener;
@@ -23,6 +24,7 @@ import com.binaydungdung.quickcommerce.payment.gateway.GatewayOrder;
 import com.binaydungdung.quickcommerce.payment.gateway.GatewayUnavailableException;
 import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateway;
 import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateways;
+import com.binaydungdung.quickcommerce.payment.repository.EndedPayment;
 import com.binaydungdung.quickcommerce.payment.repository.PaymentRepository;
 import com.binaydungdung.quickcommerce.payment.repository.RunOutPayment;
 import com.binaydungdung.quickcommerce.shareddomain.money.Money;
@@ -64,6 +66,7 @@ public class DefaultPaymentService implements PaymentService {
     private final PaymentGateways gateways;
     private final ObjectProvider<PaymentListener> listeners;
     private final TransactionTemplate transactions;
+    private final PaymentProperties properties;
     private final Duration payWithin;
     private final Clock clock;
     private final Counter paidAfterEnd;
@@ -78,6 +81,7 @@ public class DefaultPaymentService implements PaymentService {
         this.gateways = gateways;
         this.listeners = listeners;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.properties = properties;
         this.payWithin = properties.payWithin();
         this.clock = clock;
         this.paidAfterEnd = Counter.builder("payment.payments.paid_after_end")
@@ -154,7 +158,7 @@ public class DefaultPaymentService implements PaymentService {
         return transactions.execute(status -> {
             Payment locked = payments.lockById(paymentId).orElseThrow();
             if (locked.getGatewayOrderId() == null) {
-                locked.attachGatewayOrder(gateway, gatewayOrder.id(), clock.instant());
+                locked.attachGatewayOrder(gateway, gatewayOrder.id(), gatewayOrder.clientSecret(), clock.instant());
                 log.info("Payment {} of order {} has {} order {}", locked.getId(), locked.getOrderId(), gateway,
                         gatewayOrder.id());
             }
@@ -349,6 +353,20 @@ public class DefaultPaymentService implements PaymentService {
     }
 
     /**
+     * Up to {@code limit} ended, unpaid payments whose gateway order is still open, that ended after {@code endedAfter}
+     * and come after {@code after}.
+     */
+    public List<EndedPayment> findOrdersToClose(Instant endedAfter, EndedPayment after, int limit) {
+        return payments.findOrdersToClose(endedAfter, after.endedAt(), after.id(), limit);
+    }
+
+    /** Records that the payment's gateway order was closed; a second call changes nothing. */
+    @Transactional
+    public void markGatewayOrderClosed(UUID paymentId) {
+        payments.markGatewayOrderClosed(paymentId, clock.instant());
+    }
+
+    /**
      * The order's payment, saved now if it has none, and whether this call is the first to send it to a gateway. A
      * payment that is paid, ended or already has a gateway order needs no gateway call, so it is not marked.
      */
@@ -422,12 +440,21 @@ public class DefaultPaymentService implements PaymentService {
         return details(payment, refund);
     }
 
-    static PaymentDetails details(Payment payment, RefundDetails refund) {
+    private PaymentDetails details(Payment payment, RefundDetails refund) {
         return new PaymentDetails(new PaymentId(payment.getId()), payment.getOrderId(),
                 new AccountId(payment.getAccountId()), payment.getAmount(), payment.getStatus(), payment.getGateway(),
                 payment.getGatewayOrderId(), payment.getGatewayPaymentId(), payment.getFailedAttempts(),
                 payment.getLastFailureReason(), payment.getCreatedAt(), payment.getExpiresAt(), payment.getPaidAt(),
-                refund);
+                refund, checkout(payment));
+    }
+
+    /** Only a payment the customer can still pay has a checkout, so the app never opens one that is over. */
+    private PaymentCheckout checkout(Payment payment) {
+        if (!payment.canBePaid(clock.instant())) {
+            return null;
+        }
+        return new PaymentCheckout(payment.getGateway(), payment.getGatewayOrderId(),
+                properties.publicKey(payment.getGateway()), payment.getClientSecret());
     }
 
     /** firstCall is true when no gateway was asked to open an order for the payment before this call. */

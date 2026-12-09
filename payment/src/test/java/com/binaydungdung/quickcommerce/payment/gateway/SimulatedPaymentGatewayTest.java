@@ -43,6 +43,23 @@ class SimulatedPaymentGatewayTest {
     }
 
     @Test
+    void aClosedOrderCanNoLongerBePaidButAPaidOneStaysPaid() {
+        GatewayOrder closed = gateway.createOrder(new PaymentId(UUID.randomUUID()), rupees("99"));
+        GatewayOrder paid = gateway.createOrder(new PaymentId(UUID.randomUUID()), rupees("45"));
+        CapturedPayment captured = gateway.pay(paid.id());
+
+        gateway.closeOrder(closed.id());
+        gateway.closeOrder(closed.id());
+        gateway.closeOrder(paid.id());
+
+        assertThat(closed.clientSecret()).isNull();
+        assertThat(gateway.isClosed(closed.id())).isTrue();
+        assertThatThrownBy(() -> gateway.pay(closed.id())).isInstanceOf(IllegalStateException.class);
+        assertThat(gateway.isClosed(paid.id())).isFalse();
+        assertThat(gateway.findCapturedPayment(paid.id())).contains(captured);
+    }
+
+    @Test
     void anUnknownOrderCannotBePaid() {
         assertThatThrownBy(() -> gateway.pay("sim_order_unknown")).isInstanceOf(IllegalArgumentException.class);
     }

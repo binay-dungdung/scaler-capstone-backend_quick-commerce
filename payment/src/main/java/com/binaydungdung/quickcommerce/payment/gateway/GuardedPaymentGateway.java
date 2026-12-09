@@ -33,6 +33,14 @@ class GuardedPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public void closeOrder(String gatewayOrderId) {
+        breaker.call(() -> {
+            gateway.closeOrder(gatewayOrderId);
+            return null;
+        });
+    }
+
+    @Override
     public Optional<CapturedPayment> findCapturedPayment(String gatewayOrderId) {
         return breaker.call(() -> gateway.findCapturedPayment(gatewayOrderId));
     }

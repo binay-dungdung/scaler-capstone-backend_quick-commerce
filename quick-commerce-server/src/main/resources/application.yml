@@ -97,6 +97,10 @@ payment:
     first-retry-after: PT30S
     max-retry-after: PT1H
     check-every: PT6H
+  gateway-order-closing:
+    interval: PT30S
+    batch-size: 100
+    stop-after: PT24H
   new-payments-gateway: ${PAYMENT_GATEWAY:SIMULATED}
   fallback-gateways: ${PAYMENT_FALLBACK_GATEWAYS:}
   circuit-breaker:
@@ -118,6 +122,7 @@ payment:
     enabled: ${STRIPE_ENABLED:false}
     base-url: https://api.stripe.com
     secret-key: ${STRIPE_SECRET_KEY:}
+    publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
     api-version: 2026-11-18.endive
     webhook-tolerance: PT5M

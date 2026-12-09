@@ -89,6 +89,7 @@ class PaymentFailoverDatabaseTest {
         registry.add("payment.stripe.enabled", () -> "true");
         registry.add("payment.stripe.base-url", () -> "http://127.0.0.1:9");
         registry.add("payment.stripe.secret-key", () -> "sk_test_failovertests");
+        registry.add("payment.stripe.publishable-key", () -> "pk_test_failovertests");
         registry.add("payment.stripe.webhook-secret", () -> TestPayments.STRIPE_WEBHOOK_SECRET);
     }
 

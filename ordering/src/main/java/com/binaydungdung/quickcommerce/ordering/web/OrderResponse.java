@@ -6,6 +6,7 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChange;
 import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
+import com.binaydungdung.quickcommerce.payment.api.PaymentCheckout;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
 import com.binaydungdung.quickcommerce.payment.api.RefundDetails;
@@ -34,8 +35,8 @@ public record OrderResponse(
 ) {
 
     /**
-     * What the app needs to show the gateway's checkout screen: the gateway and its order id. Both are null while no
-     * gateway could be reached; then the app asks again with POST /api/v1/orders/{orderId}/payment.
+     * gateway and gatewayOrderId are null while no gateway could be reached; then the app asks again with POST
+     * /api/v1/orders/{orderId}/payment. checkout is shown to the customer only, and only while the payment can be paid.
      */
     public record Payment(
             @Schema(requiredMode = REQUIRED) PaymentStatus status,
@@ -48,13 +49,43 @@ public record OrderResponse(
             @Schema(example = "Card declined by the bank") String lastFailureReason,
             Instant paidAt,
             @Schema(description = "The money going back to the customer; null while nothing is to go back")
-            Refund refund
+            Refund refund,
+            @Schema(description = """
+                What the app opens the gateway's checkout screen with. Only in the customer's own answers, and null \
+                once the payment is paid, ended or its time ran out.""")
+            Checkout checkout
     ) {
 
-        static Payment of(PaymentDetails payment) {
+        static Payment of(PaymentDetails payment, boolean withCheckout) {
             return payment == null ? null : new Payment(payment.status(), MoneyResponse.of(payment.amount()),
                     payment.gateway(), payment.gatewayOrderId(), payment.expiresAt(), payment.failedAttempts(),
-                    payment.lastFailureReason(), payment.paidAt(), Refund.of(payment.refund()));
+                    payment.lastFailureReason(), payment.paidAt(), Refund.of(payment.refund()),
+                    withCheckout ? Checkout.of(payment.checkout()) : null);
+        }
+    }
+
+    /**
+     * Razorpay's checkout takes key and orderId. Stripe's takes key and clientSecret, the PaymentIntent's client
+     * secret, which only the paying customer may see. The simulated gateway has no key and no client secret.
+     */
+    public record Checkout(
+            @Schema(requiredMode = REQUIRED, example = "RAZORPAY") GatewayName gateway,
+            @Schema(requiredMode = REQUIRED, example = "order_IluGWxBm9U8zJ8") String orderId,
+            @Schema(description = "Razorpay's key id or Stripe's publishable key", example = "rzp_test_1DP5mmOlF5G5ag")
+            String key,
+            @Schema(description = "Stripe only",
+                example = "pi_3MtwBwLkdIwHu7ix28a3tqPa_secret_YrKJUKribcBjcG8HVhfZluoGH") String clientSecret
+    ) {
+
+        static Checkout of(PaymentCheckout checkout) {
+            return checkout == null ? null : new Checkout(checkout.gateway(), checkout.gatewayOrderId(),
+                    checkout.publicKey(), checkout.clientSecret());
+        }
+
+        /** The client secret is left out, so that it never reaches a log. */
+        @Override
+        public String toString() {
+            return "Checkout[gateway=" + gateway + ", orderId=" + orderId + "]";
         }
     }
 
@@ -100,10 +131,20 @@ public record OrderResponse(
         }
     }
 
+    /** For stores, admins and lists of orders: without the payment's checkout. */
     static OrderResponse of(OrderDetails order) {
+        return of(order, false);
+    }
+
+    /** For the customer's answers about one order: with the payment's checkout while it can be paid. */
+    static OrderResponse forCustomer(OrderDetails order) {
+        return of(order, true);
+    }
+
+    private static OrderResponse of(OrderDetails order, boolean withCheckout) {
         return new OrderResponse(order.id().value(), order.storeId().value(), order.status(),
                 order.items().stream().map(Item::of).toList(), MoneyResponse.of(order.total()),
                 order.paymentMethod(), AddressResponse.of(order.deliveryAddress()), order.placedAt(),
-                order.history().stream().map(StatusChange::of).toList(), Payment.of(order.payment()));
+                order.history().stream().map(StatusChange::of).toList(), Payment.of(order.payment(), withCheckout));
     }
 }

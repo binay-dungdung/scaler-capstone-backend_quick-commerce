@@ -4,6 +4,7 @@ import com.binaydungdung.quickcommerce.payment.api.CancelPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
+import com.binaydungdung.quickcommerce.payment.api.PaymentCheckout;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
@@ -61,7 +62,7 @@ class FakePaymentService implements PaymentService {
         PaymentDetails payment = payments.get(orderId);
         PaymentDetails paid = new PaymentDetails(payment.id(), orderId, payment.accountId(), payment.amount(),
                 PaymentStatus.PAID, payment.gateway(), payment.gatewayOrderId(), "pay_" + orderId, 0, null,
-                payment.createdAt(), payment.expiresAt(), clock.instant(), null);
+                payment.createdAt(), payment.expiresAt(), clock.instant(), null, null);
         payments.put(orderId, paid);
         return paid;
     }
@@ -79,7 +80,7 @@ class FakePaymentService implements PaymentService {
         return payments.computeIfAbsent(command.orderId(), orderId -> new PaymentDetails(
                 new PaymentId(UUID.randomUUID()), orderId, command.accountId(), command.amount(),
                 PaymentStatus.PENDING, null, null, null, 0, null, clock.instant(),
-                clock.instant().plus(PAY_WITHIN), null, null));
+                clock.instant().plus(PAY_WITHIN), null, null, null));
     }
 
     @Override
@@ -95,9 +96,11 @@ class FakePaymentService implements PaymentService {
         if (gatewayDown) {
             return Result.failure(new StartPaymentFailure.GatewayUnavailable(payment.id()));
         }
+        String gatewayOrderId = "order_" + payment.id().value();
         PaymentDetails opened = new PaymentDetails(payment.id(), payment.orderId(), payment.accountId(),
-                payment.amount(), payment.status(), GatewayName.SIMULATED, "order_" + payment.id().value(), null, 0,
-                null, payment.createdAt(), payment.expiresAt(), null, null);
+                payment.amount(), payment.status(), GatewayName.SIMULATED, gatewayOrderId, null, 0, null,
+                payment.createdAt(), payment.expiresAt(), null, null,
+                new PaymentCheckout(GatewayName.SIMULATED, gatewayOrderId, null, null));
         payments.put(command.orderId(), opened);
         return Result.success(opened);
     }
@@ -147,7 +150,7 @@ class FakePaymentService implements PaymentService {
             payment = new PaymentDetails(payment.id(), orderId, payment.accountId(), payment.amount(),
                     payment.status(), payment.gateway(), payment.gatewayOrderId(), payment.gatewayPaymentId(),
                     payment.failedAttempts(), payment.lastFailureReason(), payment.createdAt(), payment.expiresAt(),
-                    payment.paidAt(), refund);
+                    payment.paidAt(), refund, null);
             payments.put(orderId, payment);
         }
         return Result.success(payment.refund());
@@ -162,7 +165,7 @@ class FakePaymentService implements PaymentService {
         PaymentDetails payment = payments.get(orderId);
         PaymentDetails ended = new PaymentDetails(payment.id(), orderId, payment.accountId(), payment.amount(), status,
                 payment.gateway(), payment.gatewayOrderId(), null, payment.failedAttempts(),
-                payment.lastFailureReason(), payment.createdAt(), payment.expiresAt(), null, null);
+                payment.lastFailureReason(), payment.createdAt(), payment.expiresAt(), null, null, null);
         payments.put(orderId, ended);
         return ended;
     }

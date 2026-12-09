@@ -3,6 +3,7 @@ package com.binaydungdung.quickcommerce;
 import com.binaydungdung.quickcommerce.payment.gateway.CapturedPayment;
 import com.binaydungdung.quickcommerce.payment.gateway.SimulatedPaymentGateway;
 import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignature;
+import com.binaydungdung.quickcommerce.payment.service.GatewayOrderCloser;
 import com.binaydungdung.quickcommerce.payment.service.PaymentExpiry;
 import com.binaydungdung.quickcommerce.payment.service.RefundSender;
 import com.jayway.jsonpath.JsonPath;
@@ -21,6 +22,8 @@ import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -52,6 +55,8 @@ class OrderingApiTest extends ServerTestBase {
     private PaymentExpiry paymentExpiry;
     @Autowired
     private RefundSender refundSender;
+    @Autowired
+    private GatewayOrderCloser gatewayOrderCloser;
     @Autowired
     private JdbcTemplate jdbc;
 
@@ -130,9 +135,14 @@ class OrderingApiTest extends ServerTestBase {
                 .andExpect(jsonPath("$.payment.amount.amount").value(80.00))
                 .andExpect(jsonPath("$.payment.gateway").value("SIMULATED"))
                 .andExpect(jsonPath("$.payment.payBy").isNotEmpty())
+                .andExpect(jsonPath("$.payment.checkout.gateway").value("SIMULATED"))
+                .andExpect(jsonPath("$.payment.checkout.key").doesNotExist())
+                .andExpect(jsonPath("$.payment.checkout.clientSecret").doesNotExist())
                 .andReturn();
         String order = JsonPath.read(placed.getResponse().getContentAsString(), "$.id");
         String gatewayOrderId = JsonPath.read(placed.getResponse().getContentAsString(), "$.payment.gatewayOrderId");
+        assertThat((String) JsonPath.read(placed.getResponse().getContentAsString(), "$.payment.checkout.orderId"))
+                .isEqualTo(gatewayOrderId);
         assertStock(place.store, lassi, 5, 2);
         mockMvc.perform(get("/api/v1/cart").with(binay)).andExpect(jsonPath("$.items").isEmpty());
         changeStatus(order, "PICKING").andExpect(status().isConflict())
@@ -153,7 +163,8 @@ class OrderingApiTest extends ServerTestBase {
                 .andExpect(jsonPath("$.history[0].status").value("PAYMENT_PENDING"))
                 .andExpect(jsonPath("$.history[1].status").value("CONFIRMED"))
                 .andExpect(jsonPath("$.payment.status").value("PAID"))
-                .andExpect(jsonPath("$.payment.paidAt").isNotEmpty());
+                .andExpect(jsonPath("$.payment.paidAt").isNotEmpty())
+                .andExpect(jsonPath("$.payment.checkout").doesNotExist());
         mockMvc.perform(post("/api/v1/orders/{orderId}/payment", order).with(binay))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_AWAITING_PAYMENT"))
@@ -220,10 +231,14 @@ class OrderingApiTest extends ServerTestBase {
         setQuantity(binay, place.store, buttermilk, 2);
         String cancelled = placeOnlineOrder(binay, place);
         assertStock(place.store, buttermilk, 6, 2);
-        mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", cancelled).with(binay))
+        MvcResult cancelledAnswer = mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", cancelled).with(binay))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"))
-                .andExpect(jsonPath("$.payment.status").value("CANCELLED"));
+                .andExpect(jsonPath("$.payment.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.payment.checkout").doesNotExist())
+                .andReturn();
+        String cancelledGatewayOrder = JsonPath.read(cancelledAnswer.getResponse().getContentAsString(),
+                "$.payment.gatewayOrderId");
         assertStock(place.store, buttermilk, 6, 0);
 
         setQuantity(binay, place.store, buttermilk, 3);
@@ -243,6 +258,13 @@ class OrderingApiTest extends ServerTestBase {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_AWAITING_PAYMENT"));
         assertStock(place.store, buttermilk, 6, 0);
+
+        String runOutGatewayOrder = JsonPath.read(mockMvc.perform(get("/api/v1/orders/{orderId}", runOut).with(binay))
+                .andReturn().getResponse().getContentAsString(), "$.payment.gatewayOrderId");
+        gatewayOrderCloser.closeEnded();
+        assertThat(gateway.isClosed(cancelledGatewayOrder)).isTrue();
+        assertThat(gateway.isClosed(runOutGatewayOrder)).isTrue();
+        assertThatThrownBy(() -> gateway.pay(runOutGatewayOrder)).isInstanceOf(IllegalStateException.class);
     }
 
     @Test

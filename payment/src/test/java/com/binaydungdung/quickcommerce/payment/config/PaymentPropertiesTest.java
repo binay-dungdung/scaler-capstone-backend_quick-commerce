@@ -18,6 +18,7 @@ class PaymentPropertiesTest {
     private static final PaymentProperties.Simulated SIMULATED =
             new PaymentProperties.Simulated(true, WEBHOOK_SECRET, null);
     private static final PaymentProperties.Razorpay RAZORPAY = razorpay("rzp_test_1DP5mmOlF5G5ag", "key-secret");
+    private static final String PUBLISHABLE_KEY = "pk_test_TYooMQauvdEDq54NiTphI7jx";
     private static final PaymentProperties.Stripe STRIPE = stripe("sk_test_4eC39HqLyjWDarjtT1zdp7dc");
 
     @Test
@@ -122,7 +123,7 @@ class PaymentPropertiesTest {
         PaymentProperties.Razorpay razorpayOff = new PaymentProperties.Razorpay(false, null, null, null, null, null,
                 null);
         PaymentProperties.Stripe stripeOff = new PaymentProperties.Stripe(false, null, null, null, null, null, null,
-                null);
+                null, null);
 
         assertThat(simulatedOff.enabled()).isFalse();
         assertThat(razorpayOff.enabled()).isFalse();
@@ -149,14 +150,40 @@ class PaymentPropertiesTest {
         assertThatThrownBy(() -> stripe("pk_test_4eC39HqLyjWDarjtT1zdp7dc"))
                 .hasMessageContaining("payment.stripe.secret-key");
         assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
-                null, null, null, null, null))
+                PUBLISHABLE_KEY, null, null, null, null, null))
                 .hasMessageContaining("payment.stripe.webhook-secret");
         assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
-                "test-stripe-webhook-secret-without-its-prefix", null, null, null, null))
+                PUBLISHABLE_KEY, "test-stripe-webhook-secret-without-its-prefix", null, null, null, null))
                 .hasMessageContaining("payment.stripe.webhook-secret must start with whsec_");
         assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
-                "whsec_short", null, null, null, null))
+                PUBLISHABLE_KEY, "whsec_short", null, null, null, null))
                 .hasMessageContaining("payment.stripe.webhook-secret must have at least 32 characters");
+    }
+
+    @Test
+    void stripeNeedsAPublishableKeyInTheSameModeAsItsSecretKey() {
+        assertThatThrownBy(() -> stripe("sk_test_4eC39HqLyjWDarjtT1zdp7dc", null))
+                .hasMessageContaining("payment.stripe.publishable-key must be set and start with pk_test_");
+        assertThatThrownBy(() -> stripe("sk_test_4eC39HqLyjWDarjtT1zdp7dc", "pk_live_51H8xyz"))
+                .hasMessageContaining("payment.stripe.publishable-key must be set and start with pk_test_");
+        assertThatThrownBy(() -> stripe("rk_live_51H8xyz", PUBLISHABLE_KEY))
+                .hasMessageContaining("payment.stripe.publishable-key must be set and start with pk_live_");
+        assertThatThrownBy(() -> stripe("sk_test_4eC39HqLyjWDarjtT1zdp7dc", "sk_test_4eC39HqLyjWDarjtT1zdp7dc"))
+                .hasMessageContaining("payment.stripe.publishable-key");
+    }
+
+    @Test
+    void theAppOpensACheckoutWithRazorpaysKeyIdOrStripesPublishableKeyAndTheSimulatedGatewayHasNone() {
+        PaymentProperties properties = new PaymentProperties(null, null, GatewayName.RAZORPAY, null, null, SIMULATED,
+                RAZORPAY, STRIPE);
+        PaymentProperties onlySimulated = new PaymentProperties(null, null, GatewayName.SIMULATED, null, null,
+                SIMULATED, null, null);
+
+        assertThat(properties.publicKey(GatewayName.RAZORPAY)).isEqualTo("rzp_test_1DP5mmOlF5G5ag");
+        assertThat(properties.publicKey(GatewayName.STRIPE)).isEqualTo(PUBLISHABLE_KEY);
+        assertThat(properties.publicKey(GatewayName.SIMULATED)).isNull();
+        assertThat(onlySimulated.publicKey(GatewayName.RAZORPAY)).isNull();
+        assertThat(onlySimulated.publicKey(GatewayName.STRIPE)).isNull();
     }
 
     @Test
@@ -164,7 +191,7 @@ class PaymentPropertiesTest {
         assertThat(RAZORPAY.toString()).contains("rzp_test_1DP5mmOlF5G5ag")
                 .doesNotContain("key-secret", RAZORPAY_WEBHOOK_SECRET);
         assertThat(SIMULATED.toString()).doesNotContain(WEBHOOK_SECRET);
-        assertThat(STRIPE.toString()).contains("testMode=true")
+        assertThat(STRIPE.toString()).contains("testMode=true", PUBLISHABLE_KEY)
                 .doesNotContain("sk_test_4eC39HqLyjWDarjtT1zdp7dc", STRIPE_WEBHOOK_SECRET);
     }
 
@@ -197,13 +224,13 @@ class PaymentPropertiesTest {
                 RAZORPAY_WEBHOOK_SECRET, null, Duration.ofSeconds(31)))
                 .hasMessageContaining("payment.razorpay.read-timeout");
         assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
-                STRIPE_WEBHOOK_SECRET, null, Duration.ofMinutes(16), null, null))
+                PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, null, Duration.ofMinutes(16), null, null))
                 .hasMessageContaining("payment.stripe.webhook-tolerance");
         assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
-                STRIPE_WEBHOOK_SECRET, null, null, Duration.ZERO, null))
+                PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, null, null, Duration.ZERO, null))
                 .hasMessageContaining("payment.stripe.connect-timeout");
         assertThatThrownBy(() -> new PaymentProperties.Stripe(true, null, "sk_test_4eC39HqLyjWDarjtT1zdp7dc",
-                STRIPE_WEBHOOK_SECRET, null, null, null, Duration.ofSeconds(31)))
+                PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, null, null, null, Duration.ofSeconds(31)))
                 .hasMessageContaining("payment.stripe.read-timeout");
     }
 
@@ -211,7 +238,14 @@ class PaymentPropertiesTest {
         return new PaymentProperties.Razorpay(true, null, keyId, keySecret, RAZORPAY_WEBHOOK_SECRET, null, null);
     }
 
+    /** With a publishable key in the secret key's mode. */
     private static PaymentProperties.Stripe stripe(String secretKey) {
-        return new PaymentProperties.Stripe(true, null, secretKey, STRIPE_WEBHOOK_SECRET, null, null, null, null);
+        String publishableKey = secretKey != null && secretKey.contains("_live_") ? "pk_live_51H8xyz" : PUBLISHABLE_KEY;
+        return stripe(secretKey, publishableKey);
+    }
+
+    private static PaymentProperties.Stripe stripe(String secretKey, String publishableKey) {
+        return new PaymentProperties.Stripe(true, null, secretKey, publishableKey, STRIPE_WEBHOOK_SECRET, null, null,
+                null, null);
     }
 }

@@ -57,6 +57,27 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
                                    @Param("afterId") UUID afterId, @Param("limit") int limit);
 
     /**
+     * Ended, unpaid payments whose gateway order is still open, that ended after endedAfter and come after
+     * (afterEndedAt, afterId), the longest ended first.
+     */
+    @Query(nativeQuery = true, value = """
+            SELECT id, ended_at, gateway, gateway_order_id FROM payment.payments
+            WHERE status IN ('EXPIRED', 'CANCELLED') AND gateway_order_id IS NOT NULL AND paid_at IS NULL
+              AND gateway_order_closed_at IS NULL AND ended_at > :endedAfter
+              AND (ended_at, id) > (:afterEndedAt, :afterId)
+            ORDER BY ended_at, id
+            LIMIT :limit""")
+    List<EndedPayment> findOrdersToClose(@Param("endedAfter") Instant endedAfter,
+                                         @Param("afterEndedAt") Instant afterEndedAt, @Param("afterId") UUID afterId,
+                                         @Param("limit") int limit);
+
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            UPDATE payment.payments SET gateway_order_closed_at = :now
+            WHERE id = :id AND gateway_order_closed_at IS NULL""")
+    int markGatewayOrderClosed(@Param("id") UUID id, @Param("now") Instant now);
+
+    /**
      * Remembers a gateway's webhook event and returns 1, or returns 0 when it was already there. A second delivery of
      * the same event at the same moment waits here until the first one's transaction ends, then gets 0.
      */

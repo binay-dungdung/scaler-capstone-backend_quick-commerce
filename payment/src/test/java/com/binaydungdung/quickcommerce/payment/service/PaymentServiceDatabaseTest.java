@@ -6,6 +6,7 @@ import com.binaydungdung.quickcommerce.payment.api.CancelPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
+import com.binaydungdung.quickcommerce.payment.api.PaymentCheckout;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
@@ -110,6 +111,28 @@ class PaymentServiceDatabaseTest {
         verify(gateway, times(1)).createOrder(any(), any());
         verify(gateway, never()).findOrder(any());
         assertThat(paymentService.findByOrderId(command.orderId())).contains(first);
+    }
+
+    @Test
+    void aPaymentHasACheckoutForTheAppOnlyWhileItCanBePaid() {
+        StartPaymentCommand command = newOrderPayment("149.50");
+        StartPaymentCommand cancelled = newOrderPayment("20");
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+        PaymentDetails notOpened = transaction.execute(status -> paymentService.createPayment(command));
+        PaymentDetails opened = started(paymentService.startPayment(command));
+        PaymentDetails cancelledPayment = started(paymentService.startPayment(cancelled));
+        paymentService.cancelPayment(cancelled.orderId());
+        clock.moveBy(Duration.ofMinutes(10));
+
+        assertThat(notOpened.checkout()).isNull();
+        assertThat(opened.checkout()).isEqualTo(new PaymentCheckout(GatewayName.SIMULATED, opened.gatewayOrderId(),
+                null, null));
+        assertThat(paymentService.findByOrderId(cancelled.orderId()).orElseThrow().checkout()).isNull();
+        assertThat(cancelledPayment.checkout()).isNotNull();
+        assertThat(paymentService.findByOrderId(command.orderId()).orElseThrow().checkout())
+                .as("its time ran out, though the expiry job has not ended it yet")
+                .isNull();
     }
 
     @Test
