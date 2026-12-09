@@ -28,4 +28,11 @@ public interface AccountRepository extends JpaRepository<Account, UUID> {
      */
     @Query(nativeQuery = true, value = "SELECT password_hash FROM identity.accounts WHERE id = :id FOR NO KEY UPDATE")
     Optional<String> lockAndGetPasswordHash(@Param("id") UUID id);
+
+    /**
+     * Share locks the account row until the transaction ends. Taking a role locks the row with {@link #lockById}, which
+     * waits for this lock, so a role checked under it cannot be taken away before the checking transaction ends.
+     */
+    @Query(nativeQuery = true, value = "SELECT id FROM identity.accounts WHERE id = :id FOR SHARE")
+    Optional<UUID> lockForShare(@Param("id") UUID id);
 }

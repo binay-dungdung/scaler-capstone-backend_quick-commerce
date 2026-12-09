@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.inventory.web;
 
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
+import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.inventory.api.InventoryService;
 import com.binaydungdung.quickcommerce.inventory.api.ReceiveStockCommand;
 import com.binaydungdung.quickcommerce.inventory.api.ReceiveStockFailure;
@@ -10,6 +11,9 @@ import com.binaydungdung.quickcommerce.inventory.api.WriteOffReason;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffStockCommand;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreOperatorService;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreStaff;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -19,6 +23,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.security.Principal;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,18 +37,31 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Request mapping, validation and the JSON shape. The roles are checked by the server's security rules. */
+/**
+ * Request mapping, validation and the JSON shape. The roles are checked by the server's security rules; the caller here
+ * is a store operator, named by their account id as the access token would name them, who runs the store unless a test
+ * says otherwise.
+ */
 @WebMvcTest(AdminInventoryController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class AdminInventoryControllerTest {
 
     private static final StoreId STORE = new StoreId(UUID.fromString("8a0f6f43-4b8e-4f0e-9a52-3f1d0c6d2b11"));
     private static final ProductId MILK = new ProductId(UUID.fromString("6b7e0c55-1f3a-4f7e-8d2b-6c0a9e4d1a01"));
+    private static final AccountId BINAY = new AccountId(UUID.fromString("0f3c9a52-7d1e-4b6a-8c2f-5e9d1a7b3c40"));
+    private static final Principal CALLER = BINAY.value()::toString;
 
     @Autowired
     private MockMvc mockMvc;
     @MockitoBean
     private InventoryService inventoryService;
+    @MockitoBean
+    private StoreOperatorService storeOperators;
+
+    @BeforeEach
+    void theCallerRunsTheStore() {
+        when(storeOperators.runsStore(new StoreStaff(BINAY, false), STORE)).thenReturn(true);
+    }
 
     @Test
     void receivingStockAnswersWithTheNewCounts() throws Exception {
@@ -121,7 +139,7 @@ class AdminInventoryControllerTest {
         when(inventoryService.findStockLevel(STORE, MILK))
                 .thenReturn(Optional.of(new StockLevel(STORE, MILK, 5, 2, 3)));
 
-        mockMvc.perform(get("/api/v1/admin/inventory/stock")
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").principal(CALLER)
                         .param("storeId", STORE.value().toString())
                         .param("productId", MILK.value().toString()))
                 .andExpect(status().isOk())
@@ -132,7 +150,7 @@ class AdminInventoryControllerTest {
     void stockTheStoreNeverHadIs404() throws Exception {
         when(inventoryService.findStockLevel(STORE, MILK)).thenReturn(Optional.empty());
 
-        mockMvc.perform(get("/api/v1/admin/inventory/stock")
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").principal(CALLER)
                         .param("storeId", STORE.value().toString())
                         .param("productId", MILK.value().toString()))
                 .andExpect(status().isNotFound())
@@ -141,9 +159,10 @@ class AdminInventoryControllerTest {
 
     @Test
     void aStockLookupNeedsBothIds() throws Exception {
-        mockMvc.perform(get("/api/v1/admin/inventory/stock").param("storeId", STORE.value().toString()))
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").principal(CALLER)
+                        .param("storeId", STORE.value().toString()))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/admin/inventory/stock")
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").principal(CALLER)
                         .param("storeId", "not-a-uuid")
                         .param("productId", MILK.value().toString()))
                 .andExpect(status().isBadRequest());
@@ -151,13 +170,49 @@ class AdminInventoryControllerTest {
         verifyNoInteractions(inventoryService);
     }
 
+    @Test
+    void aStoreTheCallerDoesNotRunIs403AndReachesNoService() throws Exception {
+        when(storeOperators.runsStore(new StoreStaff(BINAY, false), STORE)).thenReturn(false);
+
+        receive(stockBody(24))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
+        writeOff(writeOffBody(2, "EXPIRED")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").principal(CALLER)
+                        .param("storeId", STORE.value().toString())
+                        .param("productId", MILK.value().toString()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
+
+        verifyNoInteractions(inventoryService);
+    }
+
+    @Test
+    void aPlatformAdminIsAskedAboutAsOne() throws Exception {
+        when(storeOperators.runsStore(new StoreStaff(BINAY, true), STORE)).thenReturn(true);
+        when(inventoryService.findStockLevel(STORE, MILK))
+                .thenReturn(Optional.of(new StockLevel(STORE, MILK, 5, 2, 3)));
+
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").principal(CALLER)
+                        .with(request -> {
+                            request.addUserRole("PLATFORM_ADMIN");
+                            return request;
+                        })
+                        .param("storeId", STORE.value().toString())
+                        .param("productId", MILK.value().toString()))
+                .andExpect(status().isOk());
+
+        verify(storeOperators).runsStore(new StoreStaff(BINAY, true), STORE);
+    }
+
     private ResultActions receive(String body) throws Exception {
-        return mockMvc.perform(post("/api/v1/admin/inventory/receipts")
+        return mockMvc.perform(post("/api/v1/admin/inventory/receipts").principal(CALLER)
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private ResultActions writeOff(String body) throws Exception {
-        return mockMvc.perform(post("/api/v1/admin/inventory/write-offs")
+        return mockMvc.perform(post("/api/v1/admin/inventory/write-offs").principal(CALLER)
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 

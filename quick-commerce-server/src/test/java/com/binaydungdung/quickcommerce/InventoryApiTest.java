@@ -35,7 +35,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class InventoryApiTest extends ServerTestBase {
 
     private static final RequestPostProcessor STORE_OPERATOR = user("binay").roles("STORE_OPERATOR");
-    private static final RequestPostProcessor PLATFORM_ADMIN = user("binay").roles("PLATFORM_ADMIN");
     private static final RequestPostProcessor CATALOG_ADMIN = user("binay").roles("CATALOG_ADMIN");
 
     @Autowired
@@ -47,8 +46,9 @@ class InventoryApiTest extends ServerTestBase {
     void aStoreOperatorReceivesStockThatCustomersSeeAsAvailable() throws Exception {
         String store = addStore();
         String milk = addProduct("Toned Milk");
+        RequestPostProcessor operator = operatorOf(store);
 
-        mockMvc.perform(receive(store, milk, 6).with(STORE_OPERATOR))
+        mockMvc.perform(receive(store, milk, 6).with(operator))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.onHand").value(6))
                 .andExpect(jsonPath("$.reserved").value(0))
@@ -60,7 +60,7 @@ class InventoryApiTest extends ServerTestBase {
                 .andExpect(jsonPath("$.products[0].productId").value(milk))
                 .andExpect(jsonPath("$.products[0].availability").value("IN_STOCK"));
 
-        mockMvc.perform(writeOff(store, milk, 1, "DAMAGED").with(STORE_OPERATOR))
+        mockMvc.perform(writeOff(store, milk, 1, "DAMAGED").with(operator))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.available").value(5));
         mockMvc.perform(availability(store, milk))
@@ -79,11 +79,12 @@ class InventoryApiTest extends ServerTestBase {
 
         mockMvc.perform(availability(store, milk))
                 .andExpect(jsonPath("$.products[0].availability").value("OUT_OF_STOCK"));
-        mockMvc.perform(writeOff(store, milk, 1, "LOST").with(STORE_OPERATOR))
+        RequestPostProcessor operator = operatorOf(store);
+        mockMvc.perform(writeOff(store, milk, 1, "LOST").with(operator))
                 .andExpect(status().isConflict())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("NOT_ENOUGH_STOCK"));
-        mockMvc.perform(get("/api/v1/admin/inventory/stock").with(STORE_OPERATOR)
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").with(operator)
                         .param("storeId", store).param("productId", milk))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.onHand").value(2))
@@ -96,13 +97,13 @@ class InventoryApiTest extends ServerTestBase {
         String store = addStore();
         String milk = addProduct("Paneer");
 
-        mockMvc.perform(receive(UUID.randomUUID().toString(), milk, 1).with(STORE_OPERATOR))
+        mockMvc.perform(receive(UUID.randomUUID().toString(), milk, 1).with(PLATFORM_ADMIN))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("UNKNOWN_STORE"));
-        mockMvc.perform(receive(store, UUID.randomUUID().toString(), 1).with(STORE_OPERATOR))
+        mockMvc.perform(receive(store, UUID.randomUUID().toString(), 1).with(PLATFORM_ADMIN))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("UNKNOWN_PRODUCT"));
-        mockMvc.perform(get("/api/v1/admin/inventory/stock").with(STORE_OPERATOR)
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").with(PLATFORM_ADMIN)
                         .param("storeId", store).param("productId", milk))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("STOCK_NOT_FOUND"));
@@ -110,7 +111,7 @@ class InventoryApiTest extends ServerTestBase {
 
     @Test
     void invalidFieldsAreListed() throws Exception {
-        mockMvc.perform(receive(UUID.randomUUID().toString(), UUID.randomUUID().toString(), 0).with(STORE_OPERATOR))
+        mockMvc.perform(receive(UUID.randomUUID().toString(), UUID.randomUUID().toString(), 0).with(PLATFORM_ADMIN))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.errors[0].field").value("quantity"));
@@ -135,6 +136,32 @@ class InventoryApiTest extends ServerTestBase {
                             .param("storeId", store).param("productId", product))
                     .andExpect(status().isForbidden());
         }
+    }
+
+    @Test
+    void aStoreOperatorReachesOnlyTheStoresTheyRun() throws Exception {
+        String store = addStore();
+        String otherStore = addStore();
+        String milk = addProduct("Lassi");
+        RequestPostProcessor operator = operatorOf(store);
+        mockMvc.perform(receive(otherStore, milk, 4).with(PLATFORM_ADMIN)).andExpect(status().isOk());
+
+        mockMvc.perform(receive(otherStore, milk, 1).with(operator))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
+        mockMvc.perform(writeOff(otherStore, milk, 1, "DAMAGED").with(operator))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").with(operator)
+                        .param("storeId", otherStore).param("productId", milk))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").with(PLATFORM_ADMIN)
+                        .param("storeId", otherStore).param("productId", milk))
+                .andExpect(jsonPath("$.onHand").value(4));
+
+        mockMvc.perform(receive(store, milk, 2).with(operator)).andExpect(status().isOk());
     }
 
     @Test

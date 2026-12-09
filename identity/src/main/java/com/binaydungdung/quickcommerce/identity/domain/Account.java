@@ -97,6 +97,20 @@ public class Account extends NewEntityTracking {
         return status == AccountStatus.LOCKED;
     }
 
+    /** Returns false when the account already has the role. */
+    public boolean grantRole(Role role) {
+        return roles.add(Objects.requireNonNull(role, "role must not be null"));
+    }
+
+    /** Returns false when the account does not have the role. */
+    public boolean revokeRole(Role role) {
+        return roles.remove(Objects.requireNonNull(role, "role must not be null"));
+    }
+
+    public boolean hasRole(Role role) {
+        return roles.contains(role);
+    }
+
     public Set<Role> getRoles() {
         return roles.isEmpty() ? EnumSet.noneOf(Role.class) : EnumSet.copyOf(roles);
     }

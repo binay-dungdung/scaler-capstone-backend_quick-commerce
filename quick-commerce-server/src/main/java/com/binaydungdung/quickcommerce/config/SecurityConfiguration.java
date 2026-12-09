@@ -13,6 +13,7 @@ import com.binaydungdung.quickcommerce.ordering.web.OrderController;
 import com.binaydungdung.quickcommerce.payment.web.RazorpayWebhookController;
 import com.binaydungdung.quickcommerce.payment.web.SimulatedWebhookController;
 import com.binaydungdung.quickcommerce.payment.web.StripeWebhookController;
+import com.binaydungdung.quickcommerce.storenetwork.web.MyStoresController;
 import com.binaydungdung.quickcommerce.storenetwork.web.StoreController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
@@ -38,7 +39,8 @@ import org.springframework.security.web.SecurityFilterChain;
  * store that serves a location is open, because the app asks for the delivery location before the customer logs in.
  * Browsing and searching the catalog, and checking which products a store has in stock, are open for the same reason.
  * Adding categories and products is for catalog admins and platform admins. Receiving, writing off and looking at a
- * store's stock, and seeing and moving a store's orders, is for store operators and platform admins. Every other path
+ * store's stock, seeing and moving a store's orders, and listing one's own stores is for store operators and platform
+ * admins; the controllers then let a store operator reach only the stores they run. Every other path
  * under /api/v1/admin is for platform admins, whichever module serves it, so a new admin endpoint cannot be left open
  * by mistake. The cart is for customers, which every registered account is; staff accounts without the role get no
  * cart. Checking out, placing orders and seeing and cancelling one's own orders are for customers too. The payment
@@ -104,6 +106,8 @@ public class SecurityConfiguration {
                         .requestMatchers(AdminInventoryController.ALL_PATHS)
                         .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(AdminOrderController.ALL_PATHS)
+                        .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
+                        .requestMatchers(HttpMethod.GET, MyStoresController.PATH)
                         .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(ADMIN_PATHS).hasRole(Role.PLATFORM_ADMIN.name())
                         .requestMatchers(CartController.ALL_PATHS).hasRole(Role.CUSTOMER.name())

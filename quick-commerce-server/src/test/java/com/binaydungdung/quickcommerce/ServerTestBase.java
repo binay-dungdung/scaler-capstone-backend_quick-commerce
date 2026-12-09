@@ -10,11 +10,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -23,8 +25,11 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -37,7 +42,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * mid-rotation: {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is published but starts signing only in 2100.
  * New payments go to the simulated gateway, whose webhooks are signed with {@link #WEBHOOK_SECRET}. Razorpay and
  * Stripe are turned on too, so that their webhooks are there, with {@link #RAZORPAY_WEBHOOK_SECRET} and
- * {@link #STRIPE_WEBHOOK_SECRET}; their API addresses go nowhere, since no test opens a payment there.
+ * {@link #STRIPE_WEBHOOK_SECRET}; their API addresses go nowhere, since no test opens a payment there. A caller made
+ * with {@code user(...)} for a store endpoint is named by an account id, as the access token's subject would name it,
+ * because store endpoints read the account from the name.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -73,6 +80,8 @@ abstract class ServerTestBase {
     static final String WEBHOOK_SECRET = "server-test-webhook-secret-32-chars-long";
     static final String RAZORPAY_WEBHOOK_SECRET = "server-test-razorpay-secret-32-chars-long";
     static final String STRIPE_WEBHOOK_SECRET = "whsec_server-test-stripe-secret-32-chars";
+    static final RequestPostProcessor PLATFORM_ADMIN =
+            user("4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01").roles("PLATFORM_ADMIN");
 
     static {
         POSTGRES.start();
@@ -85,6 +94,8 @@ abstract class ServerTestBase {
     private RecordingEmailSender emails;
     @Autowired
     private EmailOutboxSender emailOutboxSender;
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -110,6 +121,22 @@ abstract class ServerTestBase {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * A new store operator who runs the store: an account with the STORE_OPERATOR role, written straight to the
+     * database to skip registering, and put in the store by a platform admin through the API.
+     */
+    RequestPostProcessor operatorOf(String store) throws Exception {
+        UUID accountId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO identity.accounts (id, email, password_hash, display_name, status, created_at)
+                VALUES (?, ?, 'not-a-real-hash', 'Binay', 'ACTIVE', now())""",
+                accountId, "binay+" + accountId + "@example.com");
+        jdbc.update("INSERT INTO identity.account_roles (account_id, role) VALUES (?, 'STORE_OPERATOR')", accountId);
+        mockMvc.perform(put("/api/v1/admin/stores/{id}/operators/{accountId}", store, accountId).with(PLATFORM_ADMIN))
+                .andExpect(status().isOk());
+        return user(accountId.toString()).roles("STORE_OPERATOR");
     }
 
     /** Registers, confirms with the emailed link and returns the answer of the confirm request. */

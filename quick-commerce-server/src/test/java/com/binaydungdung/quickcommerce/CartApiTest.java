@@ -29,9 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class CartApiTest extends ServerTestBase {
 
-    private static final RequestPostProcessor PLATFORM_ADMIN = user("binay").roles("PLATFORM_ADMIN");
     private static final RequestPostProcessor CATALOG_ADMIN = user("binay").roles("CATALOG_ADMIN");
-    private static final RequestPostProcessor STORE_OPERATOR = user("binay").roles("STORE_OPERATOR");
 
     @Autowired
     private MockMvc mockMvc;
@@ -222,7 +220,7 @@ class CartApiTest extends ServerTestBase {
     }
 
     private void receive(String store, String product, int quantity) throws Exception {
-        mockMvc.perform(post("/api/v1/admin/inventory/receipts").with(STORE_OPERATOR)
+        mockMvc.perform(post("/api/v1/admin/inventory/receipts").with(operatorOf(store))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"storeId": "%s", "productId": "%s", "quantity": %d}"""

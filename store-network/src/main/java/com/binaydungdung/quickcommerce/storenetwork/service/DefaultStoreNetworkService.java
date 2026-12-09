@@ -90,7 +90,7 @@ public class DefaultStoreNetworkService implements StoreNetworkService {
         return new ServiceabilityFailure.StoreClosed(new StoreId(first.getId()), first.getName(), firstOpening);
     }
 
-    private static DarkStoreDetails details(DarkStore store) {
+    static DarkStoreDetails details(DarkStore store) {
         return new DarkStoreDetails(new StoreId(store.getId()), store.getName(), store.getAddress(),
                 store.location(), store.getServiceRadiusMeters(), store.getTimeZone(), store.getStatus(),
                 store.getOpeningHours(), store.getCreatedAt());

@@ -232,6 +232,11 @@ public class DefaultOrderService implements OrderService {
     }
 
     @Override
+    public Optional<StoreId> findOrderStore(OrderId orderId) {
+        return orders.findStoreId(orderId.value()).map(StoreId::new);
+    }
+
+    @Override
     public OrderPage listStoreOrders(StoreId storeId, OrderStatus status, Paging paging) {
         return page(orders.findByStoreIdAndStatusOrderByPlacedAtAscIdAsc(storeId.value(), status, pageable(paging)),
                 paging);

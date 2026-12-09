@@ -3,13 +3,17 @@ package com.binaydungdung.quickcommerce.ordering.web;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreOperatorService;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreStaff;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,7 +23,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
-/** For the people who run a store; the server's security rules check the role. */
+/**
+ * For the people who run a store; the server's security rules check the role. A store operator sees and moves only the
+ * orders of the stores they run: listing another store's orders is 403 STORE_NOT_RUN_BY_CALLER, and an order of
+ * another store is 404 ORDER_NOT_FOUND, as if it did not exist. Platform admins reach every store.
+ */
 @RestController
 @Tag(name = "Orders admin")
 public class AdminOrderController {
@@ -31,9 +39,11 @@ public class AdminOrderController {
     public static final String[] ALL_PATHS = {ORDERS_PATH, ORDERS_PATH + "/**"};
 
     private final OrderService orderService;
+    private final StoreOperatorService storeOperators;
 
-    public AdminOrderController(OrderService orderService) {
+    public AdminOrderController(OrderService orderService, StoreOperatorService storeOperators) {
         this.orderService = orderService;
+        this.storeOperators = storeOperators;
     }
 
     @GetMapping(ORDERS_PATH)
@@ -43,9 +53,14 @@ public class AdminOrderController {
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: storeId or status missing or invalid, "
         + "or page or size out of range",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
-    @ApiResponse(responseCode = "403", description = "The caller is not a store operator or platform admin",
-        content = @Content)
-    public ResponseEntity<OrderPageResponse> listStoreOrders(@Valid StoreOrdersQuery query, @Valid PageQuery page) {
+    @ApiResponse(responseCode = "403", description = "The caller is not a store operator or platform admin, or "
+        + "STORE_NOT_RUN_BY_CALLER: a store operator who does not run this store",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    public ResponseEntity<?> listStoreOrders(@Valid StoreOrdersQuery query, @Valid PageQuery page,
+                                             HttpServletRequest http) {
+        if (!storeOperators.runsStore(StoreStaff.of(http), new StoreId(query.storeId()))) {
+            return Problems.of(HttpStatus.FORBIDDEN, "STORE_NOT_RUN_BY_CALLER", "You do not run this store");
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(OrderPageResponse.of(orderService.listStoreOrders(new StoreId(query.storeId()), query.status(),
                         page.toPaging())));
@@ -63,13 +78,23 @@ public class AdminOrderController {
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     @ApiResponse(responseCode = "403", description = "The caller is not a store operator or platform admin",
         content = @Content)
-    @ApiResponse(responseCode = "404", description = "ORDER_NOT_FOUND",
+    @ApiResponse(responseCode = "404", description = "ORDER_NOT_FOUND, also for an order of a store the caller "
+        + "does not run",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     @ApiResponse(responseCode = "409", description = "STATUS_CHANGE_NOT_ALLOWED, with the order's status",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     public ResponseEntity<?> changeStatus(@PathVariable UUID orderId,
-                                          @Valid @RequestBody ChangeOrderStatusRequest request) {
-        return orderService.changeStatus(new OrderId(orderId), request.status()).fold(
+                                          @Valid @RequestBody ChangeOrderStatusRequest request,
+                                          HttpServletRequest http) {
+        StoreStaff staff = StoreStaff.of(http);
+        OrderId id = new OrderId(orderId);
+        boolean runsOrderStore = orderService.findOrderStore(id)
+                .map(store -> storeOperators.runsStore(staff, store))
+                .orElse(false);
+        if (!runsOrderStore) {
+            return OrderProblems.notFound();
+        }
+        return orderService.changeStatus(id, request.status()).fold(
                 order -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(OrderResponse.of(order)),
                 OrderProblems::of);
     }

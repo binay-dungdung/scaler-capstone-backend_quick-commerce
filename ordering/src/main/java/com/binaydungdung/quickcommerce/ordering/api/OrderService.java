@@ -41,6 +41,9 @@ public interface OrderService {
      */
     Result<OrderDetails, OrderChangeFailure> cancelOrder(AccountId accountId, OrderId orderId);
 
+    /** The store the order is from; empty when there is no order with this id. An order never changes store. */
+    Optional<StoreId> findOrderStore(OrderId orderId);
+
     /** The store's orders with the status, oldest first, so the store works through them in order. */
     OrderPage listStoreOrders(StoreId storeId, OrderStatus status, Paging paging);
 

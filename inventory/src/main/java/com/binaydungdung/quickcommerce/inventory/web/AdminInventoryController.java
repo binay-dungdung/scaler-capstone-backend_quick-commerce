@@ -5,11 +5,14 @@ import com.binaydungdung.quickcommerce.inventory.api.InventoryService;
 import com.binaydungdung.quickcommerce.inventory.api.ReceiveStockFailure;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffFailure;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreOperatorService;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreStaff;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,9 +21,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.UUID;
+
 /**
- * For store operators and platform admins; the server's security rules check the role. The answers show exact counts,
- * which customers never see.
+ * For store operators and platform admins; the server's security rules check the role. A store operator reaches only
+ * the stores they run, and any other store gets 403 STORE_NOT_RUN_BY_CALLER before the service is called. The answers
+ * show exact counts, which customers never see.
  */
 @RestController
 @Tag(name = "Inventory admin")
@@ -34,9 +40,11 @@ public class AdminInventoryController {
     public static final String ALL_PATHS = "/api/v1/admin/inventory/**";
 
     private final InventoryService inventoryService;
+    private final StoreOperatorService storeOperators;
 
-    public AdminInventoryController(InventoryService inventoryService) {
+    public AdminInventoryController(InventoryService inventoryService, StoreOperatorService storeOperators) {
         this.inventoryService = inventoryService;
+        this.storeOperators = storeOperators;
     }
 
     @PostMapping(RECEIPTS_PATH)
@@ -46,9 +54,13 @@ public class AdminInventoryController {
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST, UNKNOWN_STORE or "
         + "UNKNOWN_PRODUCT",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
-    @ApiResponse(responseCode = "403", description = "The caller is not a store operator or platform admin",
-        content = @Content)
-    public ResponseEntity<?> receiveStock(@Valid @RequestBody ReceiveStockRequest request) {
+    @ApiResponse(responseCode = "403", description = "The caller is not a store operator or platform admin, or "
+        + "STORE_NOT_RUN_BY_CALLER: a store operator who does not run this store",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    public ResponseEntity<?> receiveStock(@Valid @RequestBody ReceiveStockRequest request, HttpServletRequest http) {
+        if (!runsStore(http, request.storeId())) {
+            return storeNotRunByCaller();
+        }
         return inventoryService.receiveStock(request.toCommand()).fold(
                 level -> ResponseEntity.ok(StockLevelResponse.of(level)),
                 AdminInventoryController::problem);
@@ -59,11 +71,15 @@ public class AdminInventoryController {
         description = "Takes damaged, expired or lost units out of the store's stock. Units held for orders cannot "
             + "be written off.")
     @ApiResponse(responseCode = "200", description = "The store's stock of the product after the write-off")
-    @ApiResponse(responseCode = "403", description = "The caller is not a store operator or platform admin",
-        content = @Content)
+    @ApiResponse(responseCode = "403", description = "The caller is not a store operator or platform admin, or "
+        + "STORE_NOT_RUN_BY_CALLER: a store operator who does not run this store",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     @ApiResponse(responseCode = "409", description = "NOT_ENOUGH_STOCK: fewer units are available",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
-    public ResponseEntity<?> writeOffStock(@Valid @RequestBody WriteOffStockRequest request) {
+    public ResponseEntity<?> writeOffStock(@Valid @RequestBody WriteOffStockRequest request, HttpServletRequest http) {
+        if (!runsStore(http, request.storeId())) {
+            return storeNotRunByCaller();
+        }
         return inventoryService.writeOffStock(request.toCommand()).fold(
                 level -> ResponseEntity.ok(StockLevelResponse.of(level)),
                 AdminInventoryController::problem);
@@ -74,15 +90,27 @@ public class AdminInventoryController {
     @ApiResponse(responseCode = "200", description = "On hand, reserved and available units")
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: storeId or productId missing or invalid",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
-    @ApiResponse(responseCode = "403", description = "The caller is not a store operator or platform admin",
-        content = @Content)
+    @ApiResponse(responseCode = "403", description = "The caller is not a store operator or platform admin, or "
+        + "STORE_NOT_RUN_BY_CALLER: a store operator who does not run this store",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     @ApiResponse(responseCode = "404", description = "STOCK_NOT_FOUND: the store has never had the product",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
-    public ResponseEntity<?> getStock(@Valid StockQuery query) {
+    public ResponseEntity<?> getStock(@Valid StockQuery query, HttpServletRequest http) {
+        if (!runsStore(http, query.storeId())) {
+            return storeNotRunByCaller();
+        }
         return inventoryService.findStockLevel(new StoreId(query.storeId()), new ProductId(query.productId()))
                 .<ResponseEntity<?>>map(level -> ResponseEntity.ok(StockLevelResponse.of(level)))
                 .orElseGet(() -> Problems.of(HttpStatus.NOT_FOUND, "STOCK_NOT_FOUND",
                         "This store has never had this product"));
+    }
+
+    private boolean runsStore(HttpServletRequest http, UUID storeId) {
+        return storeOperators.runsStore(StoreStaff.of(http), new StoreId(storeId));
+    }
+
+    private static ResponseEntity<?> storeNotRunByCaller() {
+        return Problems.of(HttpStatus.FORBIDDEN, "STORE_NOT_RUN_BY_CALLER", "You do not run this store");
     }
 
     private static ResponseEntity<?> problem(ReceiveStockFailure failure) {

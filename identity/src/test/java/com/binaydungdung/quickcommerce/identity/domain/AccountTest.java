@@ -34,6 +34,21 @@ class AccountTest {
     }
 
     @Test
+    void aRoleIsGivenAndTakenOnceAndTheAnswerSaysWhetherAnythingChanged() {
+        Account account = Account.register("binay@example.com", HASH, "Binay", NOW);
+
+        assertThat(account.grantRole(Role.STORE_OPERATOR)).isTrue();
+        assertThat(account.grantRole(Role.STORE_OPERATOR)).isFalse();
+        assertThat(account.hasRole(Role.STORE_OPERATOR)).isTrue();
+        assertThat(account.getRoles()).containsExactlyInAnyOrder(Role.CUSTOMER, Role.STORE_OPERATOR);
+
+        assertThat(account.revokeRole(Role.STORE_OPERATOR)).isTrue();
+        assertThat(account.revokeRole(Role.STORE_OPERATOR)).isFalse();
+        assertThat(account.hasRole(Role.STORE_OPERATOR)).isFalse();
+        assertThat(account.getRoles()).containsExactly(Role.CUSTOMER);
+    }
+
+    @Test
     void blankEmailIsRejected() {
         assertThatThrownBy(() -> Account.register(" ", HASH, "Binay", NOW))
                 .isInstanceOf(IllegalArgumentException.class)

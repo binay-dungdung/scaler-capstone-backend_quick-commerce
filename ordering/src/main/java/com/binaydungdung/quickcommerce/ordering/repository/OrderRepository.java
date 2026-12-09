@@ -27,6 +27,10 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @Query("select o.paymentMethod from Order o where o.id = :id and o.accountId = :accountId")
     Optional<PaymentMethod> findPaymentMethod(@Param("id") UUID id, @Param("accountId") UUID accountId);
 
+    /** The store of the order, read without loading the order, for the same reason as findPaymentMethod. */
+    @Query("select o.storeId from Order o where o.id = :id")
+    Optional<UUID> findStoreId(@Param("id") UUID id);
+
     /** Reads the order and locks its row until the transaction ends, so status changes never overwrite each other. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id")

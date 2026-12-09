@@ -28,6 +28,9 @@ import com.binaydungdung.quickcommerce.payment.api.RefundReason;
 import com.binaydungdung.quickcommerce.payment.api.RefundStatus;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreOperatorService;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreStaff;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -48,6 +51,7 @@ import static com.binaydungdung.quickcommerce.ordering.TestOrdering.HOME;
 import static com.binaydungdung.quickcommerce.ordering.TestOrdering.rupees;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -57,7 +61,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Security filters are off here; the caller is the principal set on each request, as the access token would set it. */
+/**
+ * Security filters are off here; the caller is the principal set on each request, as the access token would set it.
+ * The store side is called by a store operator who runs {@link #STORE} unless a test says otherwise.
+ */
 @WebMvcTest({OrderController.class, AdminOrderController.class})
 @AutoConfigureMockMvc(addFilters = false)
 class OrderControllerTest {
@@ -67,6 +74,8 @@ class OrderControllerTest {
     private static final ProductId MILK = new ProductId(UUID.fromString("6b7e0c55-1f3a-4f7e-8d2b-6c0a9e4d1a01"));
     private static final CheckoutId CHECKOUT = new CheckoutId(UUID.fromString("3c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"));
     private static final Principal CALLER = BINAY.value()::toString;
+    private static final AccountId OPERATOR = new AccountId(UUID.fromString("2b7d4e1f-9c3a-4d6b-8e5f-1a2b3c4d5e6f"));
+    private static final Principal STORE_CALLER = OPERATOR.value()::toString;
     private static final Instant PLACED_AT = Instant.parse("2026-12-05T04:32:00Z");
     private static final OrderDetails ORDER = new OrderDetails(
             new OrderId(UUID.fromString("9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a")), STORE, OrderStatus.CONFIRMED,
@@ -87,6 +96,14 @@ class OrderControllerTest {
     private MockMvc mockMvc;
     @MockitoBean
     private OrderService orderService;
+    @MockitoBean
+    private StoreOperatorService storeOperators;
+
+    @BeforeEach
+    void theOperatorRunsTheStore() {
+        when(storeOperators.runsStore(new StoreStaff(OPERATOR, false), STORE)).thenReturn(true);
+        when(orderService.findOrderStore(ORDER.id())).thenReturn(Optional.of(STORE));
+    }
 
     @Test
     void aNewOrderAnswers201WithItsAddressAndTheSameCheckoutAgainAnswers200() throws Exception {
@@ -175,7 +192,7 @@ class OrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orders[0].payment.gatewayOrderId").value("pi_3MtwBwLkdIwHu7ix28a3tqPa"))
                 .andExpect(jsonPath("$.orders[0].payment.checkout").doesNotExist());
-        mockMvc.perform(get("/api/v1/admin/orders").param("storeId", STORE.value().toString())
+        mockMvc.perform(get("/api/v1/admin/orders").principal(STORE_CALLER).param("storeId", STORE.value().toString())
                         .param("status", "PAYMENT_PENDING"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orders[0].payment.gateway").value("STRIPE"))
@@ -288,7 +305,7 @@ class OrderControllerTest {
         when(orderService.changeStatus(ORDER.id(), OrderStatus.DELIVERED)).thenReturn(Result.failure(
                 new OrderChangeFailure.NotAllowed(ORDER.id(), OrderStatus.CONFIRMED, OrderStatus.DELIVERED)));
 
-        mockMvc.perform(get("/api/v1/admin/orders").param("storeId", STORE.value().toString())
+        mockMvc.perform(get("/api/v1/admin/orders").principal(STORE_CALLER).param("storeId", STORE.value().toString())
                         .param("status", "CONFIRMED"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orders[0].id").value(ORDER.id().value().toString()))
@@ -298,6 +315,33 @@ class OrderControllerTest {
         mockMvc.perform(changeStatus("DELIVERED")).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("STATUS_CHANGE_NOT_ALLOWED"))
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
+    }
+
+    @Test
+    void anOperatorWhoDoesNotRunTheStoreCannotSeeOrMoveItsOrders() throws Exception {
+        when(storeOperators.runsStore(new StoreStaff(OPERATOR, false), STORE)).thenReturn(false);
+
+        mockMvc.perform(get("/api/v1/admin/orders").principal(STORE_CALLER).param("storeId", STORE.value().toString())
+                        .param("status", "CONFIRMED"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
+        mockMvc.perform(changeStatus("PICKING"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+
+        verify(orderService, never()).listStoreOrders(any(), any(), any());
+        verify(orderService, never()).changeStatus(any(), any());
+    }
+
+    @Test
+    void movingAnOrderThatDoesNotExistIs404() throws Exception {
+        when(orderService.findOrderStore(ORDER.id())).thenReturn(Optional.empty());
+
+        mockMvc.perform(changeStatus("PICKING"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+
+        verify(orderService, never()).changeStatus(any(), any());
     }
 
     private static MockHttpServletRequestBuilder placeOrder() {
@@ -312,7 +356,7 @@ class OrderControllerTest {
     }
 
     private static MockHttpServletRequestBuilder changeStatus(String status) {
-        return post("/api/v1/admin/orders/{orderId}/status", ORDER.id().value())
+        return post("/api/v1/admin/orders/{orderId}/status", ORDER.id().value()).principal(STORE_CALLER)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"status": "%s"}""".formatted(status));

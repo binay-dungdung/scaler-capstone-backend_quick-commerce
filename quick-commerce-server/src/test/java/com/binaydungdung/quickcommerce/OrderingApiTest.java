@@ -41,7 +41,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class OrderingApiTest extends ServerTestBase {
 
-    private static final RequestPostProcessor PLATFORM_ADMIN = user("binay").roles("PLATFORM_ADMIN");
     private static final RequestPostProcessor CATALOG_ADMIN = user("binay").roles("CATALOG_ADMIN");
     private static final RequestPostProcessor STORE_OPERATOR = user("binay").roles("STORE_OPERATOR");
 
@@ -93,11 +92,18 @@ class OrderingApiTest extends ServerTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(order));
         mockMvc.perform(get("/api/v1/cart").with(binay)).andExpect(jsonPath("$.items").isEmpty());
-        mockMvc.perform(get("/api/v1/admin/orders").with(STORE_OPERATOR)
+        RequestPostProcessor operator = operatorOf(place.store);
+        mockMvc.perform(get("/api/v1/admin/orders").with(operator)
                         .param("storeId", place.store).param("status", "CONFIRMED"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orders[0].id").value(order))
                 .andExpect(jsonPath("$.hasMore").value(false));
+        mockMvc.perform(post("/api/v1/admin/orders/{orderId}/status", order).with(operator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status": "CONFIRMED"}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
 
         changeStatus(order, "PICKING").andExpect(status().isOk());
         assertStock(place.store, milk, 5, 2);
@@ -365,6 +371,38 @@ class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
+    void aStoreOperatorSeesAndMovesOnlyTheOrdersOfTheStoresTheyRun() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        Place place = addStore();
+        Place otherPlace = addStore();
+        String milk = addProduct("Buttermilk", "20", 5);
+        receive(place.store, milk, 2);
+        setQuantity(binay, place.store, milk, 1);
+        String order = placeOrder(binay, place);
+        RequestPostProcessor otherOperator = operatorOf(otherPlace.store);
+
+        mockMvc.perform(get("/api/v1/admin/orders").with(otherOperator)
+                        .param("storeId", place.store).param("status", "CONFIRMED"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
+        mockMvc.perform(post("/api/v1/admin/orders/{orderId}/status", order).with(otherOperator)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status": "PICKING"}"""))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+        mockMvc.perform(get("/api/v1/orders/{orderId}", order).with(binay))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+
+        mockMvc.perform(post("/api/v1/admin/orders/{orderId}/status", order).with(operatorOf(place.store))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status": "PICKING"}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PICKING"));
+    }
+
+    @Test
     void ordersAreForCustomersAndTheStoreSideForStoreStaff() throws Exception {
         String order = UUID.randomUUID().toString();
 
@@ -450,7 +488,7 @@ class OrderingApiTest extends ServerTestBase {
     }
 
     private void receive(String store, String product, int quantity) throws Exception {
-        mockMvc.perform(post("/api/v1/admin/inventory/receipts").with(STORE_OPERATOR)
+        mockMvc.perform(post("/api/v1/admin/inventory/receipts").with(PLATFORM_ADMIN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"storeId": "%s", "productId": "%s", "quantity": %d}"""
@@ -468,7 +506,7 @@ class OrderingApiTest extends ServerTestBase {
     }
 
     private void assertStock(String store, String product, int onHand, int reserved) throws Exception {
-        mockMvc.perform(get("/api/v1/admin/inventory/stock").with(STORE_OPERATOR)
+        mockMvc.perform(get("/api/v1/admin/inventory/stock").with(PLATFORM_ADMIN)
                         .param("storeId", store).param("productId", product))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.onHand").value(onHand))
@@ -516,7 +554,7 @@ class OrderingApiTest extends ServerTestBase {
     }
 
     private ResultActions changeStatus(String order, String status) throws Exception {
-        return mockMvc.perform(post("/api/v1/admin/orders/{orderId}/status", order).with(STORE_OPERATOR)
+        return mockMvc.perform(post("/api/v1/admin/orders/{orderId}/status", order).with(PLATFORM_ADMIN)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"status": "%s"}""".formatted(status)));
