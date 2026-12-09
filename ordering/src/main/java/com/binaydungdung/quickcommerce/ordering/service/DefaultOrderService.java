@@ -29,6 +29,8 @@ import com.binaydungdung.quickcommerce.ordering.repository.OrderRepository;
 import com.binaydungdung.quickcommerce.payment.api.CancelPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
+import com.binaydungdung.quickcommerce.payment.api.RefundDetails;
+import com.binaydungdung.quickcommerce.payment.api.RefundPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.api.StartPaymentCommand;
 import com.binaydungdung.quickcommerce.payment.api.StartPaymentFailure;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
@@ -61,7 +63,8 @@ import java.util.stream.Collectors;
  * <p>When an online order and its payment change together, the payment's row is locked first and the order's second:
  * the payment module locks the payment before it tells {@link OrderPaymentListener}, and cancelling an order cancels
  * its payment before it locks the order. Two transactions that lock the same rows in the same order wait for each
- * other instead of deadlocking.
+ * other instead of deadlocking. Refunding a cancelled order's payment locks no payment row, so it can run while the
+ * order is locked.
  */
 @Service
 @Transactional(readOnly = true)
@@ -218,7 +221,7 @@ public class DefaultOrderService implements OrderService {
 
     /**
      * Cancels the payment while it is unpaid, before the order is locked. A payment the gateway captured first stays
-     * paid, and by then its order is CONFIRMED; cancelling that order leaves money to give back.
+     * paid, and by then its order is CONFIRMED; cancelling that order refunds it.
      */
     private void cancelUnpaidPayment(OrderId orderId) {
         Result<PaymentDetails, CancelPaymentFailure> cancelled = payments.cancelPayment(orderId.value());
@@ -295,8 +298,9 @@ public class DefaultOrderService implements OrderService {
 
     /**
      * Moves the locked order, with what the move means for its held units: packing takes them out of the store's
-     * stock and cancelling gives them back. Moving to the status it has changes nothing. The order is read again after
-     * the inventory change, for the reason given on {@link #reread}.
+     * stock and cancelling gives them back. Cancelling a paid online order also refunds its payment. Moving to the
+     * status it has changes nothing. The order is read again after the inventory change, for the reason given on
+     * {@link #reread}.
      */
     private OrderDetails moveTo(Order order, OrderStatus status) {
         if (order.getStatus() == status) {
@@ -312,7 +316,23 @@ public class DefaultOrderService implements OrderService {
         OrderStatus from = current.getStatus();
         current.moveTo(status, clock.instant());
         log.info("Order {} moved from {} to {}", current.getId(), from, status);
+        if (status == OrderStatus.CANCELLED && current.isPaidOnline()) {
+            refundIfPaid(current);
+        }
         return details(current);
+    }
+
+    /**
+     * Saves the refund of a cancelled order's payment in the cancel's transaction, so the order is never cancelled
+     * without its money going back. A payment that was never paid has nothing to give back; one the gateway captured
+     * after it ended is refunded by the payment module on its own.
+     */
+    private void refundIfPaid(Order order) {
+        Result<RefundDetails, RefundPaymentFailure> refund = payments.refundPayment(order.getId());
+        if (refund instanceof Result.Failure<RefundDetails, RefundPaymentFailure> failure
+                && failure.reason() instanceof RefundPaymentFailure.PaymentNotFound) {
+            throw new IllegalStateException("Online order " + order.getId() + " has no payment");
+        }
     }
 
     /**

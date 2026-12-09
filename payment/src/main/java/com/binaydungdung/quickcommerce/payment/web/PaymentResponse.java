@@ -26,13 +26,15 @@ public record PaymentResponse(
         @Schema(requiredMode = REQUIRED) Instant expiresAt,
         Instant paidAt,
         @Schema(requiredMode = REQUIRED, description = "The money was captured after the payment ended and has to go "
-                + "back") boolean paidAfterEnd
+                + "back") boolean paidAfterEnd,
+        @Schema(description = "The refund of the payment; null while it has none") RefundResponse refund
 ) {
 
     static PaymentResponse of(PaymentDetails payment) {
         return new PaymentResponse(payment.id().value(), payment.orderId(), payment.accountId().value(),
                 MoneyResponse.of(payment.amount()), payment.status(), payment.gateway(), payment.gatewayOrderId(),
                 payment.gatewayPaymentId(), payment.failedAttempts(), payment.lastFailureReason(),
-                payment.createdAt(), payment.expiresAt(), payment.paidAt(), payment.paidAfterEnd());
+                payment.createdAt(), payment.expiresAt(), payment.paidAt(), payment.paidAfterEnd(),
+                RefundResponse.of(payment.refund()));
     }
 }

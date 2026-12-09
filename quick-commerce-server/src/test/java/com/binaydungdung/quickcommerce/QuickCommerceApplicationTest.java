@@ -12,6 +12,7 @@ import com.binaydungdung.quickcommerce.identity.registration.PendingRegistration
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
 import com.binaydungdung.quickcommerce.inventory.service.ReservationExpiry;
 import com.binaydungdung.quickcommerce.ordering.service.CheckoutCleanup;
+import com.binaydungdung.quickcommerce.payment.service.RefundSender;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import org.junit.jupiter.api.Test;
@@ -186,7 +187,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 "SELECT script FROM payment.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
                 .containsExactly("V1__create_payments.sql", "V2__add_payment_gateway.sql",
-                        "V3__add_stripe_gateway.sql", "V4__add_first_gateway_call.sql");
+                        "V3__add_stripe_gateway.sql", "V4__add_first_gateway_call.sql", "V5__create_refunds.sql");
     }
 
     @Test
@@ -232,6 +233,11 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void reservationsWhoseHoldRanOutAreEndedEveryThirtySeconds() {
         assertRunsEvery(ReservationExpiry.class.getName() + ".runOnSchedule", Duration.ofSeconds(30));
+    }
+
+    @Test
+    void refundsAreSentOnTheConfiguredSchedule() {
+        assertRunsEvery(RefundSender.class.getName() + ".runOnSchedule", Duration.ofHours(1));
     }
 
     @Test

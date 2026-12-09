@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce.payment.gateway;
 
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
+import com.binaydungdung.quickcommerce.payment.api.RefundId;
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
@@ -44,5 +45,33 @@ class SimulatedPaymentGatewayTest {
     @Test
     void anUnknownOrderCannotBePaid() {
         assertThatThrownBy(() -> gateway.pay("sim_order_unknown")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aRefundIsTakenOncePerRoundAndEndsWhenTheTestSaysSo() {
+        RefundReference first = new RefundReference(new RefundId(UUID.randomUUID()), 1);
+
+        GatewayRefund taken = gateway.refund("sim_pay_1", rupees("99"), first);
+
+        assertThat(taken.id()).startsWith("sim_refund_");
+        assertThat(taken.status()).isEqualTo(GatewayRefund.Status.PROCESSING);
+        assertThat(gateway.refund("sim_pay_1", rupees("99"), first)).isEqualTo(taken);
+        assertThat(gateway.refund("sim_pay_1", rupees("99"), new RefundReference(first.refundId(), 2)).id())
+                .isNotEqualTo(taken.id());
+        assertThat(gateway.findRefund(taken.id())).isEqualTo(taken);
+
+        gateway.finishRefund(taken.id(), null);
+        assertThat(gateway.findRefund(taken.id()).status()).isEqualTo(GatewayRefund.Status.REFUNDED);
+        gateway.finishRefund(taken.id(), "expired_or_canceled_card");
+        assertThat(gateway.findRefund(taken.id()))
+                .isEqualTo(new GatewayRefund(taken.id(), GatewayRefund.Status.FAILED, "expired_or_canceled_card"));
+    }
+
+    @Test
+    void anUnknownRefundCannotBeReadOrEnded() {
+        assertThatThrownBy(() -> gateway.findRefund("sim_refund_unknown"))
+                .isInstanceOf(GatewayUnavailableException.class);
+        assertThatThrownBy(() -> gateway.finishRefund("sim_refund_unknown", null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -21,6 +21,10 @@ import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
+import com.binaydungdung.quickcommerce.payment.api.RefundDetails;
+import com.binaydungdung.quickcommerce.payment.api.RefundId;
+import com.binaydungdung.quickcommerce.payment.api.RefundReason;
+import com.binaydungdung.quickcommerce.payment.api.RefundStatus;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import org.junit.jupiter.api.Test;
@@ -72,7 +76,7 @@ class OrderControllerTest {
     private static final PaymentDetails PAYMENT = new PaymentDetails(
             new PaymentId(UUID.fromString("7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d")), ONLINE_ID.value(), BINAY,
             rupees("54"), PaymentStatus.PENDING, GatewayName.RAZORPAY, "order_IluGWxBm9U8zJ8", null, 1,
-            "Card declined by the bank", PLACED_AT, PLACED_AT.plusSeconds(600), null);
+            "Card declined by the bank", PLACED_AT, PLACED_AT.plusSeconds(600), null, null);
     private static final OrderDetails ONLINE_ORDER = new OrderDetails(ONLINE_ID, STORE, OrderStatus.PAYMENT_PENDING,
             ORDER.items(), rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
             List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT)), PAYMENT);
@@ -130,8 +134,37 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.payment.failedAttempts").value(1))
                 .andExpect(jsonPath("$.payment.lastFailureReason").value("Card declined by the bank"))
                 .andExpect(jsonPath("$.payment.id").doesNotExist())
-                .andExpect(jsonPath("$.payment.accountId").doesNotExist());
+                .andExpect(jsonPath("$.payment.accountId").doesNotExist())
+                .andExpect(jsonPath("$.payment.refund").doesNotExist());
         verify(orderService).placeOrder(new PlaceOrderCommand(BINAY, CHECKOUT, PaymentMethod.ONLINE));
+    }
+
+    @Test
+    void aCancelledPaidOrderShowsItsRefundWithoutTheGatewaysDetails() throws Exception {
+        Instant cancelledAt = PLACED_AT.plusSeconds(300);
+        RefundDetails refund = new RefundDetails(new RefundId(UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e")),
+                PAYMENT.id(), ONLINE_ID.value(), rupees("54"), RefundReason.ORDER_CANCELLED, RefundStatus.PROCESSING,
+                GatewayName.RAZORPAY, "rfnd_FP8QHiV938haTz", 1, 1, null, null, cancelledAt, null, null);
+        PaymentDetails paid = new PaymentDetails(PAYMENT.id(), ONLINE_ID.value(), BINAY, rupees("54"),
+                PaymentStatus.PAID, GatewayName.RAZORPAY, "order_IluGWxBm9U8zJ8", "pay_29QQoUBi66xm2f", 1,
+                "Card declined by the bank", PLACED_AT, PLACED_AT.plusSeconds(600), PLACED_AT.plusSeconds(60), refund);
+        OrderDetails cancelled = new OrderDetails(ONLINE_ID, STORE, OrderStatus.CANCELLED, ORDER.items(),
+                rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
+                List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT),
+                        new OrderStatusChange(OrderStatus.CONFIRMED, PLACED_AT.plusSeconds(60)),
+                        new OrderStatusChange(OrderStatus.CANCELLED, cancelledAt)), paid);
+        when(orderService.cancelOrder(BINAY, ONLINE_ID)).thenReturn(Result.success(cancelled));
+
+        mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", ONLINE_ID.value()).principal(CALLER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.payment.status").value("PAID"))
+                .andExpect(jsonPath("$.payment.refund.status").value("PROCESSING"))
+                .andExpect(jsonPath("$.payment.refund.amount.amount").value(54.00))
+                .andExpect(jsonPath("$.payment.refund.requestedAt").value("2026-12-05T04:37:00Z"))
+                .andExpect(jsonPath("$.payment.refund.refundedAt").doesNotExist())
+                .andExpect(jsonPath("$.payment.refund.gatewayRefundId").doesNotExist())
+                .andExpect(jsonPath("$.payment.refund.id").doesNotExist());
     }
 
     @Test

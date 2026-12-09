@@ -11,6 +11,7 @@ import java.util.UUID;
  * gateway's checkout screen; both are null only while no gateway could be reached. paidAt and gatewayPaymentId are
  * set once the gateway captured the money, which can also happen after the payment expired or was cancelled: then
  * the money has to go back to the customer. lastFailureReason is the gateway's reason for the latest failed attempt.
+ * refund is the payment's refund, or null while it has none.
  */
 public record PaymentDetails(
         PaymentId id,
@@ -25,7 +26,8 @@ public record PaymentDetails(
         String lastFailureReason,
         Instant createdAt,
         Instant expiresAt,
-        Instant paidAt
+        Instant paidAt,
+        RefundDetails refund
 ) {
 
     /** The gateway captured the money after the payment had ended. */

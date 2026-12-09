@@ -8,6 +8,8 @@ import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
+import com.binaydungdung.quickcommerce.payment.api.RefundDetails;
+import com.binaydungdung.quickcommerce.payment.api.RefundStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
@@ -44,13 +46,32 @@ public record OrderResponse(
             Instant payBy,
             @Schema(requiredMode = REQUIRED, example = "0") int failedAttempts,
             @Schema(example = "Card declined by the bank") String lastFailureReason,
-            Instant paidAt
+            Instant paidAt,
+            @Schema(description = "The money going back to the customer; null while nothing is to go back")
+            Refund refund
     ) {
 
         static Payment of(PaymentDetails payment) {
             return payment == null ? null : new Payment(payment.status(), MoneyResponse.of(payment.amount()),
                     payment.gateway(), payment.gatewayOrderId(), payment.expiresAt(), payment.failedAttempts(),
-                    payment.lastFailureReason(), payment.paidAt());
+                    payment.lastFailureReason(), payment.paidAt(), Refund.of(payment.refund()));
+        }
+    }
+
+    /**
+     * PENDING and PROCESSING both mean the money is on its way, which can take days at the customer's bank. FAILED
+     * means it did not get there yet; support sends it again.
+     */
+    public record Refund(
+            @Schema(requiredMode = REQUIRED) RefundStatus status,
+            @Schema(requiredMode = REQUIRED) MoneyResponse amount,
+            @Schema(requiredMode = REQUIRED) Instant requestedAt,
+            Instant refundedAt
+    ) {
+
+        static Refund of(RefundDetails refund) {
+            return refund == null ? null : new Refund(refund.status(), MoneyResponse.of(refund.amount()),
+                    refund.createdAt(), refund.refundedAt());
         }
     }
 

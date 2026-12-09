@@ -4,6 +4,7 @@ import com.binaydungdung.quickcommerce.payment.gateway.CapturedPayment;
 import com.binaydungdung.quickcommerce.payment.gateway.SimulatedPaymentGateway;
 import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignature;
 import com.binaydungdung.quickcommerce.payment.service.PaymentExpiry;
+import com.binaydungdung.quickcommerce.payment.service.RefundSender;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * store, catalog, inventory and cart modules. A customer is a user whose name is a new account id, as the access
  * token's subject would be. Every test adds its own store at a random point in the Southern Ocean, far from the stores
  * other tests look for, and checks out to that same point, so the store it adds is the one that serves it. Online
- * orders are paid at the simulated gateway, whose signed webhook confirms them.
+ * orders are paid at the simulated gateway, whose signed webhooks confirm them and their refunds.
  */
 class OrderingApiTest extends ServerTestBase {
 
@@ -49,6 +50,8 @@ class OrderingApiTest extends ServerTestBase {
     private SimulatedWebhookSignature signature;
     @Autowired
     private PaymentExpiry paymentExpiry;
+    @Autowired
+    private RefundSender refundSender;
     @Autowired
     private JdbcTemplate jdbc;
 
@@ -158,6 +161,53 @@ class OrderingApiTest extends ServerTestBase {
         changeStatus(order, "PICKING").andExpect(status().isOk());
         changeStatus(order, "PACKED").andExpect(status().isOk());
         assertStock(place.store, lassi, 3, 0);
+    }
+
+    @Test
+    void aPaidOnlineOrderThatIsCancelledIsRefundedAndTheGatewaysWebhookSaysWhenTheMoneyWentBack() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        Place place = addStore();
+        String curd = addProduct("Fresh Curd", "35", 5);
+        receive(place.store, curd, 5);
+        setQuantity(binay, place.store, curd, 2);
+        String order = placeOnlineOrder(binay, place);
+        String gatewayOrderId = JsonPath.read(mockMvc.perform(get("/api/v1/orders/{orderId}", order).with(binay))
+                .andReturn().getResponse().getContentAsString(), "$.payment.gatewayOrderId");
+        CapturedPayment captured = gateway.pay(gatewayOrderId);
+        mockMvc.perform(capturedWebhook(gatewayOrderId, captured.gatewayPaymentId(), "70.00"))
+                .andExpect(jsonPath("$.outcome").value("APPLIED"));
+
+        mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", order).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.payment.status").value("PAID"))
+                .andExpect(jsonPath("$.payment.refund.status").value("PENDING"))
+                .andExpect(jsonPath("$.payment.refund.amount.amount").value(70.00))
+                .andExpect(jsonPath("$.payment.refund.refundedAt").doesNotExist());
+        assertStock(place.store, curd, 5, 0);
+
+        refundSender.sendDue();
+        MvcResult payment = mockMvc.perform(get("/api/v1/admin/payments").with(PLATFORM_ADMIN).param("orderId", order))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refund.status").value("PROCESSING"))
+                .andExpect(jsonPath("$.refund.reason").value("ORDER_CANCELLED"))
+                .andExpect(jsonPath("$.refund.round").value(1))
+                .andReturn();
+        String refundId = JsonPath.read(payment.getResponse().getContentAsString(), "$.refund.id");
+        String gatewayRefundId = JsonPath.read(payment.getResponse().getContentAsString(), "$.refund.gatewayRefundId");
+
+        mockMvc.perform(refundProcessedWebhook(refundId, gatewayRefundId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("APPLIED"));
+        mockMvc.perform(get("/api/v1/orders/{orderId}", order).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payment.refund.status").value("REFUNDED"))
+                .andExpect(jsonPath("$.payment.refund.refundedAt").isNotEmpty());
+        mockMvc.perform(get("/api/v1/admin/refunds/{refundId}", refundId).with(PLATFORM_ADMIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REFUNDED"));
+        mockMvc.perform(get("/api/v1/admin/refunds/{refundId}", refundId).with(STORE_OPERATOR))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -422,6 +472,19 @@ class OrderingApiTest extends ServerTestBase {
                 {"id": "evt_%s", "type": "payment.captured", "gatewayOrderId": "%s", "gatewayPaymentId": "%s",
                  "amount": %s, "currency": "INR"}""".formatted(UUID.randomUUID(), gatewayOrderId, gatewayPaymentId,
                 amount);
+        Instant now = Instant.now();
+        return post("/api/v1/payments/webhooks/simulated")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(event)
+                .header("X-Webhook-Timestamp", String.valueOf(now.getEpochSecond()))
+                .header("X-Webhook-Signature", signature.sign(now, event));
+    }
+
+    /** The simulated gateway's signed webhook saying that the first round of our refund reached the customer. */
+    private MockHttpServletRequestBuilder refundProcessedWebhook(String refundId, String gatewayRefundId) {
+        String event = """
+                {"id": "evt_%s", "type": "refund.processed", "refundId": "%s", "refundRound": 1,
+                 "gatewayRefundId": "%s"}""".formatted(UUID.randomUUID(), refundId, gatewayRefundId);
         Instant now = Instant.now();
         return post("/api/v1/payments/webhooks/simulated")
                 .contentType(MediaType.APPLICATION_JSON)

@@ -32,12 +32,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * MockMvc request comes from 127.0.0.1, so the per-IP limits for register, confirming a registration and login are
  * raised here; per-email limits and the refresh limit keep their real values. Emails are kept by
  * {@link RecordingEmailSender} instead of being sent, so a test registers the way a person does: it registers, reads
- * the token from the emailed link and confirms the registration with it. The outbox runs only when a test reads the
- * emails, so a scheduled run never races a test; its schedule is pushed to an hour here. The app runs mid-rotation:
- * {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is published but starts signing only in 2100. New payments
- * go to the simulated gateway, whose webhooks are signed with {@link #WEBHOOK_SECRET}. Razorpay and Stripe are turned
- * on too, so that their webhooks are there, with {@link #RAZORPAY_WEBHOOK_SECRET} and {@link #STRIPE_WEBHOOK_SECRET};
- * their API addresses go nowhere, since no test opens a payment there.
+ * the token from the emailed link and confirms the registration with it. The outbox and the refund job run only when
+ * a test calls them, so a scheduled run never races a test; their schedules are pushed to an hour here. The app runs
+ * mid-rotation: {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is published but starts signing only in 2100.
+ * New payments go to the simulated gateway, whose webhooks are signed with {@link #WEBHOOK_SECRET}. Razorpay and
+ * Stripe are turned on too, so that their webhooks are there, with {@link #RAZORPAY_WEBHOOK_SECRET} and
+ * {@link #STRIPE_WEBHOOK_SECRET}; their API addresses go nowhere, since no test opens a payment there.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -47,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "identity.rate-limit.confirm-registration-per-ip.requests=1000",
         "identity.rate-limit.login-per-ip.requests=1000",
         "identity.email.outbox.interval=PT1H",
+        "payment.refunds.interval=PT1H",
         "payment.new-payments-gateway=SIMULATED",
         "payment.simulated.enabled=true",
         "payment.simulated.webhook-secret=" + ServerTestBase.WEBHOOK_SECRET,

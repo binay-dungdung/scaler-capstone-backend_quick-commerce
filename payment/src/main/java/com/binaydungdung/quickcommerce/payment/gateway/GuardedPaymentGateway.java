@@ -36,4 +36,14 @@ class GuardedPaymentGateway implements PaymentGateway {
     public Optional<CapturedPayment> findCapturedPayment(String gatewayOrderId) {
         return breaker.call(() -> gateway.findCapturedPayment(gatewayOrderId));
     }
+
+    @Override
+    public GatewayRefund refund(String gatewayPaymentId, Money amount, RefundReference reference) {
+        return breaker.call(() -> gateway.refund(gatewayPaymentId, amount, reference));
+    }
+
+    @Override
+    public GatewayRefund findRefund(String gatewayRefundId) {
+        return breaker.call(() -> gateway.findRefund(gatewayRefundId));
+    }
 }

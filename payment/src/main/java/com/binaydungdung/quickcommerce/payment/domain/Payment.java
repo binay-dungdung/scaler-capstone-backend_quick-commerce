@@ -117,6 +117,11 @@ public class Payment extends NewEntityTracking {
         return status == PaymentStatus.PENDING;
     }
 
+    /** The gateway captured the money after the payment had expired or was cancelled, so it has to go back. */
+    public boolean isPaidAfterEnd() {
+        return paidAt != null && status != PaymentStatus.PAID;
+    }
+
     /** The time to pay has run out at this time, whether or not the expiry job has ended the payment yet. */
     public boolean hasRunOut(Instant now) {
         return !now.isBefore(expiresAt);

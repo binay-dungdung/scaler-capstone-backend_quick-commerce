@@ -103,7 +103,8 @@ public class OrderController {
     @Operation(summary = "Cancel one of my orders",
         description = """
             Possible until the store starts picking it; its items go back to the store. An ONLINE order that is not \
-            paid yet has its payment cancelled too. Cancelling a cancelled order answers 200 with it.""")
+            paid yet has its payment cancelled too; a paid one gets its money back, shown under payment.refund. \
+            Cancelling a cancelled order answers 200 with it.""")
     @ApiResponse(responseCode = "200", description = "The cancelled order")
     @ApiResponse(responseCode = "403", description = "The caller is not a customer", content = @Content)
     @ApiResponse(responseCode = "404", description = "ORDER_NOT_FOUND",

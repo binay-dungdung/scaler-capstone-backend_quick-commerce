@@ -55,9 +55,9 @@ public class AdminOrderController {
     @Operation(summary = "Move an order to its next status",
         description = """
             CONFIRMED, PICKING, PACKED, OUT_FOR_DELIVERY and DELIVERED, one step at a time. PACKED takes the items out \
-            of the store's stock. CANCELLED is possible while CONFIRMED or PICKING and gives the items back. Moving an \
-            order to the status it has answers 200 and changes nothing. A PAYMENT_PENDING order cannot be moved: only \
-            its payment confirms or cancels it.""")
+            of the store's stock. CANCELLED is possible while CONFIRMED or PICKING, gives the items back and refunds \
+            an ONLINE order's payment. Moving an order to the status it has answers 200 and changes nothing. A \
+            PAYMENT_PENDING order cannot be moved: only its payment confirms or cancels it.""")
     @ApiResponse(responseCode = "200", description = "The order after the change")
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))

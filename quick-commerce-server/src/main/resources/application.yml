@@ -90,6 +90,13 @@ payment:
   expiry:
     interval: PT30S
     batch-size: 100
+  refunds:
+    interval: PT30S
+    batch-size: 50
+    lease-for: PT2M
+    first-retry-after: PT30S
+    max-retry-after: PT1H
+    check-every: PT6H
   new-payments-gateway: ${PAYMENT_GATEWAY:SIMULATED}
   fallback-gateways: ${PAYMENT_FALLBACK_GATEWAYS:}
   circuit-breaker:

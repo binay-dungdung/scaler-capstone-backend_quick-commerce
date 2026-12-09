@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
+import com.binaydungdung.quickcommerce.payment.api.RefundId;
 import com.binaydungdung.quickcommerce.payment.security.StripeWebhookSignature;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.Duration;
+import java.util.UUID;
 
 import static com.binaydungdung.quickcommerce.payment.TestPayments.NOW;
 import static com.binaydungdung.quickcommerce.payment.TestPayments.STRIPE_WEBHOOK_SECRET;
@@ -41,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(StripeWebhookControllerTest.Signing.class)
 class StripeWebhookControllerTest {
 
+    private static final RefundId REFUND_ID = new RefundId(UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"));
     private static final String SUCCEEDED = """
             {"id": "evt_3MtwBwLkdIwHu7ix0ZzYKb1Q", "object": "event", "api_version": "2026-11-18.endive",
              "type": "payment_intent.succeeded", "livemode": false, "data": {"object": {
@@ -153,6 +156,44 @@ class StripeWebhookControllerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 
         verify(paymentService, never()).recordGatewayEvent(any(), any());
+    }
+
+    @Test
+    void aRefundThatSucceededOrFailedIsHandedOnWithOurRefundIdAndRound() throws Exception {
+        when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
+
+        mockMvc.perform(signed(refundEvent("evt_r1", "refund.updated", "succeeded", null)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("APPLIED"));
+        mockMvc.perform(signed(refundEvent("evt_r2", "refund.failed", "failed", "\"expired_or_canceled_card\"")))
+                .andExpect(status().isOk());
+
+        verify(paymentService).recordGatewayEvent(GatewayName.STRIPE,
+                new GatewayEvent.RefundSucceeded("evt_r1", REFUND_ID, 1, "re_3MtwBwLkdIwHu7ix0vZmRzLq"));
+        verify(paymentService).recordGatewayEvent(GatewayName.STRIPE, new GatewayEvent.RefundFailed(
+                "evt_r2", REFUND_ID, 1, "re_3MtwBwLkdIwHu7ix0vZmRzLq", "expired_or_canceled_card"));
+    }
+
+    @Test
+    void aRefundStillOnItsWayOrMadeInTheDashboardChangesNothing() throws Exception {
+        mockMvc.perform(signed(refundEvent("evt_r3", "refund.updated", "pending", null)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("IGNORED"));
+        mockMvc.perform(signed(refundEvent("evt_r4", "refund.updated", "succeeded", null)
+                        .replace("\"refund_id\"", "\"note\"")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("IGNORED"));
+
+        verify(paymentService, never()).recordGatewayEvent(any(), any());
+    }
+
+    private static String refundEvent(String eventId, String type, String status, String failureReason) {
+        return """
+                {"id": "%s", "object": "event", "type": "%s", "data": {"object": {
+                  "id": "re_3MtwBwLkdIwHu7ix0vZmRzLq", "object": "refund", "amount": 14950, "currency": "inr",
+                  "charge": "ch_3MtwBwLkdIwHu7ix28a3tqPb", "status": "%s", "failure_reason": %s,
+                  "metadata": {"refund_id": "%s", "refund_round": "1"}}}}""".formatted(eventId, type, status,
+                failureReason, REFUND_ID.value());
     }
 
     private MockHttpServletRequestBuilder signed(String body) {

@@ -4,6 +4,7 @@ import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
+import com.binaydungdung.quickcommerce.payment.api.RefundId;
 import com.binaydungdung.quickcommerce.payment.security.RazorpayWebhookSignature;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.util.UUID;
 
 import static com.binaydungdung.quickcommerce.payment.TestPayments.RAZORPAY_WEBHOOK_SECRET;
 import static com.binaydungdung.quickcommerce.payment.TestPayments.rupees;
@@ -37,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RazorpayWebhookControllerTest {
 
     private static final String EVENT_ID = "KWhZTNcbM3W0tE";
+    private static final RefundId REFUND_ID = new RefundId(UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"));
     private static final String CAPTURED = """
             {"entity": "event", "account_id": "acc_BFQ7uQEaa7j2z7", "event": "payment.captured",
              "contains": ["payment"], "payload": {"payment": {"entity": {
@@ -130,6 +134,46 @@ class RazorpayWebhookControllerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
         mockMvc.perform(signed("""
                         {"entity": "event", "payload": {}}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        verify(paymentService, never()).recordGatewayEvent(any(), any());
+    }
+
+    @Test
+    void aSignedRefundEventIsHandedOnWithOurRefundIdAndRound() throws Exception {
+        when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
+        String processed = """
+                {"entity": "event", "event": "refund.processed", "contains": ["refund", "payment"],
+                 "payload": {"refund": {"entity": {"id": "rfnd_FP8QHiV938haTz", "entity": "refund",
+                   "amount": 14950, "currency": "INR", "payment_id": "pay_DESlfW9H8K9uqM",
+                   "notes": {"refund_id": "%s", "refund_round": "2"}, "status": "processed",
+                   "speed_processed": "normal"}}}, "created_at": 1765000005}""".formatted(REFUND_ID.value());
+
+        mockMvc.perform(signed(processed))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("APPLIED"));
+        mockMvc.perform(signed(processed.replace("refund.processed", "refund.failed")
+                        .replace("\"processed\"", "\"failed\"")))
+                .andExpect(status().isOk());
+
+        verify(paymentService).recordGatewayEvent(GatewayName.RAZORPAY,
+                new GatewayEvent.RefundSucceeded(EVENT_ID, REFUND_ID, 2, "rfnd_FP8QHiV938haTz"));
+        verify(paymentService).recordGatewayEvent(GatewayName.RAZORPAY, new GatewayEvent.RefundFailed(
+                EVENT_ID, REFUND_ID, 2, "rfnd_FP8QHiV938haTz", "Razorpay could not pay the refund out"));
+    }
+
+    @Test
+    void aRefundMadeInTheDashboardIsIgnoredAndOneWithoutAnIdAnswers400() throws Exception {
+        mockMvc.perform(signed("""
+                        {"entity": "event", "event": "refund.processed", "payload": {"refund": {"entity": {
+                          "id": "rfnd_FP8QHiV938haTz", "amount": 14950, "currency": "INR", "notes": [],
+                          "status": "processed"}}}}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("IGNORED"));
+        mockMvc.perform(signed("""
+                        {"entity": "event", "event": "refund.failed", "payload": {"refund": {"entity": {
+                          "amount": 14950, "status": "failed"}}}}"""))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 

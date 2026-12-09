@@ -57,7 +57,8 @@ final class FakeRazorpay implements AutoCloseable {
     private void answer(HttpExchange exchange) throws IOException {
         String received = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         requests.add(new Request(exchange.getRequestMethod(), exchange.getRequestURI().toString(),
-                exchange.getRequestHeaders().getFirst("Authorization"), received));
+                exchange.getRequestHeaders().getFirst("Authorization"), received,
+                exchange.getRequestHeaders().getFirst(RazorpayPaymentGateway.REFUND_IDEMPOTENCY_HEADER)));
         try {
             Thread.sleep(delay.toMillis());
         } catch (InterruptedException e) {
@@ -70,6 +71,6 @@ final class FakeRazorpay implements AutoCloseable {
         exchange.close();
     }
 
-    record Request(String method, String uri, String authorization, String body) {
+    record Request(String method, String uri, String authorization, String body, String refundIdempotencyKey) {
     }
 }

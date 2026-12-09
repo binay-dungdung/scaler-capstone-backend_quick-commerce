@@ -30,12 +30,12 @@ import java.util.Optional;
 
 /**
  * Razorpay's webhook, there only while Razorpay is turned on. In Razorpay's dashboard the webhook is added with this
- * path, the webhook secret and the events payment.captured and payment.failed. No access token comes with it, so the
- * server's security rules leave it open, and the signature is what proves the request is from Razorpay. The body is
- * read as text, because the signature is over the exact bytes sent. Razorpay sends an event again until it gets a 2xx
- * answer within 5 seconds, and turns the webhook off after a day of failures, so an event that changes nothing still
- * gets 200, and only a request we cannot trust or read gets 4xx. The counter payment.webhooks.rejected with tag
- * gateway=razorpay counts requests with a bad signature.
+ * path, the webhook secret and the events payment.captured, payment.failed, refund.processed and refund.failed. No
+ * access token comes with it, so the server's security rules leave it open, and the signature is what proves the
+ * request is from Razorpay. The body is read as text, because the signature is over the exact bytes sent. Razorpay
+ * sends an event again until it gets a 2xx answer within 5 seconds, and turns the webhook off after a day of
+ * failures, so an event that changes nothing still gets 200, and only a request we cannot trust or read gets 4xx.
+ * The counter payment.webhooks.rejected with tag gateway=razorpay counts requests with a bad signature.
  */
 @RestController
 @ConditionalOnProperty(name = PaymentConfiguration.RAZORPAY_ENABLED, havingValue = "true")
@@ -69,9 +69,9 @@ public class RazorpayWebhookController {
     @Operation(summary = "Receive a payment event from Razorpay",
         description = """
             For Razorpay only. X-Razorpay-Signature is the hex HMAC-SHA256 of the body with the webhook secret, and \
-            X-Razorpay-Event-Id is the event's id, the same each time Razorpay sends the event. payment.captured \
-            and payment.failed are acted on; other events, events already received and events that change nothing \
-            all answer 200.""")
+            X-Razorpay-Event-Id is the event's id, the same each time Razorpay sends the event. payment.captured, \
+            payment.failed, refund.processed and refund.failed are acted on; other events, events already received \
+            and events that change nothing all answer 200.""")
     @ApiResponse(responseCode = "200", description = "outcome is APPLIED, DUPLICATE or IGNORED")
     @ApiResponse(responseCode = "400", description = "MALFORMED_REQUEST or VALIDATION_FAILED",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))

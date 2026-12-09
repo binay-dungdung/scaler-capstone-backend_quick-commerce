@@ -11,7 +11,9 @@ import com.binaydungdung.quickcommerce.payment.security.RazorpayWebhookSignature
 import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignature;
 import com.binaydungdung.quickcommerce.payment.security.StripeWebhookSignature;
 import com.binaydungdung.quickcommerce.payment.service.DefaultPaymentService;
+import com.binaydungdung.quickcommerce.payment.service.DefaultRefundService;
 import com.binaydungdung.quickcommerce.payment.service.PaymentExpiry;
+import com.binaydungdung.quickcommerce.payment.service.RefundSender;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -30,7 +32,7 @@ import java.util.Map;
  * controller has the same condition, so a gateway that is turned off has no webhook path anybody could call.
  */
 @Configuration
-@EnableConfigurationProperties(PaymentProperties.class)
+@EnableConfigurationProperties({PaymentProperties.class, RefundProperties.class})
 public class PaymentConfiguration {
 
     public static final String SIMULATED_ENABLED = "payment.simulated.enabled";
@@ -106,5 +108,11 @@ public class PaymentConfiguration {
     @Bean
     PaymentExpiry paymentExpiry(DefaultPaymentService payments, PaymentProperties properties, MeterRegistry meters) {
         return new PaymentExpiry(payments, properties.expiry().batchSize(), meters);
+    }
+
+    /** Runs on a schedule only where scheduling is turned on, which is the server. */
+    @Bean
+    RefundSender refundSender(DefaultRefundService refunds, PaymentGateways gateways, RefundProperties properties) {
+        return new RefundSender(refunds, gateways, properties.batchSize());
     }
 }

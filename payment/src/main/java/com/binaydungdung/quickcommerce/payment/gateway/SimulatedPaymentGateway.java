@@ -22,6 +22,8 @@ public class SimulatedPaymentGateway implements PaymentGateway {
     private final Map<String, Money> orders = new ConcurrentHashMap<>();
     private final Map<PaymentId, GatewayOrder> ordersByPayment = new ConcurrentHashMap<>();
     private final Map<String, CapturedPayment> captured = new ConcurrentHashMap<>();
+    private final Map<String, GatewayRefund> refundsByKey = new ConcurrentHashMap<>();
+    private final Map<String, GatewayRefund> refunds = new ConcurrentHashMap<>();
 
     public SimulatedPaymentGateway() {
         log.warn("The simulated gateway is turned on: no money moves through it");
@@ -58,5 +60,38 @@ public class SimulatedPaymentGateway implements PaymentGateway {
         }
         return captured.computeIfAbsent(gatewayOrderId,
                 id -> new CapturedPayment("sim_pay_" + UUID.randomUUID(), amount));
+    }
+
+    /**
+     * Takes every refund, as PROCESSING; the same round of the same refund gets the same refund back. The simulated
+     * webhook, or {@link #finishRefund}, says how it ends.
+     */
+    @Override
+    public GatewayRefund refund(String gatewayPaymentId, Money amount, RefundReference reference) {
+        return refundsByKey.computeIfAbsent(reference.idempotencyKey(), key -> {
+            GatewayRefund refund = new GatewayRefund("sim_refund_" + UUID.randomUUID(),
+                    GatewayRefund.Status.PROCESSING, null);
+            refunds.put(refund.id(), refund);
+            return refund;
+        });
+    }
+
+    @Override
+    public GatewayRefund findRefund(String gatewayRefundId) {
+        GatewayRefund refund = refunds.get(gatewayRefundId);
+        if (refund == null) {
+            throw new GatewayUnavailableException("There is no simulated refund " + gatewayRefundId);
+        }
+        return refund;
+    }
+
+    /** Ends a refund as the customer's bank would: the money arrived, or, with a reason, it did not. */
+    public GatewayRefund finishRefund(String gatewayRefundId, String failureReason) {
+        GatewayRefund finished = new GatewayRefund(gatewayRefundId,
+                failureReason == null ? GatewayRefund.Status.REFUNDED : GatewayRefund.Status.FAILED, failureReason);
+        if (refunds.replace(gatewayRefundId, finished) == null) {
+            throw new IllegalArgumentException("There is no simulated refund " + gatewayRefundId);
+        }
+        return finished;
     }
 }

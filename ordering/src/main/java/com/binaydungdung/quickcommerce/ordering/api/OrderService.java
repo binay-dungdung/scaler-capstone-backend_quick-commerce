@@ -36,8 +36,8 @@ public interface OrderService {
 
     /**
      * Cancels the order if the store has not started picking it. An unpaid online order's payment is cancelled with
-     * it, so a capture that comes later is kept as money to give back. Cancelling a cancelled order changes nothing; an
-     * order of another customer is not found.
+     * it, and a capture that comes later is refunded; a paid one is refunded in the cancel's transaction. Cancelling a
+     * cancelled order changes nothing; an order of another customer is not found.
      */
     Result<OrderDetails, OrderChangeFailure> cancelOrder(AccountId accountId, OrderId orderId);
 
@@ -46,7 +46,8 @@ public interface OrderService {
 
     /**
      * Moves the order to the status, for the store. Moving it to the status it already has changes nothing. An order
-     * waiting for its payment cannot be moved by the store: only its payment confirms or cancels it.
+     * waiting for its payment cannot be moved by the store: only its payment confirms or cancels it. Cancelling a paid
+     * online order refunds its payment.
      */
     Result<OrderDetails, OrderChangeFailure> changeStatus(OrderId orderId, OrderStatus status);
 }

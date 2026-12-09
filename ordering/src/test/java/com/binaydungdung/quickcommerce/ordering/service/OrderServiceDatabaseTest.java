@@ -34,6 +34,8 @@ import com.binaydungdung.quickcommerce.ordering.config.OrderingConfiguration;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
+import com.binaydungdung.quickcommerce.payment.api.RefundReason;
+import com.binaydungdung.quickcommerce.payment.api.RefundStatus;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.ServingStore;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
@@ -492,31 +494,66 @@ class OrderServiceDatabaseTest {
 
         assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(cancelled.payment().status()).isEqualTo(PaymentStatus.CANCELLED);
-        assertThat(payments.callsFor(order.id().value()))
-                .containsExactly("start " + order.id().value(), "cancel " + order.id().value());
+        assertThat(cancelled.payment().refund()).isNull();
+        assertThat(payments.callsFor(order.id().value())).containsExactly("start " + order.id().value(),
+                "cancel " + order.id().value(), "refund " + order.id().value());
         verify(inventory).releaseReservation(reservationOf(checkout));
         assertThat(failure(orderService.cancelOrder(newAccountId(), order.id())))
                 .isEqualTo(new OrderChangeFailure.OrderNotFound(order.id()));
     }
 
     @Test
-    void aPaidOnlineOrderCanBeCancelledBeforePickingAndItsPaymentStaysPaid() {
+    void aPaidOnlineOrderCanBeCancelledBeforePickingAndItsPaymentIsRefundedOnce() {
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
         PaymentDetails paid = payments.pay(order.id().value());
         inTransaction(() -> paymentListener.paymentPaid(paid));
 
         OrderDetails cancelled = changed(orderService.cancelOrder(binay, order.id()));
+        OrderDetails cancelledAgain = changed(orderService.cancelOrder(binay, order.id()));
 
         assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(cancelled.history()).extracting(OrderStatusChange::status).containsExactly(
                 OrderStatus.PAYMENT_PENDING, OrderStatus.CONFIRMED, OrderStatus.CANCELLED);
         assertThat(cancelled.payment().status()).isEqualTo(PaymentStatus.PAID);
+        assertThat(cancelled.payment().refund().status()).isEqualTo(RefundStatus.PENDING);
+        assertThat(cancelled.payment().refund().reason()).isEqualTo(RefundReason.ORDER_CANCELLED);
+        assertThat(cancelled.payment().refund().amount()).isEqualTo(order.total());
+        assertThat(cancelledAgain).isEqualTo(cancelled);
+        assertThat(payments.callsFor(order.id().value())).filteredOn(call -> call.startsWith("refund")).hasSize(1);
+    }
+
+    @Test
+    void theStoreCancellingAPaidOnlineOrderRefundsItsPayment() {
+        CheckoutDetails checkout = checkout(binay);
+        OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout.id()))).order();
+        PaymentDetails paid = payments.pay(order.id().value());
+        inTransaction(() -> paymentListener.paymentPaid(paid));
+        changed(orderService.changeStatus(order.id(), OrderStatus.PICKING));
+
+        OrderDetails cancelled = changed(orderService.changeStatus(order.id(), OrderStatus.CANCELLED));
+
+        assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(cancelled.payment().refund().status()).isEqualTo(RefundStatus.PENDING);
+        assertThat(cancelled.payment().refund().amount()).isEqualTo(order.total());
+        verify(inventory).releaseReservation(reservationOf(checkout));
+    }
+
+    @Test
+    void aCashOnDeliveryOrderIsCancelledWithoutAskingForARefund() {
+        OrderDetails order = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order();
+
+        OrderDetails cancelled = changed(orderService.cancelOrder(binay, order.id()));
+
+        assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(cancelled.payment()).isNull();
+        assertThat(payments.callsFor(order.id().value())).isEmpty();
     }
 
     @Test
     void aPaymentWhoseOrderIsMissingOrNoLongerWaitsChangesNoOrder() {
         PaymentDetails stray = new PaymentDetails(new PaymentId(UUID.randomUUID()), UUID.randomUUID(), binay,
-                rupees("10"), PaymentStatus.PAID, null, null, "pay_stray", 0, null, NOW, NOW.plus(PAY_WITHIN), NOW);
+                rupees("10"), PaymentStatus.PAID, null, null, "pay_stray", 0, null, NOW, NOW.plus(PAY_WITHIN), NOW,
+                null);
         inTransaction(() -> paymentListener.paymentPaid(stray));
         inTransaction(() -> paymentListener.paymentExpired(stray));
 

@@ -48,7 +48,8 @@ import static org.mockito.Mockito.when;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({DefaultPaymentService.class, PaymentConfiguration.class, RecordingPaymentListener.class})
+@Import({DefaultPaymentService.class, DefaultRefundService.class, PaymentConfiguration.class,
+        RecordingPaymentListener.class})
 class StripePaymentServiceDatabaseTest {
 
     @MockitoBean

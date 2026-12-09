@@ -8,6 +8,11 @@ import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
+import com.binaydungdung.quickcommerce.payment.api.RefundDetails;
+import com.binaydungdung.quickcommerce.payment.api.RefundId;
+import com.binaydungdung.quickcommerce.payment.api.RefundPaymentFailure;
+import com.binaydungdung.quickcommerce.payment.api.RefundReason;
+import com.binaydungdung.quickcommerce.payment.api.RefundStatus;
 import com.binaydungdung.quickcommerce.payment.api.StartPaymentCommand;
 import com.binaydungdung.quickcommerce.payment.api.StartPaymentFailure;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
@@ -25,8 +30,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * The payment module as ordering sees it, in memory, with the payment module's rules on transactions: createPayment
- * needs the caller's transaction and startPayment refuses to run inside one. Its gateway opens an order on every call
- * unless the test takes it down. It remembers which orders it was asked to start or cancel, in that order.
+ * and refundPayment need the caller's transaction and startPayment refuses to run inside one. Its gateway opens an
+ * order on every call unless the test takes it down. It remembers which orders it was asked to start, cancel or
+ * refund, in that order.
  */
 class FakePaymentService implements PaymentService {
 
@@ -45,7 +51,7 @@ class FakePaymentService implements PaymentService {
         gatewayDown = down;
     }
 
-    /** "start orderId" and "cancel orderId", oldest first. */
+    /** "start orderId", "cancel orderId" and "refund orderId", oldest first. */
     List<String> callsFor(UUID orderId) {
         return calls.stream().filter(call -> call.endsWith(orderId.toString())).toList();
     }
@@ -55,7 +61,7 @@ class FakePaymentService implements PaymentService {
         PaymentDetails payment = payments.get(orderId);
         PaymentDetails paid = new PaymentDetails(payment.id(), orderId, payment.accountId(), payment.amount(),
                 PaymentStatus.PAID, payment.gateway(), payment.gatewayOrderId(), "pay_" + orderId, 0, null,
-                payment.createdAt(), payment.expiresAt(), clock.instant());
+                payment.createdAt(), payment.expiresAt(), clock.instant(), null);
         payments.put(orderId, paid);
         return paid;
     }
@@ -73,7 +79,7 @@ class FakePaymentService implements PaymentService {
         return payments.computeIfAbsent(command.orderId(), orderId -> new PaymentDetails(
                 new PaymentId(UUID.randomUUID()), orderId, command.accountId(), command.amount(),
                 PaymentStatus.PENDING, null, null, null, 0, null, clock.instant(),
-                clock.instant().plus(PAY_WITHIN), null));
+                clock.instant().plus(PAY_WITHIN), null, null));
     }
 
     @Override
@@ -91,7 +97,7 @@ class FakePaymentService implements PaymentService {
         }
         PaymentDetails opened = new PaymentDetails(payment.id(), payment.orderId(), payment.accountId(),
                 payment.amount(), payment.status(), GatewayName.SIMULATED, "order_" + payment.id().value(), null, 0,
-                null, payment.createdAt(), payment.expiresAt(), null);
+                null, payment.createdAt(), payment.expiresAt(), null, null);
         payments.put(command.orderId(), opened);
         return Result.success(opened);
     }
@@ -120,6 +126,33 @@ class FakePaymentService implements PaymentService {
                 ? end(orderId, PaymentStatus.CANCELLED) : payment);
     }
 
+    /** A PENDING refund of the whole payment, saved once, as the payment module saves it. */
+    @Override
+    public Result<RefundDetails, RefundPaymentFailure> refundPayment(UUID orderId) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("refundPayment needs the caller's transaction");
+        }
+        calls.add("refund " + orderId);
+        PaymentDetails payment = payments.get(orderId);
+        if (payment == null) {
+            return Result.failure(new RefundPaymentFailure.PaymentNotFound(orderId));
+        }
+        if (payment.status() != PaymentStatus.PAID) {
+            return Result.failure(new RefundPaymentFailure.NotPaid(payment.id(), payment.status()));
+        }
+        if (payment.refund() == null) {
+            RefundDetails refund = new RefundDetails(new RefundId(UUID.randomUUID()), payment.id(), orderId,
+                    payment.amount(), RefundReason.ORDER_CANCELLED, RefundStatus.PENDING, payment.gateway(), null, 1, 0,
+                    null, null, clock.instant(), null, null);
+            payment = new PaymentDetails(payment.id(), orderId, payment.accountId(), payment.amount(),
+                    payment.status(), payment.gateway(), payment.gatewayOrderId(), payment.gatewayPaymentId(),
+                    payment.failedAttempts(), payment.lastFailureReason(), payment.createdAt(), payment.expiresAt(),
+                    payment.paidAt(), refund);
+            payments.put(orderId, payment);
+        }
+        return Result.success(payment.refund());
+    }
+
     @Override
     public GatewayEventOutcome recordGatewayEvent(GatewayName gateway, GatewayEvent event) {
         throw new UnsupportedOperationException("ordering never records gateway events");
@@ -129,7 +162,7 @@ class FakePaymentService implements PaymentService {
         PaymentDetails payment = payments.get(orderId);
         PaymentDetails ended = new PaymentDetails(payment.id(), orderId, payment.accountId(), payment.amount(), status,
                 payment.gateway(), payment.gatewayOrderId(), null, payment.failedAttempts(),
-                payment.lastFailureReason(), payment.createdAt(), payment.expiresAt(), null);
+                payment.lastFailureReason(), payment.createdAt(), payment.expiresAt(), null, null);
         payments.put(orderId, ended);
         return ended;
     }

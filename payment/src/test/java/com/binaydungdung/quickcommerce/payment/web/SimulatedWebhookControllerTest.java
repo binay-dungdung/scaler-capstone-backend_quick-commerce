@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
+import com.binaydungdung.quickcommerce.payment.api.RefundId;
 import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignature;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.Duration;
+import java.util.UUID;
 
 import static com.binaydungdung.quickcommerce.payment.TestPayments.NOW;
 import static com.binaydungdung.quickcommerce.payment.TestPayments.WEBHOOK_SECRET;
@@ -37,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(SimulatedWebhookControllerTest.Signing.class)
 class SimulatedWebhookControllerTest {
 
+    private static final RefundId REFUND_ID = new RefundId(UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"));
     private static final String CAPTURED = """
             {"id": "evt_1", "type": "payment.captured", "gatewayOrderId": "order_1", "gatewayPaymentId": "pay_1",
              "amount": 149.50, "currency": "INR", "method": "upi"}""";
@@ -122,6 +125,31 @@ class SimulatedWebhookControllerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
 
         verify(paymentService, never()).recordGatewayEvent(any(), any());
+    }
+
+    @Test
+    void aSignedRefundEventIsHandedOnWithOurRefundIdAndRound() throws Exception {
+        when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
+
+        mockMvc.perform(signed("""
+                        {"id": "evt_4", "type": "refund.processed", "refundId": "%s", "refundRound": 1,
+                         "gatewayRefundId": "sim_refund_1"}""".formatted(REFUND_ID.value())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("APPLIED"));
+        mockMvc.perform(signed("""
+                        {"id": "evt_5", "type": "refund.failed", "refundId": "%s", "refundRound": 1,
+                         "gatewayRefundId": "sim_refund_1", "failureReason": "account closed"}"""
+                        .formatted(REFUND_ID.value())))
+                .andExpect(status().isOk());
+        mockMvc.perform(signed("""
+                        {"id": "evt_6", "type": "refund.failed", "gatewayRefundId": "sim_refund_1"}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        verify(paymentService).recordGatewayEvent(GatewayName.SIMULATED,
+                new GatewayEvent.RefundSucceeded("evt_4", REFUND_ID, 1, "sim_refund_1"));
+        verify(paymentService).recordGatewayEvent(GatewayName.SIMULATED,
+                new GatewayEvent.RefundFailed("evt_5", REFUND_ID, 1, "sim_refund_1", "account closed"));
     }
 
     private MockHttpServletRequestBuilder signed(String body) {

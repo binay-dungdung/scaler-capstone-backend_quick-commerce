@@ -36,6 +36,14 @@ public interface PaymentService {
     Result<PaymentDetails, CancelPaymentFailure> cancelPayment(UUID orderId);
 
     /**
+     * Refunds the whole of the order's PAID payment, once: a second call returns the refund the first one saved. It
+     * runs in the caller's transaction, so the refund is saved with the order's cancellation or not at all, and the
+     * refund job sends it to the gateway after that commits. It locks no payment row, so it can be called while holding
+     * the order's lock. Money captured after a payment ended is refunded on its own, without this call.
+     */
+    Result<RefundDetails, RefundPaymentFailure> refundPayment(UUID orderId);
+
+    /**
      * Applies an event from a gateway's webhook once, however many times it arrives. The gateway is the one whose
      * webhook path and signature the event came with: event ids and gateway order ids are only unique within it.
      */

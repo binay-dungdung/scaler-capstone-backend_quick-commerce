@@ -29,4 +29,15 @@ public interface PaymentGateway {
 
     /** The captured payment of the gateway order, or empty when the customer has not paid it. */
     Optional<CapturedPayment> findCapturedPayment(String gatewayOrderId);
+
+    /**
+     * Asks the gateway to give the whole amount of a captured payment back to the customer. The reference goes with
+     * it, and its idempotency key makes a second call for the same round return the refund the first call made, so a
+     * call that timed out can be made again. A gateway that answers but will not make the refund, such as for a low
+     * balance, gives {@link GatewayRefund#refused}, which trying again does not fix.
+     */
+    GatewayRefund refund(String gatewayPaymentId, Money amount, RefundReference reference);
+
+    /** The refund as the gateway sees it now; for a refund whose webhook did not come. */
+    GatewayRefund findRefund(String gatewayRefundId);
 }

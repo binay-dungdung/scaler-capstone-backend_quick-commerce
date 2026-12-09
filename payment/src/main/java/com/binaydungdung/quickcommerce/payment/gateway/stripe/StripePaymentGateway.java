@@ -4,9 +4,11 @@ import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.payment.gateway.CapturedPayment;
 import com.binaydungdung.quickcommerce.payment.gateway.GatewayOrder;
+import com.binaydungdung.quickcommerce.payment.gateway.GatewayRefund;
 import com.binaydungdung.quickcommerce.payment.gateway.GatewayUnavailableException;
 import com.binaydungdung.quickcommerce.payment.gateway.MinorUnits;
 import com.binaydungdung.quickcommerce.payment.gateway.PaymentGateway;
+import com.binaydungdung.quickcommerce.payment.gateway.RefundReference;
 import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +23,7 @@ import org.springframework.web.client.RestClientResponseException;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.Set;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -43,6 +46,8 @@ public class StripePaymentGateway implements PaymentGateway {
     static final String VERSION_HEADER = "Stripe-Version";
 
     private static final Logger log = LoggerFactory.getLogger(StripePaymentGateway.class);
+    /** Stripe saying no to a refund: a bad request, a declined one, or a charge it does not know. */
+    private static final Set<Integer> REFUSED = Set.of(400, 402, 404);
 
     private final RestClient client;
 
@@ -121,6 +126,63 @@ public class StripePaymentGateway implements PaymentGateway {
         }
     }
 
+    /**
+     * A refund of the whole charge, with the refund's idempotency key, so a second call for the same round gets the
+     * refund the first call made. A refused refund is logged as an error and fails until a person sends it again.
+     */
+    @Override
+    public GatewayRefund refund(String gatewayPaymentId, Money amount, RefundReference reference) {
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("charge", gatewayPaymentId);
+        form.add("amount", String.valueOf(MinorUnits.of(amount)));
+        reference.asNotes().forEach((key, value) -> form.add("metadata[" + key + "]", value));
+        try {
+            StripeRefund refund = client.post()
+                    .uri("/v1/refunds")
+                    .header(IDEMPOTENCY_KEY_HEADER, reference.idempotencyKey())
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(StripeRefund.class);
+            return requireId(refund).toGatewayRefund();
+        } catch (RestClientResponseException e) {
+            if (REFUSED.contains(e.getStatusCode().value())) {
+                String reason = reasonOf(e);
+                log.error("Stripe refused refund {} of charge {}: {}", reference.refundId().value(), gatewayPaymentId,
+                        reason);
+                return GatewayRefund.refused(reason);
+            }
+            throw unavailable("refund a charge", e);
+        } catch (RestClientException e) {
+            throw new GatewayUnavailableException("Stripe could not refund a charge: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public GatewayRefund findRefund(String gatewayRefundId) {
+        StripeRefund refund = call("read a refund", () -> client.get()
+                .uri("/v1/refunds/{id}", gatewayRefundId)
+                .retrieve()
+                .body(StripeRefund.class));
+        return requireId(refund).toGatewayRefund();
+    }
+
+    private static StripeRefund requireId(StripeRefund refund) {
+        if (refund == null || refund.id() == null || refund.id().isBlank()) {
+            throw new GatewayUnavailableException("Stripe answered without a refund id");
+        }
+        return refund;
+    }
+
+    private static String reasonOf(RestClientResponseException e) {
+        try {
+            StripeError error = e.getResponseBodyAs(StripeError.class);
+            return error == null ? "Stripe gave no reason" : error.reason();
+        } catch (RuntimeException unreadable) {
+            return "Stripe answered HTTP " + e.getStatusCode().value();
+        }
+    }
+
     /** Unique per payment, and the same for every retry of the same payment. */
     static String idempotencyKey(PaymentId paymentId) {
         return "payment-intent-" + paymentId.value();
@@ -142,13 +204,17 @@ public class StripePaymentGateway implements PaymentGateway {
         try {
             return request.get();
         } catch (RestClientResponseException e) {
-            int status = e.getStatusCode().value();
-            if (e.getStatusCode().is4xxClientError() && status != 409) {
-                log.error("Stripe refused to {}: {} {}", what, status, e.getResponseBodyAsString());
-            }
-            throw new GatewayUnavailableException("Stripe could not " + what + ": HTTP " + status, e);
+            throw unavailable(what, e);
         } catch (RestClientException e) {
             throw new GatewayUnavailableException("Stripe could not " + what + ": " + e.getMessage(), e);
         }
+    }
+
+    private static GatewayUnavailableException unavailable(String what, RestClientResponseException e) {
+        int status = e.getStatusCode().value();
+        if (e.getStatusCode().is4xxClientError() && status != 409) {
+            log.error("Stripe refused to {}: {} {}", what, status, e.getResponseBodyAsString());
+        }
+        return new GatewayUnavailableException("Stripe could not " + what + ": HTTP " + status, e);
     }
 }

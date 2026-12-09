@@ -10,6 +10,9 @@ import com.binaydungdung.quickcommerce.payment.api.PaymentId;
 import com.binaydungdung.quickcommerce.payment.api.PaymentListener;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
+import com.binaydungdung.quickcommerce.payment.api.RefundDetails;
+import com.binaydungdung.quickcommerce.payment.api.RefundPaymentFailure;
+import com.binaydungdung.quickcommerce.payment.api.RefundReason;
 import com.binaydungdung.quickcommerce.payment.api.StartPaymentCommand;
 import com.binaydungdung.quickcommerce.payment.api.StartPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.config.PaymentProperties;
@@ -41,6 +44,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -56,6 +60,7 @@ public class DefaultPaymentService implements PaymentService {
     private static final Logger log = LoggerFactory.getLogger(DefaultPaymentService.class);
 
     private final PaymentRepository payments;
+    private final DefaultRefundService refunds;
     private final PaymentGateways gateways;
     private final ObjectProvider<PaymentListener> listeners;
     private final TransactionTemplate transactions;
@@ -65,10 +70,11 @@ public class DefaultPaymentService implements PaymentService {
     private final Counter amountMismatches;
     private final MeterRegistry meters;
 
-    public DefaultPaymentService(PaymentRepository payments, PaymentGateways gateways,
+    public DefaultPaymentService(PaymentRepository payments, DefaultRefundService refunds, PaymentGateways gateways,
                                  ObjectProvider<PaymentListener> listeners, PlatformTransactionManager transactionManager,
                                  PaymentProperties properties, Clock clock, MeterRegistry meters) {
         this.payments = payments;
+        this.refunds = refunds;
         this.gateways = gateways;
         this.listeners = listeners;
         this.transactions = new TransactionTemplate(transactionManager);
@@ -179,7 +185,7 @@ public class DefaultPaymentService implements PaymentService {
 
     @Override
     public Optional<PaymentDetails> findByOrderId(UUID orderId) {
-        return payments.findByOrderId(orderId).map(DefaultPaymentService::details);
+        return payments.findByOrderId(orderId).map(this::details);
     }
 
     @Override
@@ -187,7 +193,12 @@ public class DefaultPaymentService implements PaymentService {
         if (orderIds.isEmpty()) {
             return List.of();
         }
-        return payments.findByOrderIdIn(orderIds).stream().map(DefaultPaymentService::details).toList();
+        List<Payment> found = payments.findByOrderIdIn(orderIds);
+        Map<UUID, RefundDetails> refundsByPayment = refunds.findByPaymentIds(found.stream()
+                .filter(payment -> payment.getPaidAt() != null)
+                .map(Payment::getId)
+                .toList());
+        return found.stream().map(payment -> details(payment, refundsByPayment.get(payment.getId()))).toList();
     }
 
     @Override
@@ -208,6 +219,20 @@ public class DefaultPaymentService implements PaymentService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Result<RefundDetails, RefundPaymentFailure> refundPayment(UUID orderId) {
+        Payment payment = payments.findByOrderId(orderId).orElse(null);
+        if (payment == null) {
+            return Result.failure(new RefundPaymentFailure.PaymentNotFound(orderId));
+        }
+        if (payment.getStatus() != PaymentStatus.PAID) {
+            return Result.failure(new RefundPaymentFailure.NotPaid(new PaymentId(payment.getId()),
+                    payment.getStatus()));
+        }
+        return Result.success(refunds.request(payment, RefundReason.ORDER_CANCELLED));
+    }
+
+    @Override
     @Transactional
     public GatewayEventOutcome recordGatewayEvent(GatewayName gateway, GatewayEvent event) {
         Instant now = clock.instant();
@@ -215,10 +240,14 @@ public class DefaultPaymentService implements PaymentService {
             log.info("{} event {} was already handled", gateway, event.eventId());
             return GatewayEventOutcome.DUPLICATE;
         }
-        Payment payment = payments.lockByGatewayOrderId(gateway, event.gatewayOrderId()).orElse(null);
+        if (event instanceof GatewayEvent.RefundSucceeded || event instanceof GatewayEvent.RefundFailed) {
+            return refunds.applyEvent(gateway, event);
+        }
+        String gatewayOrderId = event instanceof GatewayEvent.PaymentCaptured captured
+                ? captured.gatewayOrderId() : ((GatewayEvent.PaymentAttemptFailed) event).gatewayOrderId();
+        Payment payment = payments.lockByGatewayOrderId(gateway, gatewayOrderId).orElse(null);
         if (payment == null) {
-            log.warn("{} event {} is for order {}, which no payment has", gateway, event.eventId(),
-                    event.gatewayOrderId());
+            log.warn("{} event {} is for order {}, which no payment has", gateway, event.eventId(), gatewayOrderId);
             return GatewayEventOutcome.IGNORED;
         }
         if (event instanceof GatewayEvent.PaymentCaptured captured) {
@@ -286,8 +315,9 @@ public class DefaultPaymentService implements PaymentService {
     }
 
     /**
-     * A capture of a pending payment pays it. A capture of an ended payment is kept on the payment, so that the money
-     * can go back. A capture for another amount is never taken as payment: it is logged for someone to look at.
+     * A capture of a pending payment pays it. A capture of an ended payment is kept on the payment, and its refund is
+     * saved in the same transaction, so the money goes back even if the app stops right after. A capture for another
+     * amount is never taken as payment: it is logged for someone to look at.
      */
     private GatewayEventOutcome capture(Payment payment, String gatewayPaymentId, Money amount, Instant now) {
         if (!payment.getAmount().equals(amount)) {
@@ -312,8 +342,9 @@ public class DefaultPaymentService implements PaymentService {
         }
         payment.recordPaidAfterEnd(gatewayPaymentId, now);
         paidAfterEnd.increment();
-        log.warn("Payment {} of order {} was paid after it was {}; the money has to go back", payment.getId(),
+        log.warn("Payment {} of order {} was paid after it was {}; the money goes back", payment.getId(),
                 payment.getOrderId(), payment.getStatus());
+        refunds.request(payment, RefundReason.PAID_AFTER_END);
         return GatewayEventOutcome.APPLIED;
     }
 
@@ -375,14 +406,28 @@ public class DefaultPaymentService implements PaymentService {
     }
 
     private static String typeOf(GatewayEvent event) {
-        return event instanceof GatewayEvent.PaymentCaptured ? "payment.captured" : "payment.failed";
+        if (event instanceof GatewayEvent.PaymentCaptured) {
+            return "payment.captured";
+        }
+        if (event instanceof GatewayEvent.PaymentAttemptFailed) {
+            return "payment.failed";
+        }
+        return event instanceof GatewayEvent.RefundSucceeded ? "refund.succeeded" : "refund.failed";
     }
 
-    static PaymentDetails details(Payment payment) {
+    /** Only a payment the gateway captured can have a refund, so the others are not looked up. */
+    private PaymentDetails details(Payment payment) {
+        RefundDetails refund = payment.getPaidAt() == null ? null
+                : refunds.findByPaymentId(payment.getId()).orElse(null);
+        return details(payment, refund);
+    }
+
+    static PaymentDetails details(Payment payment, RefundDetails refund) {
         return new PaymentDetails(new PaymentId(payment.getId()), payment.getOrderId(),
                 new AccountId(payment.getAccountId()), payment.getAmount(), payment.getStatus(), payment.getGateway(),
                 payment.getGatewayOrderId(), payment.getGatewayPaymentId(), payment.getFailedAttempts(),
-                payment.getLastFailureReason(), payment.getCreatedAt(), payment.getExpiresAt(), payment.getPaidAt());
+                payment.getLastFailureReason(), payment.getCreatedAt(), payment.getExpiresAt(), payment.getPaidAt(),
+                refund);
     }
 
     /** firstCall is true when no gateway was asked to open an order for the payment before this call. */

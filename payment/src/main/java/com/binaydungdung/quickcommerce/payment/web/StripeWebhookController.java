@@ -29,13 +29,14 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Optional;
 
 /**
- * Stripe's webhook, there only while Stripe is turned on. In Stripe's dashboard (Developers, Webhooks) the endpoint is
- * added with this path, the API version the app asks for, and the events payment_intent.succeeded and
- * payment_intent.payment_failed. No access token comes with it, so the server's security rules leave it open, and the
- * signature is what proves the request is from Stripe. The body is read as text, because the signature is over the
- * exact bytes sent. Stripe sends an event again until it gets a 2xx answer, for up to three days, so an event that
- * changes nothing still gets 200, and only a request we cannot trust or read gets 4xx. The counter
- * payment.webhooks.rejected with tag gateway=stripe counts requests with a bad or old signature.
+ * Stripe's webhook, there only while Stripe is turned on. In Stripe's dashboard (Developers, Webhooks) the endpoint
+ * is added with this path, the API version the app asks for, and the events payment_intent.succeeded,
+ * payment_intent.payment_failed, refund.updated and refund.failed. No access token comes with it, so the server's
+ * security rules leave it open, and the signature is what proves the request is from Stripe. The body is read as
+ * text, because the signature is over the exact bytes sent. Stripe sends an event again until it gets a 2xx answer,
+ * for up to three days, so an event that changes nothing still gets 200, and only a request we cannot trust or read
+ * gets 4xx. The counter payment.webhooks.rejected with tag gateway=stripe counts requests with a bad or old
+ * signature.
  */
 @RestController
 @ConditionalOnProperty(name = PaymentConfiguration.STRIPE_ENABLED, havingValue = "true")
@@ -69,8 +70,8 @@ public class StripeWebhookController {
         description = """
             For Stripe only. Stripe-Signature holds t, the Unix time in seconds, and v1, the hex HMAC-SHA256 of \
             "t.body" with the webhook's signing secret; t must be within 5 minutes of the server's clock. \
-            payment_intent.succeeded and payment_intent.payment_failed are acted on; other events, events already \
-            received and events that change nothing all answer 200.""")
+            payment_intent.succeeded, payment_intent.payment_failed, refund.updated and refund.failed are acted on; \
+            other events, events already received and events that change nothing all answer 200.""")
     @ApiResponse(responseCode = "200", description = "outcome is APPLIED, DUPLICATE or IGNORED")
     @ApiResponse(responseCode = "400", description = "MALFORMED_REQUEST or VALIDATION_FAILED",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
@@ -91,7 +92,7 @@ public class StripeWebhookController {
         }
         Optional<GatewayEvent> event;
         try {
-            event = request.toEvent();
+            event = request.toEvent(objectMapper);
         } catch (IllegalArgumentException e) {
             return Problems.of(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", e.getMessage());
         }

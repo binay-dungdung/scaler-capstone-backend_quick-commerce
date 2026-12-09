@@ -1,15 +1,17 @@
 package com.binaydungdung.quickcommerce.payment.web;
 
 import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
+import com.binaydungdung.quickcommerce.payment.api.RefundId;
 import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 
 import java.math.BigDecimal;
 import java.util.Currency;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * A webhook event as the gateway sends it. Only the fields of the event's type need a value; the gateway may add
- * fields we do not read.
+ * fields we do not read. A refund event names our refund id and round, as the gateway got them with the refund.
  */
 public record SimulatedEventRequest(
         String id,
@@ -18,11 +20,16 @@ public record SimulatedEventRequest(
         String gatewayPaymentId,
         BigDecimal amount,
         String currency,
-        String failureReason
+        String failureReason,
+        UUID refundId,
+        Integer refundRound,
+        String gatewayRefundId
 ) {
 
     static final String PAYMENT_CAPTURED = "payment.captured";
     static final String PAYMENT_FAILED = "payment.failed";
+    static final String REFUND_PROCESSED = "refund.processed";
+    static final String REFUND_FAILED = "refund.failed";
 
     /**
      * Empty for a type we do not act on: the gateway sends many types, and answering them 2xx stops it from sending
@@ -38,6 +45,15 @@ public record SimulatedEventRequest(
         }
         if (PAYMENT_FAILED.equals(type)) {
             return Optional.of(new GatewayEvent.PaymentAttemptFailed(id, gatewayOrderId, gatewayPaymentId,
+                    failureReason));
+        }
+        if (REFUND_PROCESSED.equals(type) || REFUND_FAILED.equals(type)) {
+            if (refundId == null || refundRound == null) {
+                throw new IllegalArgumentException("refundId and refundRound must be set");
+            }
+            return Optional.of(REFUND_PROCESSED.equals(type)
+                    ? new GatewayEvent.RefundSucceeded(id, new RefundId(refundId), refundRound, gatewayRefundId)
+                    : new GatewayEvent.RefundFailed(id, new RefundId(refundId), refundRound, gatewayRefundId,
                     failureReason));
         }
         if (id == null || id.isBlank() || type == null || type.isBlank()) {

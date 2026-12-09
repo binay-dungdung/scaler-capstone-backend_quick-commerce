@@ -48,7 +48,8 @@ import static org.mockito.Mockito.when;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({DefaultPaymentService.class, PaymentConfiguration.class, RecordingPaymentListener.class})
+@Import({DefaultPaymentService.class, DefaultRefundService.class, PaymentConfiguration.class,
+        RecordingPaymentListener.class})
 @TestPropertySource(properties = "payment.expiry.batch-size=2")
 class PaymentExpiryTest {
 
@@ -74,6 +75,7 @@ class PaymentExpiryTest {
     void setUp() {
         clock.moveTo(NOW);
         listener.failFromNowOn(false);
+        jdbc.update("DELETE FROM payment.refunds");
         jdbc.update("DELETE FROM payment.payments");
         when(gateway.name()).thenReturn(GatewayName.SIMULATED);
         when(gateway.createOrder(any(), any())).thenAnswer(call -> new GatewayOrder("order_" + UUID.randomUUID()));
