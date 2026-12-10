@@ -1,0 +1,28 @@
+package com.binaydungdung.quickcommerce.identity.web;
+
+import com.binaydungdung.quickcommerce.identity.api.AccountDetails;
+import com.binaydungdung.quickcommerce.identity.api.Role;
+import io.swagger.v3.oas.annotations.media.Schema;
+
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+
+import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
+
+/** What the app shows about the signed-in account. Roles are sorted by name, so the answer does not change. */
+public record MyAccountResponse(
+        @Schema(requiredMode = REQUIRED) UUID id,
+        @Schema(requiredMode = REQUIRED, example = "binay@example.com") String email,
+        @Schema(requiredMode = REQUIRED, example = "Binay") String displayName,
+        @Schema(requiredMode = REQUIRED, description = "The roles the account has now; the access token can lag "
+            + "behind until the app refreshes it") List<Role> roles,
+        @Schema(requiredMode = REQUIRED) Instant createdAt
+) {
+
+    static MyAccountResponse of(AccountDetails account) {
+        return new MyAccountResponse(account.id().value(), account.email(), account.displayName(),
+                account.roles().stream().sorted(Comparator.comparing(Role::name)).toList(), account.createdAt());
+    }
+}

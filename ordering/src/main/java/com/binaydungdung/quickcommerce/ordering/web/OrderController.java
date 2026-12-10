@@ -84,7 +84,7 @@ public class OrderController {
     @ApiResponse(responseCode = "403", description = "The caller is not a customer", content = @Content)
     public ResponseEntity<OrderPageResponse> listOrders(Principal principal, @Valid PageQuery page) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(OrderPageResponse.of(orderService.listOrders(accountId(principal), page.toPaging())));
+                .body(OrderPageResponse.forCustomer(orderService.listOrders(accountId(principal), page.toPaging())));
     }
 
     @GetMapping(ORDER_PATH)

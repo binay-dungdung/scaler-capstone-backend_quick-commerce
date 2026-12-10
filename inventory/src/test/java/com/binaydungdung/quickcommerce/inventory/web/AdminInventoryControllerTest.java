@@ -1,11 +1,16 @@
 package com.binaydungdung.quickcommerce.inventory.web;
 
+import com.binaydungdung.quickcommerce.catalog.api.Paging;
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.inventory.api.InventoryService;
+import com.binaydungdung.quickcommerce.inventory.api.MovementKind;
 import com.binaydungdung.quickcommerce.inventory.api.ReceiveStockCommand;
 import com.binaydungdung.quickcommerce.inventory.api.ReceiveStockFailure;
+import com.binaydungdung.quickcommerce.inventory.api.ReservationId;
 import com.binaydungdung.quickcommerce.inventory.api.StockLevel;
+import com.binaydungdung.quickcommerce.inventory.api.StockMovementDetails;
+import com.binaydungdung.quickcommerce.inventory.api.StockMovementPage;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffFailure;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffReason;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffStockCommand;
@@ -24,10 +29,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.security.Principal;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -75,7 +83,7 @@ class AdminInventoryControllerTest {
                 .andExpect(jsonPath("$.reserved").value(4))
                 .andExpect(jsonPath("$.available").value(26));
 
-        verify(inventoryService).receiveStock(new ReceiveStockCommand(STORE, MILK, 24));
+        verify(inventoryService).receiveStock(new ReceiveStockCommand(STORE, MILK, 24, BINAY));
     }
 
     @Test
@@ -113,7 +121,8 @@ class AdminInventoryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.onHand").value(8));
 
-        verify(inventoryService).writeOffStock(new WriteOffStockCommand(STORE, MILK, 2, WriteOffReason.EXPIRED));
+        verify(inventoryService).writeOffStock(new WriteOffStockCommand(STORE, MILK, 2, WriteOffReason.EXPIRED,
+                BINAY));
     }
 
     @Test
@@ -184,8 +193,57 @@ class AdminInventoryControllerTest {
                         .param("productId", MILK.value().toString()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
+        mockMvc.perform(get("/api/v1/admin/inventory/movements").principal(CALLER)
+                        .param("storeId", STORE.value().toString())
+                        .param("productId", MILK.value().toString()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
 
         verifyNoInteractions(inventoryService);
+    }
+
+    @Test
+    void movementsShowWhoRecordedEachReceiptAndWriteOff() throws Exception {
+        Instant at = Instant.parse("2026-12-02T04:30:00Z");
+        UUID received = UUID.fromString("3e6a1c2b-9d4f-4a87-b1e0-6f2c5d8a9b10");
+        UUID reserved = UUID.fromString("7b1d4e9a-2c6f-4d3b-a8e5-0c9f1b2d3e44");
+        ReservationId reservation = new ReservationId(UUID.fromString("5d2e8f1a-3b7c-4e9d-8a6b-1c0f2e3d4a55"));
+        when(inventoryService.listMovements(STORE, MILK, new Paging(1, 2))).thenReturn(new StockMovementPage(List.of(
+                new StockMovementDetails(reserved, MovementKind.RESERVED, 3, null, reservation, null,
+                        at.plusSeconds(60)),
+                new StockMovementDetails(received, MovementKind.RECEIVED, 24, null, null, BINAY, at)), 1, 2, true));
+
+        mockMvc.perform(get("/api/v1/admin/inventory/movements").principal(CALLER)
+                        .param("storeId", STORE.value().toString())
+                        .param("productId", MILK.value().toString())
+                        .param("page", "1")
+                        .param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.movements[0].id").value(reserved.toString()))
+                .andExpect(jsonPath("$.movements[0].kind").value("RESERVED"))
+                .andExpect(jsonPath("$.movements[0].reservationId").value(reservation.value().toString()))
+                .andExpect(jsonPath("$.movements[0].recordedBy").doesNotExist())
+                .andExpect(jsonPath("$.movements[1].kind").value("RECEIVED"))
+                .andExpect(jsonPath("$.movements[1].quantity").value(24))
+                .andExpect(jsonPath("$.movements[1].recordedBy").value(BINAY.value().toString()))
+                .andExpect(jsonPath("$.movements[1].recordedAt").value("2026-12-02T04:30:00Z"))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.hasMore").value(true));
+    }
+
+    @Test
+    void movementsNeedBothIdsAndAPageInRange() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/inventory/movements").principal(CALLER)
+                        .param("storeId", STORE.value().toString()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/admin/inventory/movements").principal(CALLER)
+                        .param("storeId", STORE.value().toString())
+                        .param("productId", MILK.value().toString())
+                        .param("size", "51"))
+                .andExpect(status().isBadRequest());
+
+        verify(inventoryService, never()).listMovements(any(), any(), any());
     }
 
     @Test

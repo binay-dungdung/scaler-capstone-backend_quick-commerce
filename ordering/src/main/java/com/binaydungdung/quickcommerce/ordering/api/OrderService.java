@@ -50,7 +50,7 @@ public interface OrderService {
     /**
      * Moves the order to the status, for the store. Moving it to the status it already has changes nothing. An order
      * waiting for its payment cannot be moved by the store: only its payment confirms or cancels it. Cancelling a paid
-     * online order refunds its payment.
+     * online order refunds its payment. changedBy is the store operator or platform admin, kept in the order's history.
      */
-    Result<OrderDetails, OrderChangeFailure> changeStatus(OrderId orderId, OrderStatus status);
+    Result<OrderDetails, OrderChangeFailure> changeStatus(OrderId orderId, OrderStatus status, AccountId changedBy);
 }

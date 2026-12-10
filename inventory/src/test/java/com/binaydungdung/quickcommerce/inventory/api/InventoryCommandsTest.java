@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
+import static com.binaydungdung.quickcommerce.inventory.TestInventory.STAFF;
 import static com.binaydungdung.quickcommerce.inventory.TestInventory.newProductId;
 import static com.binaydungdung.quickcommerce.inventory.TestInventory.newStoreId;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,13 +21,21 @@ class InventoryCommandsTest {
 
     @Test
     void receivedAndWrittenOffQuantitiesAreOneToAHundredThousand() {
-        assertThat(new ReceiveStockCommand(STORE, MILK, 100_000).quantity()).isEqualTo(100_000);
-        assertThatThrownBy(() -> new ReceiveStockCommand(STORE, MILK, 0))
+        assertThat(new ReceiveStockCommand(STORE, MILK, 100_000, STAFF).quantity()).isEqualTo(100_000);
+        assertThatThrownBy(() -> new ReceiveStockCommand(STORE, MILK, 0, STAFF))
                 .hasMessage("quantity must be between 1 and 100000, was 0");
-        assertThatThrownBy(() -> new WriteOffStockCommand(STORE, MILK, 100_001, WriteOffReason.LOST))
+        assertThatThrownBy(() -> new WriteOffStockCommand(STORE, MILK, 100_001, WriteOffReason.LOST, STAFF))
                 .hasMessage("quantity must be between 1 and 100000, was 100001");
-        assertThatThrownBy(() -> new WriteOffStockCommand(STORE, MILK, 1, null))
+        assertThatThrownBy(() -> new WriteOffStockCommand(STORE, MILK, 1, null, STAFF))
                 .hasMessage("reason must not be null");
+    }
+
+    @Test
+    void receiptsAndWriteOffsNameWhoRecordedThem() {
+        assertThatThrownBy(() -> new ReceiveStockCommand(STORE, MILK, 1, null))
+                .hasMessage("recordedBy must not be null");
+        assertThatThrownBy(() -> new WriteOffStockCommand(STORE, MILK, 1, WriteOffReason.LOST, null))
+                .hasMessage("recordedBy must not be null");
     }
 
     @Test

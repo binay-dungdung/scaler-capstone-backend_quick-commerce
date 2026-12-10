@@ -26,7 +26,8 @@ import java.util.UUID;
 /**
  * For the people who run a store; the server's security rules check the role. A store operator sees and moves only the
  * orders of the stores they run: listing another store's orders is 403 STORE_NOT_RUN_BY_CALLER, and an order of
- * another store is 404 ORDER_NOT_FOUND, as if it did not exist. Platform admins reach every store.
+ * another store is 404 ORDER_NOT_FOUND, as if it did not exist. Platform admins reach every store. The answers show
+ * the account behind every status change, which customers never see.
  */
 @RestController
 @Tag(name = "Orders admin")
@@ -62,8 +63,8 @@ public class AdminOrderController {
             return Problems.of(HttpStatus.FORBIDDEN, "STORE_NOT_RUN_BY_CALLER", "You do not run this store");
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(OrderPageResponse.of(orderService.listStoreOrders(new StoreId(query.storeId()), query.status(),
-                        page.toPaging())));
+                .body(OrderPageResponse.forStaff(orderService.listStoreOrders(new StoreId(query.storeId()),
+                        query.status(), page.toPaging())));
     }
 
     @PostMapping(STATUS_PATH)
@@ -94,8 +95,8 @@ public class AdminOrderController {
         if (!runsOrderStore) {
             return OrderProblems.notFound();
         }
-        return orderService.changeStatus(id, request.status()).fold(
-                order -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(OrderResponse.of(order)),
+        return orderService.changeStatus(id, request.status(), staff.accountId()).fold(
+                order -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(OrderResponse.forStaff(order)),
                 OrderProblems::of);
     }
 }

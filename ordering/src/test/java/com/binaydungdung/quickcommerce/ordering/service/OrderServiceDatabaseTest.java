@@ -30,6 +30,7 @@ import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderCommand;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderFailure;
 import com.binaydungdung.quickcommerce.ordering.api.PlacedOrder;
 import com.binaydungdung.quickcommerce.ordering.api.StartCheckoutCommand;
+import com.binaydungdung.quickcommerce.ordering.api.StatusChangeSource;
 import com.binaydungdung.quickcommerce.ordering.config.OrderingConfiguration;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
@@ -80,6 +81,7 @@ import static com.binaydungdung.quickcommerce.ordering.service.CheckoutServiceDa
 import static com.binaydungdung.quickcommerce.ordering.service.FakePaymentService.PAY_WITHIN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -100,6 +102,7 @@ import static org.mockito.Mockito.when;
 class OrderServiceDatabaseTest {
 
     private final AccountId binay = newAccountId();
+    private final AccountId staff = newAccountId();
     private final StoreId store = newStoreId();
     private final CartItemDetails milk = cartItem("Toned Milk", 2, "27");
     private final CartItemDetails bread = cartItem("Brown Bread", 1, "45");
@@ -176,7 +179,8 @@ class OrderServiceDatabaseTest {
         assertThat(order.paymentMethod()).isEqualTo(PaymentMethod.CASH_ON_DELIVERY);
         assertThat(order.deliveryAddress()).isEqualTo(HOME);
         assertThat(order.placedAt()).isEqualTo(NOW.plus(Duration.ofMinutes(2)));
-        assertThat(order.history()).containsExactly(new OrderStatusChange(OrderStatus.CONFIRMED, order.placedAt()));
+        assertThat(order.history()).containsExactly(new OrderStatusChange(OrderStatus.CONFIRMED, order.placedAt(),
+                StatusChangeSource.CUSTOMER, binay));
         verify(inventory).holdUntilPicked(reservationOf(checkout));
         verify(carts).emptyCart(binay);
         assertThat(jdbc.queryForObject("SELECT status FROM ordering.checkouts WHERE id = ?", String.class,
@@ -284,7 +288,7 @@ class OrderServiceDatabaseTest {
 
         assertThat(failure(orderService.cancelOrder(newAccountId(), order.id())))
                 .isEqualTo(new OrderChangeFailure.OrderNotFound(order.id()));
-        changed(orderService.changeStatus(order.id(), OrderStatus.PICKING));
+        changed(orderService.changeStatus(order.id(), OrderStatus.PICKING, staff));
         assertThat(failure(orderService.cancelOrder(binay, order.id())))
                 .isEqualTo(new OrderChangeFailure.NotAllowed(order.id(), OrderStatus.PICKING, OrderStatus.CANCELLED));
         verify(inventory, never()).releaseReservation(any());
@@ -295,31 +299,46 @@ class OrderServiceDatabaseTest {
         CheckoutDetails checkout = checkout(binay);
         OrderId orderId = placed(orderService.placeOrder(place(binay, checkout.id()))).order().id();
 
-        changed(orderService.changeStatus(orderId, OrderStatus.PICKING));
+        changed(orderService.changeStatus(orderId, OrderStatus.PICKING, staff));
         verify(inventory, never()).markPicked(any());
-        changed(orderService.changeStatus(orderId, OrderStatus.PACKED));
-        changed(orderService.changeStatus(orderId, OrderStatus.PACKED));
+        changed(orderService.changeStatus(orderId, OrderStatus.PACKED, staff));
+        changed(orderService.changeStatus(orderId, OrderStatus.PACKED, staff));
         verify(inventory, times(1)).markPicked(reservationOf(checkout));
-        assertThat(failure(orderService.changeStatus(orderId, OrderStatus.DELIVERED)))
+        assertThat(failure(orderService.changeStatus(orderId, OrderStatus.DELIVERED, staff)))
                 .isEqualTo(new OrderChangeFailure.NotAllowed(orderId, OrderStatus.PACKED, OrderStatus.DELIVERED));
-        changed(orderService.changeStatus(orderId, OrderStatus.OUT_FOR_DELIVERY));
-        OrderDetails delivered = changed(orderService.changeStatus(orderId, OrderStatus.DELIVERED));
+        changed(orderService.changeStatus(orderId, OrderStatus.OUT_FOR_DELIVERY, staff));
+        OrderDetails delivered = changed(orderService.changeStatus(orderId, OrderStatus.DELIVERED, staff));
 
-        assertThat(delivered.history()).extracting(OrderStatusChange::status).containsExactly(OrderStatus.CONFIRMED,
-                OrderStatus.PICKING, OrderStatus.PACKED, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED);
+        assertThat(delivered.history())
+                .extracting(OrderStatusChange::status, OrderStatusChange::source, OrderStatusChange::changedBy)
+                .containsExactly(tuple(OrderStatus.CONFIRMED, StatusChangeSource.CUSTOMER, binay),
+                        tuple(OrderStatus.PICKING, StatusChangeSource.STORE, staff),
+                        tuple(OrderStatus.PACKED, StatusChangeSource.STORE, staff),
+                        tuple(OrderStatus.OUT_FOR_DELIVERY, StatusChangeSource.STORE, staff),
+                        tuple(OrderStatus.DELIVERED, StatusChangeSource.STORE, staff));
         assertThat(orderService.findOrder(binay, orderId)).contains(delivered);
         OrderId unknown = new OrderId(UUID.randomUUID());
-        assertThat(failure(orderService.changeStatus(unknown, OrderStatus.PICKING)))
+        assertThat(failure(orderService.changeStatus(unknown, OrderStatus.PICKING, staff)))
                 .isEqualTo(new OrderChangeFailure.OrderNotFound(unknown));
+    }
+
+    @Test
+    void aChangeRecordedBeforeItsSourceWasKeptHasNoSource() {
+        OrderId orderId = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order().id();
+        jdbc.update("UPDATE ordering.order_status_changes SET source = NULL, changed_by = NULL WHERE order_id = ?",
+                orderId.value());
+
+        assertThat(orderService.findOrder(binay, orderId).orElseThrow().history())
+                .containsExactly(new OrderStatusChange(OrderStatus.CONFIRMED, NOW, null, null));
     }
 
     @Test
     void theStoreCanCancelWhilePickingAndTheUnitsGoBack() {
         CheckoutDetails checkout = checkout(binay);
         OrderId orderId = placed(orderService.placeOrder(place(binay, checkout.id()))).order().id();
-        changed(orderService.changeStatus(orderId, OrderStatus.PICKING));
+        changed(orderService.changeStatus(orderId, OrderStatus.PICKING, staff));
 
-        assertThat(changed(orderService.changeStatus(orderId, OrderStatus.CANCELLED)).status())
+        assertThat(changed(orderService.changeStatus(orderId, OrderStatus.CANCELLED, staff)).status())
                 .isEqualTo(OrderStatus.CANCELLED);
         verify(inventory).releaseReservation(reservationOf(checkout));
         verify(inventory, never()).markPicked(any());
@@ -356,7 +375,7 @@ class OrderServiceDatabaseTest {
         clock.moveBy(Duration.ofMinutes(1));
         AccountId third = newAccountId();
         OrderId picking = placed(orderService.placeOrder(place(third, checkout(third).id()))).order().id();
-        changed(orderService.changeStatus(picking, OrderStatus.PICKING));
+        changed(orderService.changeStatus(picking, OrderStatus.PICKING, staff));
 
         OrderPage confirmed = orderService.listStoreOrders(store, OrderStatus.CONFIRMED, new Paging(0, 20));
 
@@ -377,7 +396,8 @@ class OrderServiceDatabaseTest {
         assertThat(placed.newlyPlaced()).isTrue();
         assertThat(order.status()).isEqualTo(OrderStatus.PAYMENT_PENDING);
         assertThat(order.paymentMethod()).isEqualTo(PaymentMethod.ONLINE);
-        assertThat(order.history()).containsExactly(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, NOW));
+        assertThat(order.history()).containsExactly(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, NOW,
+                StatusChangeSource.CUSTOMER, binay));
         assertThat(order.payment().orderId()).isEqualTo(order.id().value());
         assertThat(order.payment().accountId()).isEqualTo(binay);
         assertThat(order.payment().amount()).isEqualTo(rupees("99"));
@@ -438,9 +458,9 @@ class OrderServiceDatabaseTest {
     void aPaidPaymentConfirmsTheOrderAndOnlyThenTheStoreCanStartIt() {
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
 
-        assertThat(failure(orderService.changeStatus(order.id(), OrderStatus.CONFIRMED))).isEqualTo(
+        assertThat(failure(orderService.changeStatus(order.id(), OrderStatus.CONFIRMED, staff))).isEqualTo(
                 new OrderChangeFailure.NotAllowed(order.id(), OrderStatus.PAYMENT_PENDING, OrderStatus.CONFIRMED));
-        assertThat(failure(orderService.changeStatus(order.id(), OrderStatus.PICKING))).isEqualTo(
+        assertThat(failure(orderService.changeStatus(order.id(), OrderStatus.PICKING, staff))).isEqualTo(
                 new OrderChangeFailure.NotAllowed(order.id(), OrderStatus.PAYMENT_PENDING, OrderStatus.PICKING));
         clock.moveBy(Duration.ofMinutes(3));
         PaymentDetails paid = payments.pay(order.id().value());
@@ -448,10 +468,12 @@ class OrderServiceDatabaseTest {
 
         OrderDetails confirmed = orderService.findOrder(binay, order.id()).orElseThrow();
         assertThat(confirmed.status()).isEqualTo(OrderStatus.CONFIRMED);
-        assertThat(confirmed.history()).containsExactly(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, NOW),
-                new OrderStatusChange(OrderStatus.CONFIRMED, NOW.plus(Duration.ofMinutes(3))));
+        assertThat(confirmed.history()).containsExactly(
+                new OrderStatusChange(OrderStatus.PAYMENT_PENDING, NOW, StatusChangeSource.CUSTOMER, binay),
+                new OrderStatusChange(OrderStatus.CONFIRMED, NOW.plus(Duration.ofMinutes(3)),
+                        StatusChangeSource.PAYMENT, null));
         assertThat(confirmed.payment().status()).isEqualTo(PaymentStatus.PAID);
-        assertThat(changed(orderService.changeStatus(order.id(), OrderStatus.PICKING)).status())
+        assertThat(changed(orderService.changeStatus(order.id(), OrderStatus.PICKING, staff)).status())
                 .isEqualTo(OrderStatus.PICKING);
         verify(inventory, never()).releaseReservation(any());
     }
@@ -479,8 +501,9 @@ class OrderServiceDatabaseTest {
 
         OrderDetails cancelled = orderService.findOrder(binay, order.id()).orElseThrow();
         assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
-        assertThat(cancelled.history()).containsExactly(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, NOW),
-                new OrderStatusChange(OrderStatus.CANCELLED, NOW.plus(PAY_WITHIN)));
+        assertThat(cancelled.history()).containsExactly(
+                new OrderStatusChange(OrderStatus.PAYMENT_PENDING, NOW, StatusChangeSource.CUSTOMER, binay),
+                new OrderStatusChange(OrderStatus.CANCELLED, NOW.plus(PAY_WITHIN), StatusChangeSource.PAYMENT, null));
         assertThat(cancelled.payment().status()).isEqualTo(PaymentStatus.EXPIRED);
         verify(inventory, times(1)).releaseReservation(reservationOf(checkout));
     }
@@ -495,6 +518,8 @@ class OrderServiceDatabaseTest {
         assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(cancelled.payment().status()).isEqualTo(PaymentStatus.CANCELLED);
         assertThat(cancelled.payment().refund()).isNull();
+        assertThat(cancelled.history()).last()
+                .isEqualTo(new OrderStatusChange(OrderStatus.CANCELLED, NOW, StatusChangeSource.CUSTOMER, binay));
         assertThat(payments.callsFor(order.id().value())).containsExactly("start " + order.id().value(),
                 "cancel " + order.id().value(), "refund " + order.id().value());
         verify(inventory).releaseReservation(reservationOf(checkout));
@@ -528,9 +553,9 @@ class OrderServiceDatabaseTest {
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout.id()))).order();
         PaymentDetails paid = payments.pay(order.id().value());
         inTransaction(() -> paymentListener.paymentPaid(paid));
-        changed(orderService.changeStatus(order.id(), OrderStatus.PICKING));
+        changed(orderService.changeStatus(order.id(), OrderStatus.PICKING, staff));
 
-        OrderDetails cancelled = changed(orderService.changeStatus(order.id(), OrderStatus.CANCELLED));
+        OrderDetails cancelled = changed(orderService.changeStatus(order.id(), OrderStatus.CANCELLED, staff));
 
         assertThat(cancelled.status()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(cancelled.payment().refund().status()).isEqualTo(RefundStatus.PENDING);

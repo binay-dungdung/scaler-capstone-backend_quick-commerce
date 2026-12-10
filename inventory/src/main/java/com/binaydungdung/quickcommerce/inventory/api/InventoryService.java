@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.inventory.api;
 
+import com.binaydungdung.quickcommerce.catalog.api.Paging;
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
@@ -23,6 +24,12 @@ public interface InventoryService {
 
     /** Empty when the store has never had the product. */
     Optional<StockLevel> findStockLevel(StoreId storeId, ProductId productId);
+
+    /**
+     * Every change to the store's stock of the product, newest first: who received or wrote off units, and which
+     * reservation held, picked or gave back units. Empty for a product the store has never had.
+     */
+    StockMovementPage listMovements(StoreId storeId, ProductId productId, Paging paging);
 
     /** One answer per product, in the order asked. A product the store has never had is out of stock. */
     List<ProductAvailability> checkAvailability(StoreId storeId, Collection<ProductId> productIds);

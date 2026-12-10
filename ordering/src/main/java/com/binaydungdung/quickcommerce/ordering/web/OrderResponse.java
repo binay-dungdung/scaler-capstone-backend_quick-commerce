@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderItemDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChange;
 import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
+import com.binaydungdung.quickcommerce.ordering.api.StatusChangeSource;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentCheckout;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
@@ -121,30 +122,43 @@ public record OrderResponse(
         }
     }
 
+    /** The customer sees who made each change, but not which store staff account it was. */
     public record StatusChange(
             @Schema(requiredMode = REQUIRED) OrderStatus status,
-            @Schema(requiredMode = REQUIRED) Instant changedAt
+            @Schema(requiredMode = REQUIRED) Instant changedAt,
+            @Schema(description = "Who made the change; null for changes made before it was recorded")
+            StatusChangeSource source,
+            @Schema(description = "The account of the customer or store staff who made the change. Only in answers "
+                + "to store operators and platform admins, and null for a payment's change")
+            UUID changedBy
     ) {
 
-        static StatusChange of(OrderStatusChange change) {
-            return new StatusChange(change.status(), change.changedAt());
+        static StatusChange of(OrderStatusChange change, boolean withChangedBy) {
+            return new StatusChange(change.status(), change.changedAt(), change.source(),
+                    withChangedBy && change.changedBy() != null ? change.changedBy().value() : null);
         }
     }
 
-    /** For stores, admins and lists of orders: without the payment's checkout. */
-    static OrderResponse of(OrderDetails order) {
-        return of(order, false);
+    /** For store operators and platform admins: who changed the status, without the payment's checkout. */
+    static OrderResponse forStaff(OrderDetails order) {
+        return of(order, false, true);
+    }
+
+    /** For the customer's list of orders: without the payment's checkout. */
+    static OrderResponse forCustomerList(OrderDetails order) {
+        return of(order, false, false);
     }
 
     /** For the customer's answers about one order: with the payment's checkout while it can be paid. */
     static OrderResponse forCustomer(OrderDetails order) {
-        return of(order, true);
+        return of(order, true, false);
     }
 
-    private static OrderResponse of(OrderDetails order, boolean withCheckout) {
+    private static OrderResponse of(OrderDetails order, boolean withCheckout, boolean withChangedBy) {
         return new OrderResponse(order.id().value(), order.storeId().value(), order.status(),
                 order.items().stream().map(Item::of).toList(), MoneyResponse.of(order.total()),
                 order.paymentMethod(), AddressResponse.of(order.deliveryAddress()), order.placedAt(),
-                order.history().stream().map(StatusChange::of).toList(), Payment.of(order.payment(), withCheckout));
+                order.history().stream().map(change -> StatusChange.of(change, withChangedBy)).toList(),
+                Payment.of(order.payment(), withCheckout));
     }
 }

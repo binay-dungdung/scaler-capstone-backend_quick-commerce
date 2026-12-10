@@ -36,6 +36,7 @@ class InventoryApiTest extends ServerTestBase {
 
     private static final RequestPostProcessor STORE_OPERATOR = user("binay").roles("STORE_OPERATOR");
     private static final RequestPostProcessor CATALOG_ADMIN = user("binay").roles("CATALOG_ADMIN");
+    private static final String ADMIN_ID = "4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01";
 
     @Autowired
     private MockMvc mockMvc;
@@ -90,6 +91,34 @@ class InventoryApiTest extends ServerTestBase {
                 .andExpect(jsonPath("$.onHand").value(2))
                 .andExpect(jsonPath("$.reserved").value(2))
                 .andExpect(jsonPath("$.available").value(0));
+    }
+
+    @Test
+    void theMovementsShowWhoReceivedAndWroteOffStock() throws Exception {
+        String store = addStore();
+        String milk = addProduct("Buttermilk");
+        mockMvc.perform(receive(store, milk, 5).with(PLATFORM_ADMIN)).andExpect(status().isOk());
+        mockMvc.perform(writeOff(store, milk, 1, "EXPIRED").with(PLATFORM_ADMIN)).andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/admin/inventory/movements").with(operatorOf(store))
+                        .param("storeId", store).param("productId", milk))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.movements.length()").value(2))
+                .andExpect(jsonPath("$.movements[0].kind").value("WRITTEN_OFF"))
+                .andExpect(jsonPath("$.movements[0].writeOffReason").value("EXPIRED"))
+                .andExpect(jsonPath("$.movements[0].recordedBy").value(ADMIN_ID))
+                .andExpect(jsonPath("$.movements[1].kind").value("RECEIVED"))
+                .andExpect(jsonPath("$.movements[1].quantity").value(5))
+                .andExpect(jsonPath("$.movements[1].recordedBy").value(ADMIN_ID))
+                .andExpect(jsonPath("$.hasMore").value(false));
+        mockMvc.perform(get("/api/v1/admin/inventory/movements").with(operatorOf(addStore()))
+                        .param("storeId", store).param("productId", milk))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
+        mockMvc.perform(get("/api/v1/admin/inventory/movements").with(CATALOG_ADMIN)
+                        .param("storeId", store).param("productId", milk))
+                .andExpect(status().isForbidden());
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.inventory.web;
 
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
+import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.inventory.api.ReceiveStockCommand;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -21,7 +22,7 @@ public record ReceiveStockRequest(
         @NotNull @Min(1) @Max(ReceiveStockCommand.MAX_QUANTITY) Integer quantity
 ) {
 
-    ReceiveStockCommand toCommand() {
-        return new ReceiveStockCommand(new StoreId(storeId), new ProductId(productId), quantity);
+    ReceiveStockCommand toCommand(AccountId recordedBy) {
+        return new ReceiveStockCommand(new StoreId(storeId), new ProductId(productId), quantity, recordedBy);
     }
 }

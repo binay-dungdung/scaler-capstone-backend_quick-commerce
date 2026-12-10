@@ -153,6 +153,31 @@ class AccountAdminApiTest extends ServerTestBase {
     }
 
     @Test
+    void anAccountReadsItselfAndSeesANewRoleBeforeItsTokenDoes() throws Exception {
+        MvcResult registered = register("binay+me@example.com", PASSWORD, "Binay")
+                .andExpect(status().isCreated()).andReturn();
+        String account = accountIdOf("binay+me@example.com");
+        String token = bearer(registered);
+
+        mockMvc.perform(get("/api/v1/accounts/me").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.id").value(account))
+                .andExpect(jsonPath("$.email").value("binay+me@example.com"))
+                .andExpect(jsonPath("$.displayName").value("Binay"))
+                .andExpect(jsonPath("$.roles.length()").value(1))
+                .andExpect(jsonPath("$.roles[0]").value("CUSTOMER"));
+        mockMvc.perform(put("/api/v1/admin/accounts/{id}/roles/CATALOG_ADMIN", account).with(PLATFORM_ADMIN))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/accounts/me").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roles[0]").value("CATALOG_ADMIN"))
+                .andExpect(jsonPath("$.roles[1]").value("CUSTOMER"));
+        mockMvc.perform(get("/api/v1/accounts/me"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void aPlatformAdminCannotTakeTheirOwnAdminRole() throws Exception {
         mockMvc.perform(delete("/api/v1/admin/accounts/{id}/roles/PLATFORM_ADMIN", ADMIN_ID).with(PLATFORM_ADMIN))
                 .andExpect(status().isConflict())

@@ -43,6 +43,7 @@ class OrderingApiTest extends ServerTestBase {
 
     private static final RequestPostProcessor CATALOG_ADMIN = user("binay").roles("CATALOG_ADMIN");
     private static final RequestPostProcessor STORE_OPERATOR = user("binay").roles("STORE_OPERATOR");
+    private static final String ADMIN_ID = "4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01";
 
     @Autowired
     private MockMvc mockMvc;
@@ -114,14 +115,20 @@ class OrderingApiTest extends ServerTestBase {
                 .andExpect(jsonPath("$.status").value("PACKED"));
         changeStatus(order, "OUT_FOR_DELIVERY").andExpect(status().isOk());
         changeStatus(order, "DELIVERED").andExpect(status().isOk())
-                .andExpect(jsonPath("$.history.length()").value(5));
+                .andExpect(jsonPath("$.history.length()").value(5))
+                .andExpect(jsonPath("$.history[0].source").value("CUSTOMER"))
+                .andExpect(jsonPath("$.history[0].changedBy").isNotEmpty())
+                .andExpect(jsonPath("$.history[4].source").value("STORE"))
+                .andExpect(jsonPath("$.history[4].changedBy").value(ADMIN_ID));
 
         mockMvc.perform(get("/api/v1/orders").with(binay))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orders.length()").value(1))
                 .andExpect(jsonPath("$.orders[0].id").value(order))
                 .andExpect(jsonPath("$.orders[0].status").value("DELIVERED"))
-                .andExpect(jsonPath("$.orders[0].items[1].name").value("Brown Bread"));
+                .andExpect(jsonPath("$.orders[0].items[1].name").value("Brown Bread"))
+                .andExpect(jsonPath("$.orders[0].history[4].source").value("STORE"))
+                .andExpect(jsonPath("$.orders[0].history[4].changedBy").doesNotExist());
     }
 
     @Test

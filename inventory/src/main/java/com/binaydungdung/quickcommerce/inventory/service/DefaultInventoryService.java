@@ -1,9 +1,11 @@
 package com.binaydungdung.quickcommerce.inventory.service;
 
 import com.binaydungdung.quickcommerce.catalog.api.CatalogService;
+import com.binaydungdung.quickcommerce.catalog.api.Paging;
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
 import com.binaydungdung.quickcommerce.inventory.api.Availability;
 import com.binaydungdung.quickcommerce.inventory.api.InventoryService;
+import com.binaydungdung.quickcommerce.inventory.api.MovementKind;
 import com.binaydungdung.quickcommerce.inventory.api.ProductAvailability;
 import com.binaydungdung.quickcommerce.inventory.api.ReceiveStockCommand;
 import com.binaydungdung.quickcommerce.inventory.api.ReceiveStockFailure;
@@ -15,10 +17,11 @@ import com.binaydungdung.quickcommerce.inventory.api.ReservationStatus;
 import com.binaydungdung.quickcommerce.inventory.api.ReserveStockCommand;
 import com.binaydungdung.quickcommerce.inventory.api.ReserveStockFailure;
 import com.binaydungdung.quickcommerce.inventory.api.StockLevel;
+import com.binaydungdung.quickcommerce.inventory.api.StockMovementDetails;
+import com.binaydungdung.quickcommerce.inventory.api.StockMovementPage;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffFailure;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffStockCommand;
 import com.binaydungdung.quickcommerce.inventory.config.InventoryProperties;
-import com.binaydungdung.quickcommerce.inventory.domain.MovementKind;
 import com.binaydungdung.quickcommerce.inventory.domain.Reservation;
 import com.binaydungdung.quickcommerce.inventory.domain.ReservedItem;
 import com.binaydungdung.quickcommerce.inventory.domain.Stock;
@@ -26,11 +29,14 @@ import com.binaydungdung.quickcommerce.inventory.domain.StockMovement;
 import com.binaydungdung.quickcommerce.inventory.repository.ReservationRepository;
 import com.binaydungdung.quickcommerce.inventory.repository.StockMovementRepository;
 import com.binaydungdung.quickcommerce.inventory.repository.StockRepository;
+import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
@@ -96,8 +102,10 @@ public class DefaultInventoryService implements InventoryService {
         UUID productId = command.productId().value();
         Instant now = clock.instant();
         stock.receive(storeId, productId, command.quantity(), now);
-        movements.save(StockMovement.received(storeId, productId, command.quantity(), now));
-        log.info("Received {} units of product {} at store {}", command.quantity(), productId, storeId);
+        movements.save(StockMovement.received(storeId, productId, command.quantity(),
+                command.recordedBy().value(), now));
+        log.info("Received {} units of product {} at store {}, recorded by {}", command.quantity(), productId,
+                storeId, command.recordedBy().value());
         return Result.success(currentLevel(storeId, productId));
     }
 
@@ -110,15 +118,32 @@ public class DefaultInventoryService implements InventoryService {
         if (stock.writeOff(storeId, productId, command.quantity(), now) == 0) {
             return Result.failure(new WriteOffFailure.NotEnoughStock(availableNow(storeId, productId)));
         }
-        movements.save(StockMovement.writtenOff(storeId, productId, command.quantity(), command.reason(), now));
-        log.info("Wrote off {} units of product {} at store {} as {}", command.quantity(), productId, storeId,
-                command.reason());
+        movements.save(StockMovement.writtenOff(storeId, productId, command.quantity(), command.reason(),
+                command.recordedBy().value(), now));
+        log.info("Wrote off {} units of product {} at store {} as {}, recorded by {}", command.quantity(), productId,
+                storeId, command.reason(), command.recordedBy().value());
         return Result.success(currentLevel(storeId, productId));
     }
 
     @Override
     public Optional<StockLevel> findStockLevel(StoreId storeId, ProductId productId) {
         return stock.findByStoreIdAndProductId(storeId.value(), productId.value()).map(DefaultInventoryService::level);
+    }
+
+    @Override
+    public StockMovementPage listMovements(StoreId storeId, ProductId productId, Paging paging) {
+        Slice<StockMovement> slice = movements.findByStoreIdAndProductIdOrderByCreatedAtDescIdDesc(storeId.value(),
+                productId.value(), PageRequest.of(paging.page(), paging.size()));
+        return new StockMovementPage(slice.getContent().stream().map(DefaultInventoryService::details).toList(),
+                paging.page(), paging.size(), slice.hasNext());
+    }
+
+    private static StockMovementDetails details(StockMovement movement) {
+        return new StockMovementDetails(movement.getId(), movement.getKind(), movement.getQuantity(),
+                movement.getWriteOffReason(),
+                movement.getReservationId() == null ? null : new ReservationId(movement.getReservationId()),
+                movement.getRecordedBy() == null ? null : new AccountId(movement.getRecordedBy()),
+                movement.getCreatedAt());
     }
 
     @Override

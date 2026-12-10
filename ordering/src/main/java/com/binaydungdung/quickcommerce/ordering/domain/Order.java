@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce.ordering.domain;
 
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
+import com.binaydungdung.quickcommerce.ordering.api.StatusChangeSource;
 import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
@@ -106,7 +107,8 @@ public class Order extends NewEntityTracking {
         this.status = paymentMethod == PaymentMethod.ONLINE ? OrderStatus.PAYMENT_PENDING : OrderStatus.CONFIRMED;
         this.items = new ArrayList<>(checkout.getItems().stream().map(PricedItem::copy).toList());
         this.address = new Address(checkout.getAddress().toDeliveryAddress());
-        this.history = new ArrayList<>(List.of(new StatusChange(status, now)));
+        this.history = new ArrayList<>(List.of(new StatusChange(status, now, StatusChangeSource.CUSTOMER,
+                accountId)));
         this.placedAt = Objects.requireNonNull(now, "now must not be null");
         this.updatedAt = now;
     }
@@ -140,12 +142,14 @@ public class Order extends NewEntityTracking {
         return NEXT.getOrDefault(status, Set.of()).contains(next);
     }
 
-    public void moveTo(OrderStatus next, Instant now) {
+    /** changedBy is the customer's or the store staff's account, and null when source is PAYMENT. */
+    public void moveTo(OrderStatus next, Instant now, StatusChangeSource source, UUID changedBy) {
         if (!canMoveTo(next)) {
             throw new IllegalStateException("order " + id + " cannot move from " + status + " to " + next);
         }
+        StatusChange change = new StatusChange(next, now, source, changedBy);
         status = next;
-        history.add(new StatusChange(next, now));
+        history.add(change);
         updatedAt = now;
     }
 }

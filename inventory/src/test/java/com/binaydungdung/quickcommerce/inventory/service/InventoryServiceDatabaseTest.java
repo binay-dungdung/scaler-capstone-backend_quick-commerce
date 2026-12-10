@@ -1,12 +1,14 @@
 package com.binaydungdung.quickcommerce.inventory.service;
 
 import com.binaydungdung.quickcommerce.catalog.api.CatalogService;
+import com.binaydungdung.quickcommerce.catalog.api.Paging;
 import com.binaydungdung.quickcommerce.catalog.api.ProductDetails;
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
 import com.binaydungdung.quickcommerce.inventory.MovableClock;
 import com.binaydungdung.quickcommerce.inventory.TestPostgres;
 import com.binaydungdung.quickcommerce.inventory.api.Availability;
 import com.binaydungdung.quickcommerce.inventory.api.InventoryService;
+import com.binaydungdung.quickcommerce.inventory.api.MovementKind;
 import com.binaydungdung.quickcommerce.inventory.api.ProductAvailability;
 import com.binaydungdung.quickcommerce.inventory.api.ReceiveStockCommand;
 import com.binaydungdung.quickcommerce.inventory.api.ReceiveStockFailure;
@@ -18,11 +20,12 @@ import com.binaydungdung.quickcommerce.inventory.api.ReservationStatus;
 import com.binaydungdung.quickcommerce.inventory.api.ReserveStockCommand;
 import com.binaydungdung.quickcommerce.inventory.api.ReserveStockFailure;
 import com.binaydungdung.quickcommerce.inventory.api.StockLevel;
+import com.binaydungdung.quickcommerce.inventory.api.StockMovementDetails;
+import com.binaydungdung.quickcommerce.inventory.api.StockMovementPage;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffFailure;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffReason;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffStockCommand;
 import com.binaydungdung.quickcommerce.inventory.config.InventoryConfiguration;
-import com.binaydungdung.quickcommerce.inventory.domain.MovementKind;
 import com.binaydungdung.quickcommerce.inventory.domain.StockMovement;
 import com.binaydungdung.quickcommerce.inventory.repository.StockMovementRepository;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
@@ -55,6 +58,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static com.binaydungdung.quickcommerce.inventory.TestInventory.NOW;
+import static com.binaydungdung.quickcommerce.inventory.TestInventory.STAFF;
 import static com.binaydungdung.quickcommerce.inventory.TestInventory.newProductId;
 import static com.binaydungdung.quickcommerce.inventory.TestInventory.newStoreId;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -112,22 +116,24 @@ class InventoryServiceDatabaseTest {
     @Test
     void receivedUnitsAreAddedAndRecorded() {
         receive(milk, 10);
-        StockLevel level = success(inventory.receiveStock(new ReceiveStockCommand(store, milk, 5)));
+        StockLevel level = success(inventory.receiveStock(new ReceiveStockCommand(store, milk, 5, STAFF)));
 
         assertThat(level).isEqualTo(new StockLevel(store, milk, 15, 0, 15));
-        assertThat(movementsOf(milk)).extracting(StockMovement::getKind, StockMovement::getQuantity)
-                .containsExactlyInAnyOrder(tuple(MovementKind.RECEIVED, 10), tuple(MovementKind.RECEIVED, 5));
+        assertThat(movementsOf(milk))
+                .extracting(StockMovement::getKind, StockMovement::getQuantity, StockMovement::getRecordedBy)
+                .containsExactlyInAnyOrder(tuple(MovementKind.RECEIVED, 10, STAFF.value()),
+                        tuple(MovementKind.RECEIVED, 5, STAFF.value()));
     }
 
     @Test
     void stockIsReceivedOnlyForAKnownStoreAndAnActiveProduct() {
         when(stores.findDarkStore(store)).thenReturn(Optional.empty());
-        assertThat(failure(inventory.receiveStock(new ReceiveStockCommand(store, milk, 5))))
+        assertThat(failure(inventory.receiveStock(new ReceiveStockCommand(store, milk, 5, STAFF))))
                 .isEqualTo(new ReceiveStockFailure.UnknownStore(store));
 
         when(stores.findDarkStore(store)).thenReturn(Optional.of(mock(DarkStoreDetails.class)));
         when(catalog.findProduct(milk)).thenReturn(Optional.empty());
-        assertThat(failure(inventory.receiveStock(new ReceiveStockCommand(store, milk, 5))))
+        assertThat(failure(inventory.receiveStock(new ReceiveStockCommand(store, milk, 5, STAFF))))
                 .isEqualTo(new ReceiveStockFailure.UnknownProduct(milk));
 
         assertThat(inventory.findStockLevel(store, milk)).isEmpty();
@@ -139,20 +145,48 @@ class InventoryServiceDatabaseTest {
         receive(milk, 5);
         reserve(new ReservationItem(milk, 3));
 
-        assertThat(failure(inventory.writeOffStock(new WriteOffStockCommand(store, milk, 3, WriteOffReason.DAMAGED))))
+        assertThat(failure(inventory.writeOffStock(
+                new WriteOffStockCommand(store, milk, 3, WriteOffReason.DAMAGED, STAFF))))
                 .isEqualTo(new WriteOffFailure.NotEnoughStock(2));
         StockLevel level = success(inventory.writeOffStock(
-                new WriteOffStockCommand(store, milk, 2, WriteOffReason.DAMAGED)));
+                new WriteOffStockCommand(store, milk, 2, WriteOffReason.DAMAGED, STAFF)));
 
         assertThat(level).isEqualTo(new StockLevel(store, milk, 3, 3, 0));
         assertThat(movementsOf(milk)).filteredOn(movement -> movement.getKind() == MovementKind.WRITTEN_OFF)
-                .extracting(StockMovement::getQuantity, StockMovement::getWriteOffReason)
-                .containsExactly(tuple(2, WriteOffReason.DAMAGED));
+                .extracting(StockMovement::getQuantity, StockMovement::getWriteOffReason, StockMovement::getRecordedBy)
+                .containsExactly(tuple(2, WriteOffReason.DAMAGED, STAFF.value()));
+    }
+
+    @Test
+    void movementsAreListedNewestFirstPageByPage() {
+        receive(milk, 10);
+        clock.moveBy(Duration.ofMinutes(1));
+        ReservationDetails held = reserve(new ReservationItem(milk, 3));
+        clock.moveBy(Duration.ofMinutes(1));
+        success(inventory.writeOffStock(new WriteOffStockCommand(store, milk, 2, WriteOffReason.EXPIRED, STAFF)));
+
+        StockMovementPage first = inventory.listMovements(store, milk, new Paging(0, 2));
+        StockMovementPage second = inventory.listMovements(store, milk, new Paging(1, 2));
+
+        assertThat(first.hasMore()).isTrue();
+        assertThat(first.movements())
+                .extracting(StockMovementDetails::kind, StockMovementDetails::quantity,
+                        StockMovementDetails::writeOffReason, StockMovementDetails::reservationId,
+                        StockMovementDetails::recordedBy, StockMovementDetails::recordedAt)
+                .containsExactly(
+                        tuple(MovementKind.WRITTEN_OFF, 2, WriteOffReason.EXPIRED, null, STAFF,
+                                NOW.plus(Duration.ofMinutes(2))),
+                        tuple(MovementKind.RESERVED, 3, null, held.id(), null, NOW.plus(Duration.ofMinutes(1))));
+        assertThat(second.hasMore()).isFalse();
+        assertThat(second.movements()).extracting(StockMovementDetails::kind, StockMovementDetails::recordedBy)
+                .containsExactly(tuple(MovementKind.RECEIVED, STAFF));
+        assertThat(inventory.listMovements(store, bread, new Paging(0, 2)).movements()).isEmpty();
     }
 
     @Test
     void writingOffAProductTheStoreNeverHadFindsNothingAvailable() {
-        assertThat(failure(inventory.writeOffStock(new WriteOffStockCommand(store, milk, 1, WriteOffReason.LOST))))
+        assertThat(failure(inventory.writeOffStock(
+                new WriteOffStockCommand(store, milk, 1, WriteOffReason.LOST, STAFF))))
                 .isEqualTo(new WriteOffFailure.NotEnoughStock(0));
     }
 
@@ -348,7 +382,7 @@ class InventoryServiceDatabaseTest {
     @Test
     void theMovementsAddUpToTheStockCounts() {
         receive(milk, 20);
-        success(inventory.writeOffStock(new WriteOffStockCommand(store, milk, 2, WriteOffReason.EXPIRED)));
+        success(inventory.writeOffStock(new WriteOffStockCommand(store, milk, 2, WriteOffReason.EXPIRED, STAFF)));
         ReservationDetails picked = reserve(new ReservationItem(milk, 3));
         ReservationDetails released = reserve(new ReservationItem(milk, 4));
         reserve(new ReservationItem(milk, 5));
@@ -441,7 +475,7 @@ class InventoryServiceDatabaseTest {
     }
 
     private void receive(ProductId product, int quantity) {
-        success(inventory.receiveStock(new ReceiveStockCommand(store, product, quantity)));
+        success(inventory.receiveStock(new ReceiveStockCommand(store, product, quantity, STAFF)));
     }
 
     private ReservationDetails reserve(ReservationItem... items) {

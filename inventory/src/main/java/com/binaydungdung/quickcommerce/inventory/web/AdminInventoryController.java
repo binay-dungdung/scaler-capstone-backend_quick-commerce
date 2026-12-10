@@ -14,6 +14,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,7 +27,7 @@ import java.util.UUID;
 /**
  * For store operators and platform admins; the server's security rules check the role. A store operator reaches only
  * the stores they run, and any other store gets 403 STORE_NOT_RUN_BY_CALLER before the service is called. The answers
- * show exact counts, which customers never see.
+ * show exact counts, which customers never see. Every receipt and write-off keeps the account that recorded it.
  */
 @RestController
 @Tag(name = "Inventory admin")
@@ -35,6 +36,7 @@ public class AdminInventoryController {
     public static final String RECEIPTS_PATH = "/api/v1/admin/inventory/receipts";
     public static final String WRITE_OFFS_PATH = "/api/v1/admin/inventory/write-offs";
     public static final String STOCK_PATH = "/api/v1/admin/inventory/stock";
+    public static final String MOVEMENTS_PATH = "/api/v1/admin/inventory/movements";
 
     /** Every path of this controller, for the server's security rules. */
     public static final String ALL_PATHS = "/api/v1/admin/inventory/**";
@@ -61,7 +63,7 @@ public class AdminInventoryController {
         if (!runsStore(http, request.storeId())) {
             return storeNotRunByCaller();
         }
-        return inventoryService.receiveStock(request.toCommand()).fold(
+        return inventoryService.receiveStock(request.toCommand(StoreStaff.of(http).accountId())).fold(
                 level -> ResponseEntity.ok(StockLevelResponse.of(level)),
                 AdminInventoryController::problem);
     }
@@ -80,7 +82,7 @@ public class AdminInventoryController {
         if (!runsStore(http, request.storeId())) {
             return storeNotRunByCaller();
         }
-        return inventoryService.writeOffStock(request.toCommand()).fold(
+        return inventoryService.writeOffStock(request.toCommand(StoreStaff.of(http).accountId())).fold(
                 level -> ResponseEntity.ok(StockLevelResponse.of(level)),
                 AdminInventoryController::problem);
     }
@@ -103,6 +105,27 @@ public class AdminInventoryController {
                 .<ResponseEntity<?>>map(level -> ResponseEntity.ok(StockLevelResponse.of(level)))
                 .orElseGet(() -> Problems.of(HttpStatus.NOT_FOUND, "STOCK_NOT_FOUND",
                         "This store has never had this product"));
+    }
+
+    @GetMapping(MOVEMENTS_PATH)
+    @Operation(summary = "List the changes to a store's stock of a product",
+        description = "Newest first: receipts and write-offs with the account that recorded them, and the units "
+            + "each order's reservation held, picked or gave back.")
+    @ApiResponse(responseCode = "200", description = "One page of movements; empty when the store has never had the "
+        + "product")
+    @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: storeId or productId missing or invalid, or "
+        + "page or size out of range",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    @ApiResponse(responseCode = "403", description = "The caller is not a store operator or platform admin, or "
+        + "STORE_NOT_RUN_BY_CALLER: a store operator who does not run this store",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    public ResponseEntity<?> listMovements(@Valid MovementsQuery query, HttpServletRequest http) {
+        if (!runsStore(http, query.storeId())) {
+            return storeNotRunByCaller();
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(StockMovementPageResponse.of(inventoryService.listMovements(new StoreId(query.storeId()),
+                        new ProductId(query.productId()), query.toPaging())));
     }
 
     private boolean runsStore(HttpServletRequest http, UUID storeId) {

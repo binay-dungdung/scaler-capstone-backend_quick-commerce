@@ -21,6 +21,7 @@ import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderCommand;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderFailure;
 import com.binaydungdung.quickcommerce.ordering.api.PlacedOrder;
+import com.binaydungdung.quickcommerce.ordering.api.StatusChangeSource;
 import com.binaydungdung.quickcommerce.ordering.domain.Checkout;
 import com.binaydungdung.quickcommerce.ordering.domain.CheckoutStatus;
 import com.binaydungdung.quickcommerce.ordering.domain.Order;
@@ -216,7 +217,7 @@ public class DefaultOrderService implements OrderService {
                 && status != OrderStatus.CANCELLED) {
             return Result.failure(new OrderChangeFailure.NotAllowed(orderId, status, OrderStatus.CANCELLED));
         }
-        return Result.success(moveTo(order, OrderStatus.CANCELLED));
+        return Result.success(moveTo(order, OrderStatus.CANCELLED, StatusChangeSource.CUSTOMER, accountId));
     }
 
     /**
@@ -244,7 +245,8 @@ public class DefaultOrderService implements OrderService {
 
     @Override
     @Transactional
-    public Result<OrderDetails, OrderChangeFailure> changeStatus(OrderId orderId, OrderStatus status) {
+    public Result<OrderDetails, OrderChangeFailure> changeStatus(OrderId orderId, OrderStatus status,
+                                                                 AccountId changedBy) {
         Order order = orders.lockById(orderId.value()).orElse(null);
         if (order == null) {
             return Result.failure(new OrderChangeFailure.OrderNotFound(orderId));
@@ -253,7 +255,7 @@ public class DefaultOrderService implements OrderService {
                 && (order.getStatus() == OrderStatus.PAYMENT_PENDING || !order.canMoveTo(status))) {
             return Result.failure(new OrderChangeFailure.NotAllowed(orderId, order.getStatus(), status));
         }
-        return Result.success(moveTo(order, status));
+        return Result.success(moveTo(order, status, StatusChangeSource.STORE, changedBy));
     }
 
     /**
@@ -271,7 +273,7 @@ public class DefaultOrderService implements OrderService {
                     order.getStatus());
             return;
         }
-        moveTo(order, OrderStatus.CONFIRMED);
+        moveTo(order, OrderStatus.CONFIRMED, StatusChangeSource.PAYMENT, null);
     }
 
     /**
@@ -289,7 +291,7 @@ public class DefaultOrderService implements OrderService {
                     order.getStatus());
             return;
         }
-        moveTo(order, OrderStatus.CANCELLED);
+        moveTo(order, OrderStatus.CANCELLED, StatusChangeSource.PAYMENT, null);
     }
 
     /** The payment's order, locked, or null when there is no such order. */
@@ -304,10 +306,10 @@ public class DefaultOrderService implements OrderService {
     /**
      * Moves the locked order, with what the move means for its held units: packing takes them out of the store's
      * stock and cancelling gives them back. Cancelling a paid online order also refunds its payment. Moving to the
-     * status it has changes nothing. The order is read again after the inventory change, for the reason given on
-     * {@link #reread}.
+     * status it has changes nothing, and adds no row to its history. The order is read again after the inventory
+     * change, for the reason given on {@link #reread}. changedBy is null when the payment makes the change.
      */
-    private OrderDetails moveTo(Order order, OrderStatus status) {
+    private OrderDetails moveTo(Order order, OrderStatus status, StatusChangeSource source, AccountId changedBy) {
         if (order.getStatus() == status) {
             return details(order);
         }
@@ -319,8 +321,8 @@ public class DefaultOrderService implements OrderService {
         }
         Order current = orders.findById(order.getId()).orElseThrow();
         OrderStatus from = current.getStatus();
-        current.moveTo(status, clock.instant());
-        log.info("Order {} moved from {} to {}", current.getId(), from, status);
+        current.moveTo(status, clock.instant(), source, changedBy == null ? null : changedBy.value());
+        log.info("Order {} moved from {} to {} by {}", current.getId(), from, status, source);
         if (status == OrderStatus.CANCELLED && current.isPaidOnline()) {
             refundIfPaid(current);
         }
@@ -389,7 +391,9 @@ public class DefaultOrderService implements OrderService {
                         .toList(),
                 order.total(), order.getPaymentMethod(), order.getAddress().toDeliveryAddress(), order.getPlacedAt(),
                 order.getHistory().stream()
-                        .map(change -> new OrderStatusChange(change.getStatus(), change.getChangedAt()))
+                        .map(change -> new OrderStatusChange(change.getStatus(), change.getChangedAt(),
+                                change.getSource(),
+                                change.getChangedBy() == null ? null : new AccountId(change.getChangedBy())))
                         .toList(),
                 payment);
     }

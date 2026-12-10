@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.inventory.web;
 
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
+import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffReason;
 import com.binaydungdung.quickcommerce.inventory.api.WriteOffStockCommand;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
@@ -24,7 +25,7 @@ public record WriteOffStockRequest(
         @NotNull WriteOffReason reason
 ) {
 
-    WriteOffStockCommand toCommand() {
-        return new WriteOffStockCommand(new StoreId(storeId), new ProductId(productId), quantity, reason);
+    WriteOffStockCommand toCommand(AccountId recordedBy) {
+        return new WriteOffStockCommand(new StoreId(storeId), new ProductId(productId), quantity, reason, recordedBy);
     }
 }

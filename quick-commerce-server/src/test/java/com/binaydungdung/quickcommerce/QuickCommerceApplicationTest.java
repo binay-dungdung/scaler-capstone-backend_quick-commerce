@@ -172,9 +172,10 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 String.class))
                 .containsExactly("V1__create_categories_and_products.sql");
         assertThat(jdbc.queryForList(
-                "SELECT script FROM inventory.flyway_schema_history WHERE version IS NOT NULL AND success",
-                String.class))
-                .containsExactly("V1__create_stock_and_reservations.sql", "V2__hold_reservations_until_picked.sql");
+                "SELECT script FROM inventory.flyway_schema_history WHERE version IS NOT NULL AND success "
+                        + "ORDER BY installed_rank", String.class))
+                .containsExactly("V1__create_stock_and_reservations.sql", "V2__hold_reservations_until_picked.sql",
+                        "V3__record_who_moved_stock.sql");
         assertThat(jdbc.queryForList(
                 "SELECT script FROM cart.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))
@@ -182,7 +183,8 @@ class QuickCommerceApplicationTest extends ServerTestBase {
         assertThat(jdbc.queryForList(
                 "SELECT script FROM ordering.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
-                .containsExactly("V1__create_checkouts_and_orders.sql", "V2__add_online_payment.sql");
+                .containsExactly("V1__create_checkouts_and_orders.sql", "V2__add_online_payment.sql",
+                        "V3__record_who_changed_order_status.sql");
         assertThat(jdbc.queryForList(
                 "SELECT script FROM payment.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))

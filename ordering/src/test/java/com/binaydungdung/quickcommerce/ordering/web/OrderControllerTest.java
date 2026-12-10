@@ -17,6 +17,7 @@ import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderCommand;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderFailure;
 import com.binaydungdung.quickcommerce.ordering.api.PlacedOrder;
+import com.binaydungdung.quickcommerce.ordering.api.StatusChangeSource;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentCheckout;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
@@ -81,7 +82,7 @@ class OrderControllerTest {
             new OrderId(UUID.fromString("9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a")), STORE, OrderStatus.CONFIRMED,
             List.of(new OrderItemDetails(MILK, "Toned Milk", "500 ml", 2, rupees("27"), rupees("54"))),
             rupees("54"), PaymentMethod.CASH_ON_DELIVERY, HOME, PLACED_AT,
-            List.of(new OrderStatusChange(OrderStatus.CONFIRMED, PLACED_AT)), null);
+            List.of(new OrderStatusChange(OrderStatus.CONFIRMED, PLACED_AT, StatusChangeSource.CUSTOMER, BINAY)), null);
     private static final OrderId ONLINE_ID = new OrderId(UUID.fromString("5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b"));
     private static final PaymentDetails PAYMENT = new PaymentDetails(
             new PaymentId(UUID.fromString("7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d")), ONLINE_ID.value(), BINAY,
@@ -90,7 +91,8 @@ class OrderControllerTest {
             new PaymentCheckout(GatewayName.RAZORPAY, "order_IluGWxBm9U8zJ8", "rzp_test_1DP5mmOlF5G5ag", null));
     private static final OrderDetails ONLINE_ORDER = new OrderDetails(ONLINE_ID, STORE, OrderStatus.PAYMENT_PENDING,
             ORDER.items(), rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
-            List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT)), PAYMENT);
+            List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT, StatusChangeSource.CUSTOMER, BINAY)),
+            PAYMENT);
 
     @Autowired
     private MockMvc mockMvc;
@@ -171,7 +173,7 @@ class OrderControllerTest {
                 "pi_3MtwBwLkdIwHu7ix28a3tqPa", "pk_test_TYooMQauvdEDq54NiTphI7jx", clientSecret));
         OrderDetails order = new OrderDetails(ONLINE_ID, STORE, OrderStatus.PAYMENT_PENDING, ORDER.items(),
                 rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
-                List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT)), atStripe);
+                ONLINE_ORDER.history(), atStripe);
         when(orderService.findOrder(BINAY, ONLINE_ID)).thenReturn(Optional.of(order));
         when(orderService.startPayment(BINAY, ONLINE_ID)).thenReturn(Result.success(order));
         when(orderService.listOrders(BINAY, new Paging(0, 20))).thenReturn(new OrderPage(List.of(order), 0, 20,
@@ -211,9 +213,11 @@ class OrderControllerTest {
                 null);
         OrderDetails cancelled = new OrderDetails(ONLINE_ID, STORE, OrderStatus.CANCELLED, ORDER.items(),
                 rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
-                List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT),
-                        new OrderStatusChange(OrderStatus.CONFIRMED, PLACED_AT.plusSeconds(60)),
-                        new OrderStatusChange(OrderStatus.CANCELLED, cancelledAt)), paid);
+                List.of(ONLINE_ORDER.history().get(0),
+                        new OrderStatusChange(OrderStatus.CONFIRMED, PLACED_AT.plusSeconds(60),
+                                StatusChangeSource.PAYMENT, null),
+                        new OrderStatusChange(OrderStatus.CANCELLED, cancelledAt, StatusChangeSource.CUSTOMER, BINAY)),
+                paid);
         when(orderService.cancelOrder(BINAY, ONLINE_ID)).thenReturn(Result.success(cancelled));
 
         mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", ONLINE_ID.value()).principal(CALLER))
@@ -301,8 +305,8 @@ class OrderControllerTest {
     void aStoreListsItsOrdersByStatusAndMovesThem() throws Exception {
         when(orderService.listStoreOrders(STORE, OrderStatus.CONFIRMED, new Paging(0, 20)))
                 .thenReturn(new OrderPage(List.of(ORDER), 0, 20, false));
-        when(orderService.changeStatus(ORDER.id(), OrderStatus.PICKING)).thenReturn(Result.success(ORDER));
-        when(orderService.changeStatus(ORDER.id(), OrderStatus.DELIVERED)).thenReturn(Result.failure(
+        when(orderService.changeStatus(ORDER.id(), OrderStatus.PICKING, OPERATOR)).thenReturn(Result.success(ORDER));
+        when(orderService.changeStatus(ORDER.id(), OrderStatus.DELIVERED, OPERATOR)).thenReturn(Result.failure(
                 new OrderChangeFailure.NotAllowed(ORDER.id(), OrderStatus.CONFIRMED, OrderStatus.DELIVERED)));
 
         mockMvc.perform(get("/api/v1/admin/orders").principal(STORE_CALLER).param("storeId", STORE.value().toString())
@@ -318,6 +322,44 @@ class OrderControllerTest {
     }
 
     @Test
+    void theStoreSeesWhichAccountChangedTheStatusAndTheCustomerOnlyWhoChangedIt() throws Exception {
+        Instant pickedAt = PLACED_AT.plusSeconds(120);
+        OrderDetails picking = new OrderDetails(ORDER.id(), STORE, OrderStatus.PICKING, ORDER.items(), rupees("54"),
+                PaymentMethod.CASH_ON_DELIVERY, HOME, PLACED_AT,
+                List.of(ORDER.history().get(0),
+                        new OrderStatusChange(OrderStatus.PICKING, pickedAt, StatusChangeSource.STORE, OPERATOR)),
+                null);
+        when(orderService.findOrder(BINAY, ORDER.id())).thenReturn(Optional.of(picking));
+        when(orderService.listOrders(BINAY, new Paging(0, 20))).thenReturn(new OrderPage(List.of(picking), 0, 20,
+                false));
+        when(orderService.listStoreOrders(STORE, OrderStatus.PICKING, new Paging(0, 20)))
+                .thenReturn(new OrderPage(List.of(picking), 0, 20, false));
+        when(orderService.changeStatus(ORDER.id(), OrderStatus.PICKING, OPERATOR)).thenReturn(Result.success(picking));
+
+        mockMvc.perform(get("/api/v1/orders/{orderId}", ORDER.id().value()).principal(CALLER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.history[0].source").value("CUSTOMER"))
+                .andExpect(jsonPath("$.history[0].changedBy").doesNotExist())
+                .andExpect(jsonPath("$.history[1].status").value("PICKING"))
+                .andExpect(jsonPath("$.history[1].changedAt").value("2026-12-05T04:34:00Z"))
+                .andExpect(jsonPath("$.history[1].source").value("STORE"))
+                .andExpect(jsonPath("$.history[1].changedBy").doesNotExist());
+        mockMvc.perform(get("/api/v1/orders").principal(CALLER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders[0].history[1].source").value("STORE"))
+                .andExpect(jsonPath("$.orders[0].history[1].changedBy").doesNotExist());
+        mockMvc.perform(get("/api/v1/admin/orders").principal(STORE_CALLER).param("storeId", STORE.value().toString())
+                        .param("status", "PICKING"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders[0].history[0].changedBy").value(BINAY.value().toString()))
+                .andExpect(jsonPath("$.orders[0].history[1].source").value("STORE"))
+                .andExpect(jsonPath("$.orders[0].history[1].changedBy").value(OPERATOR.value().toString()));
+        mockMvc.perform(changeStatus("PICKING"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.history[1].changedBy").value(OPERATOR.value().toString()));
+    }
+
+    @Test
     void anOperatorWhoDoesNotRunTheStoreCannotSeeOrMoveItsOrders() throws Exception {
         when(storeOperators.runsStore(new StoreStaff(OPERATOR, false), STORE)).thenReturn(false);
 
@@ -330,7 +372,7 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
 
         verify(orderService, never()).listStoreOrders(any(), any(), any());
-        verify(orderService, never()).changeStatus(any(), any());
+        verify(orderService, never()).changeStatus(any(), any(), any());
     }
 
     @Test
@@ -341,7 +383,7 @@ class OrderControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
 
-        verify(orderService, never()).changeStatus(any(), any());
+        verify(orderService, never()).changeStatus(any(), any(), any());
     }
 
     private static MockHttpServletRequestBuilder placeOrder() {

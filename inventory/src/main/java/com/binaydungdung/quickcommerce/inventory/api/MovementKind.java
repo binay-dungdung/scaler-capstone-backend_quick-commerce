@@ -1,4 +1,4 @@
-package com.binaydungdung.quickcommerce.inventory.domain;
+package com.binaydungdung.quickcommerce.inventory.api;
 
 /** What changed a store's stock. */
 public enum MovementKind {
