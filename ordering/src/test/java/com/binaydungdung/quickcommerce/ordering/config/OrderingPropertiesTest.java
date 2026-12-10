@@ -11,21 +11,24 @@ class OrderingPropertiesTest {
 
     @Test
     void aCheckoutHoldsForTenMinutesAndIsKeptADayByDefault() {
-        OrderingProperties properties = new OrderingProperties(null, null);
+        OrderingProperties properties = new OrderingProperties(null, null, null);
 
         assertThat(properties.checkoutHoldFor()).isEqualTo(Duration.ofMinutes(10));
         assertThat(properties.checkoutCleanup().interval()).isEqualTo(Duration.ofHours(1));
         assertThat(properties.checkoutCleanup().keepFor()).isEqualTo(Duration.ofDays(1));
         assertThat(properties.checkoutCleanup().batchSize()).isEqualTo(1000);
+        assertThat(properties.confirmedBacklog().checkInterval()).isEqualTo(Duration.ofMinutes(1));
+        assertThat(properties.confirmedBacklog().stuckAfter()).isEqualTo(Duration.ofMinutes(10));
     }
 
     @Test
     void aHoldMustFitWhatTheInventoryAllows() {
-        assertThat(new OrderingProperties(Duration.ofHours(1), null).checkoutHoldFor()).isEqualTo(Duration.ofHours(1));
+        assertThat(new OrderingProperties(Duration.ofHours(1), null, null).checkoutHoldFor())
+                .isEqualTo(Duration.ofHours(1));
 
-        assertThatThrownBy(() -> new OrderingProperties(Duration.ZERO, null))
+        assertThatThrownBy(() -> new OrderingProperties(Duration.ZERO, null, null))
                 .hasMessageContaining("ordering.checkout-hold-for");
-        assertThatThrownBy(() -> new OrderingProperties(Duration.ofMinutes(61), null))
+        assertThatThrownBy(() -> new OrderingProperties(Duration.ofMinutes(61), null, null))
                 .hasMessageContaining("ordering.checkout-hold-for");
     }
 
@@ -37,5 +40,19 @@ class OrderingPropertiesTest {
                 .hasMessageContaining("ordering.checkout-cleanup.keep-for");
         assertThatThrownBy(() -> new OrderingProperties.Cleanup(null, null, 0))
                 .hasMessageContaining("ordering.checkout-cleanup.batch-size");
+    }
+
+    @Test
+    void anOrderIsStuckAfterAMinuteToADay() {
+        assertThat(new OrderingProperties.ConfirmedBacklog(null, Duration.ofMinutes(1)).stuckAfter())
+                .isEqualTo(Duration.ofMinutes(1));
+        assertThat(new OrderingProperties.ConfirmedBacklog(null, Duration.ofDays(1)).stuckAfter())
+                .isEqualTo(Duration.ofDays(1));
+        assertThatThrownBy(() -> new OrderingProperties.ConfirmedBacklog(null, Duration.ofSeconds(59)))
+                .hasMessageContaining("ordering.confirmed-backlog.stuck-after");
+        assertThatThrownBy(() -> new OrderingProperties.ConfirmedBacklog(null, Duration.ofHours(25)))
+                .hasMessageContaining("ordering.confirmed-backlog.stuck-after");
+        assertThatThrownBy(() -> new OrderingProperties.ConfirmedBacklog(Duration.ZERO, null))
+                .hasMessageContaining("ordering.confirmed-backlog.check-interval");
     }
 }

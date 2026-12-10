@@ -66,4 +66,18 @@ public interface ReservationRepository extends JpaRepository<Reservation, UUID> 
             ORDER BY expires_at
             LIMIT :limit FOR UPDATE SKIP LOCKED""")
     List<UUID> lockRunOut(@Param("now") Instant now, @Param("limit") int limit);
+
+    /**
+     * Deletes up to {@code limit} reservations that ended before the cutoff, with their items. A reservation's stock
+     * movements keep its id, so the stock history still says which reservation moved the units. Reservations a
+     * request is working on are locked, so they are skipped instead of waited on.
+     */
+    @Transactional
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            DELETE FROM inventory.reservations WHERE id IN (
+                SELECT id FROM inventory.reservations
+                WHERE status <> 'ACTIVE' AND ended_at < :cutoff
+                LIMIT :limit FOR UPDATE SKIP LOCKED)""")
+    int deleteEndedBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 }

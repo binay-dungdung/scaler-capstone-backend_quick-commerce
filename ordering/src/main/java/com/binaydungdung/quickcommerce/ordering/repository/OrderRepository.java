@@ -11,10 +11,48 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
+
+    /**
+     * How many CONFIRMED orders were confirmed at or before stuckBefore, and when the oldest CONFIRMED order was
+     * confirmed. The partial index on CONFIRMED orders holds only the rows this reads.
+     */
+    @Query("""
+            select coalesce(sum(case when o.updatedAt <= :stuckBefore then 1 else 0 end), 0) as stuck,
+                   min(o.updatedAt) as oldestConfirmedAt
+            from Order o where o.status = com.binaydungdung.quickcommerce.ordering.api.OrderStatus.CONFIRMED""")
+    ConfirmedOrders findConfirmed(@Param("stuckBefore") Instant stuckBefore);
+
+    /** The CONFIRMED orders confirmed at or before stuckBefore, the longest waiting first. */
+    @Query("""
+            select o.id as id, o.storeId as storeId, o.updatedAt as confirmedAt
+            from Order o
+            where o.status = com.binaydungdung.quickcommerce.ordering.api.OrderStatus.CONFIRMED
+              and o.updatedAt <= :stuckBefore
+            order by o.updatedAt, o.id""")
+    List<StuckOrder> findStuck(@Param("stuckBefore") Instant stuckBefore, Pageable pageable);
+
+    interface ConfirmedOrders {
+
+        long getStuck();
+
+        /** Null when no order is CONFIRMED. */
+        Instant getOldestConfirmedAt();
+    }
+
+    interface StuckOrder {
+
+        UUID getId();
+
+        UUID getStoreId();
+
+        Instant getConfirmedAt();
+    }
 
     Optional<Order> findByCheckoutIdAndAccountId(UUID checkoutId, UUID accountId);
 

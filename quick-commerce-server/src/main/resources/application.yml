@@ -71,6 +71,10 @@ inventory:
   reservation-expiry:
     interval: PT30S
     batch-size: 100
+  reservation-cleanup:
+    interval: PT1H
+    keep-for: P7D
+    batch-size: 1000
 
 cart:
   cleanup:
@@ -84,6 +88,9 @@ ordering:
     interval: PT1H
     keep-for: P1D
     batch-size: 1000
+  confirmed-backlog:
+    check-interval: PT1M
+    stuck-after: PT10M
 
 payment:
   pay-within: PT10M
@@ -101,6 +108,10 @@ payment:
     interval: PT30S
     batch-size: 100
     stop-after: PT24H
+  gateway-event-cleanup:
+    interval: PT1H
+    keep-for: P30D
+    batch-size: 1000
   new-payments-gateway: ${PAYMENT_GATEWAY:SIMULATED}
   fallback-gateways: ${PAYMENT_FALLBACK_GATEWAYS:}
   circuit-breaker:

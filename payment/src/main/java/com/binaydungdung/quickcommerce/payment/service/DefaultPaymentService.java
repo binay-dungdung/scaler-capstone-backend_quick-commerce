@@ -366,6 +366,12 @@ public class DefaultPaymentService implements PaymentService {
         payments.markGatewayOrderClosed(paymentId, clock.instant());
     }
 
+    /** Deletes up to {@code limit} webhook events received before the cutoff; see PaymentRepository. */
+    @Transactional
+    public int deleteEventsReceivedBefore(Instant cutoff, int limit) {
+        return payments.deleteEventsReceivedBefore(cutoff, limit);
+    }
+
     /**
      * The order's payment, saved now if it has none, and whether this call is the first to send it to a gateway. A
      * payment that is paid, ended or already has a gateway order needs no gateway call, so it is not marked.

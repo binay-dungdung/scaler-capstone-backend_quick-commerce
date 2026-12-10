@@ -11,18 +11,21 @@ class InventoryPropertiesTest {
 
     @Test
     void unsetValuesFallBackToFiveLeftAndAnExpiryRunEveryThirtySeconds() {
-        InventoryProperties properties = new InventoryProperties(null, null);
+        InventoryProperties properties = new InventoryProperties(null, null, null);
 
         assertThat(properties.fewLeftAt()).isEqualTo(5);
         assertThat(properties.reservationExpiry().interval()).isEqualTo(Duration.ofSeconds(30));
         assertThat(properties.reservationExpiry().batchSize()).isEqualTo(100);
+        assertThat(properties.reservationCleanup().interval()).isEqualTo(Duration.ofHours(1));
+        assertThat(properties.reservationCleanup().keepFor()).isEqualTo(Duration.ofDays(7));
+        assertThat(properties.reservationCleanup().batchSize()).isEqualTo(1000);
     }
 
     @Test
     void aNegativeFewLeftAtIsRejectedButZeroTurnsItOff() {
-        assertThatThrownBy(() -> new InventoryProperties(-1, null))
+        assertThatThrownBy(() -> new InventoryProperties(-1, null, null))
                 .hasMessage("inventory.few-left-at must not be negative");
-        assertThat(new InventoryProperties(0, null).fewLeftAt()).isZero();
+        assertThat(new InventoryProperties(0, null, null).fewLeftAt()).isZero();
     }
 
     @Test
@@ -35,5 +38,15 @@ class InventoryPropertiesTest {
     void anEmptyBatchIsRejected() {
         assertThatThrownBy(() -> new InventoryProperties.ReservationExpiry(null, 0))
                 .hasMessage("inventory.reservation-expiry.batch-size must be at least 1");
+    }
+
+    @Test
+    void nonsenseCleanupValuesStopTheAppFromStarting() {
+        assertThatThrownBy(() -> new InventoryProperties.ReservationCleanup(Duration.ZERO, null, null))
+                .hasMessage("inventory.reservation-cleanup.interval must be positive");
+        assertThatThrownBy(() -> new InventoryProperties.ReservationCleanup(null, Duration.ofHours(23), null))
+                .hasMessage("inventory.reservation-cleanup.keep-for must be at least a day");
+        assertThatThrownBy(() -> new InventoryProperties.ReservationCleanup(null, null, 0))
+                .hasMessage("inventory.reservation-cleanup.batch-size must be at least 1");
     }
 }

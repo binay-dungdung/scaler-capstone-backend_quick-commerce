@@ -239,6 +239,12 @@ public class DefaultInventoryService implements InventoryService {
         return reservations.findById(id.value()).map(DefaultInventoryService::details);
     }
 
+    /** Deletes up to {@code limit} reservations that ended before the cutoff; see ReservationRepository. */
+    @Transactional
+    public int deleteEndedBefore(Instant cutoff, int limit) {
+        return reservations.deleteEndedBefore(cutoff, limit);
+    }
+
     /**
      * Ends up to {@code limit} reservations whose hold ran out and gives their units back, in one transaction.
      * Reservations another instance is working on are skipped. Returns how many were ended.

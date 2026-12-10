@@ -88,4 +88,16 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
             ON CONFLICT (gateway, event_id) DO NOTHING""")
     int recordEvent(@Param("gateway") String gateway, @Param("eventId") String eventId,
                     @Param("eventType") String eventType, @Param("receivedAt") Instant receivedAt);
+
+    /**
+     * Deletes up to {@code limit} webhook events received before the cutoff. Events a webhook is recording are locked,
+     * so they are skipped instead of waited on.
+     */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            DELETE FROM payment.gateway_events WHERE (gateway, event_id) IN (
+                SELECT gateway, event_id FROM payment.gateway_events
+                WHERE received_at < :cutoff
+                LIMIT :limit FOR UPDATE SKIP LOCKED)""")
+    int deleteEventsReceivedBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 }

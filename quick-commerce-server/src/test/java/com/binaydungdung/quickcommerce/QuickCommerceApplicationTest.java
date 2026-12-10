@@ -10,8 +10,11 @@ import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
 import com.binaydungdung.quickcommerce.identity.passwordreset.PasswordResetCleanup;
 import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
+import com.binaydungdung.quickcommerce.inventory.service.EndedReservationCleanup;
 import com.binaydungdung.quickcommerce.inventory.service.ReservationExpiry;
 import com.binaydungdung.quickcommerce.ordering.service.CheckoutCleanup;
+import com.binaydungdung.quickcommerce.ordering.service.ConfirmedOrderBacklog;
+import com.binaydungdung.quickcommerce.payment.service.GatewayEventCleanup;
 import com.binaydungdung.quickcommerce.payment.service.RefundSender;
 import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
@@ -175,7 +178,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 "SELECT script FROM inventory.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
                 .containsExactly("V1__create_stock_and_reservations.sql", "V2__hold_reservations_until_picked.sql",
-                        "V3__record_who_moved_stock.sql");
+                        "V3__record_who_moved_stock.sql", "V4__index_ended_reservations.sql");
         assertThat(jdbc.queryForList(
                 "SELECT script FROM cart.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))
@@ -184,13 +187,13 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 "SELECT script FROM ordering.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
                 .containsExactly("V1__create_checkouts_and_orders.sql", "V2__add_online_payment.sql",
-                        "V3__record_who_changed_order_status.sql");
+                        "V3__record_who_changed_order_status.sql", "V4__index_confirmed_orders.sql");
         assertThat(jdbc.queryForList(
                 "SELECT script FROM payment.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
                 .containsExactly("V1__create_payments.sql", "V2__add_payment_gateway.sql",
                         "V3__add_stripe_gateway.sql", "V4__add_first_gateway_call.sql", "V5__create_refunds.sql",
-                        "V6__add_checkout_and_order_closing.sql");
+                        "V6__add_checkout_and_order_closing.sql", "V7__index_gateway_events_received_at.sql");
     }
 
     @Test
@@ -221,6 +224,32 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void theCheckoutCleanupRunsEveryHourStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(CheckoutCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void theEndedReservationCleanupRunsEveryHourStartingAnHourAfterStartup() {
+        assertRunsEveryHourStartingAnHourAfterStartup(EndedReservationCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void theGatewayEventCleanupRunsEveryHourStartingAnHourAfterStartup() {
+        assertRunsEveryHourStartingAnHourAfterStartup(GatewayEventCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void theConfirmedOrderBacklogIsCheckedEveryMinute() {
+        assertRunsEvery(ConfirmedOrderBacklog.class.getName() + ".runOnSchedule", Duration.ofMinutes(1));
+    }
+
+    @Test
+    void theConfirmedOrderGaugesAreListedInMetrics() throws Exception {
+        String accessToken = adminAccessToken("binay+order-metrics@example.com");
+
+        for (String meter : List.of("stuck", "oldest.age")) {
+            mockMvc.perform(get("/actuator/metrics/ordering.orders.confirmed." + meter)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                    .andExpect(status().isOk());
+        }
     }
 
     @Test

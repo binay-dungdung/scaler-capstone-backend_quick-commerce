@@ -12,6 +12,7 @@ import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignatur
 import com.binaydungdung.quickcommerce.payment.security.StripeWebhookSignature;
 import com.binaydungdung.quickcommerce.payment.service.DefaultPaymentService;
 import com.binaydungdung.quickcommerce.payment.service.DefaultRefundService;
+import com.binaydungdung.quickcommerce.payment.service.GatewayEventCleanup;
 import com.binaydungdung.quickcommerce.payment.service.GatewayOrderCloser;
 import com.binaydungdung.quickcommerce.payment.service.PaymentExpiry;
 import com.binaydungdung.quickcommerce.payment.service.RefundSender;
@@ -34,7 +35,7 @@ import java.util.Map;
  */
 @Configuration
 @EnableConfigurationProperties({PaymentProperties.class, RefundProperties.class,
-        GatewayOrderClosingProperties.class})
+        GatewayOrderClosingProperties.class, GatewayEventCleanupProperties.class})
 public class PaymentConfiguration {
 
     public static final String SIMULATED_ENABLED = "payment.simulated.enabled";
@@ -125,5 +126,12 @@ public class PaymentConfiguration {
                                           MeterRegistry meters) {
         return new GatewayOrderCloser(payments, gateways, properties.batchSize(), properties.stopAfter(), clock,
                 meters);
+    }
+
+    /** Runs on a schedule only where scheduling is turned on, which is the server. */
+    @Bean
+    GatewayEventCleanup gatewayEventCleanup(DefaultPaymentService payments, GatewayEventCleanupProperties properties,
+                                            Clock clock) {
+        return new GatewayEventCleanup(payments, properties.keepFor(), properties.batchSize(), clock);
     }
 }
