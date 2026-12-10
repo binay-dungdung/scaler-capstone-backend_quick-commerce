@@ -34,6 +34,7 @@
         <module>cart</module>
         <module>ordering</module>
         <module>payment</module>
+        <module>delivery</module>
     </modules>
 
     <dependencyManagement>

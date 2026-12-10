@@ -128,15 +128,21 @@ abstract class ServerTestBase {
      * database to skip registering, and put in the store by a platform admin through the API.
      */
     RequestPostProcessor operatorOf(String store) throws Exception {
+        UUID accountId = staffAccount("STORE_OPERATOR");
+        mockMvc.perform(put("/api/v1/admin/stores/{id}/operators/{accountId}", store, accountId).with(PLATFORM_ADMIN))
+                .andExpect(status().isOk());
+        return user(accountId.toString()).roles("STORE_OPERATOR");
+    }
+
+    /** A new active account with only the role, written straight to the database; returns its id. */
+    UUID staffAccount(String role) {
         UUID accountId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO identity.accounts (id, email, password_hash, display_name, status, created_at)
                 VALUES (?, ?, 'not-a-real-hash', 'Binay', 'ACTIVE', now())""",
                 accountId, "binay+" + accountId + "@example.com");
-        jdbc.update("INSERT INTO identity.account_roles (account_id, role) VALUES (?, 'STORE_OPERATOR')", accountId);
-        mockMvc.perform(put("/api/v1/admin/stores/{id}/operators/{accountId}", store, accountId).with(PLATFORM_ADMIN))
-                .andExpect(status().isOk());
-        return user(accountId.toString()).roles("STORE_OPERATOR");
+        jdbc.update("INSERT INTO identity.account_roles (account_id, role) VALUES (?, ?)", accountId, role);
+        return accountId;
     }
 
     /** Registers, confirms with the emailed link and returns the answer of the confirm request. */

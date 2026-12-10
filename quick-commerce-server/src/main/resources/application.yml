@@ -33,7 +33,7 @@ spring:
     hibernate:
       ddl-auto: validate
   flyway:
-    schemas: identity,storenetwork,catalog,inventory,cart,ordering,payment
+    schemas: identity,storenetwork,catalog,inventory,cart,ordering,payment,delivery
 
 server:
   forward-headers-strategy: native

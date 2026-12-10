@@ -3,6 +3,8 @@ package com.binaydungdung.quickcommerce.config;
 import com.binaydungdung.quickcommerce.cart.web.CartController;
 import com.binaydungdung.quickcommerce.catalog.web.AdminCatalogController;
 import com.binaydungdung.quickcommerce.catalog.web.CatalogController;
+import com.binaydungdung.quickcommerce.delivery.web.AdminRiderController;
+import com.binaydungdung.quickcommerce.delivery.web.RiderController;
 import com.binaydungdung.quickcommerce.identity.api.Role;
 import com.binaydungdung.quickcommerce.identity.web.PublicKeyController;
 import com.binaydungdung.quickcommerce.inventory.web.AdminInventoryController;
@@ -39,16 +41,16 @@ import org.springframework.security.web.SecurityFilterChain;
  * store that serves a location is open, because the app asks for the delivery location before the customer logs in.
  * Browsing and searching the catalog, and checking which products a store has in stock, are open for the same reason.
  * Adding categories and products is for catalog admins and platform admins. Receiving, writing off and looking at a
- * store's stock, seeing and moving a store's orders, and listing one's own stores is for store operators and platform
- * admins; the controllers then let a store operator reach only the stores they run. Every other path
- * under /api/v1/admin is for platform admins, whichever module serves it, so a new admin endpoint cannot be left open
- * by mistake. The cart is for customers, which every registered account is; staff accounts without the role get no
- * cart. Checking out, placing orders and seeing and cancelling one's own orders are for customers too. The payment
- * gateways' webhooks are open, because a gateway has no access token; the payment module checks the signature of
- * every webhook request instead, and a gateway that is turned off has no webhook path. Seeing an order's payment is
- * for platform admins. Every other request needs a valid access token, checked by the decoder from the identity
- * module. A missing or rejected token gets 401 with a WWW-Authenticate: Bearer header, and a valid token without the
- * role an endpoint needs gets 403.
+ * store's stock, seeing and moving a store's orders, adding and removing a store's riders, and listing one's own stores
+ * is for store operators and platform admins; the controllers then let a store operator reach only the stores they run.
+ * Every other path under /api/v1/admin is for platform admins, whichever module serves it, so a new admin endpoint
+ * cannot be left open by mistake. The cart is for customers, which every registered account is; staff accounts without
+ * the role get no cart. Checking out, placing orders and seeing and cancelling one's own orders are for customers too.
+ * The payment gateways' webhooks are open, because a gateway has no access token; the payment module checks the
+ * signature of every webhook request instead, and a gateway that is turned off has no webhook path. Seeing an order's
+ * payment is for platform admins. Seeing one's own rider record and starting and ending shifts is for riders. Every
+ * other request needs a valid access token, checked by the decoder from the identity module. A missing or rejected
+ * token gets 401 with a WWW-Authenticate: Bearer header, and a valid token without the role an endpoint needs gets 403.
  */
 @Configuration
 public class SecurityConfiguration {
@@ -107,12 +109,15 @@ public class SecurityConfiguration {
                         .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(AdminOrderController.ALL_PATHS)
                         .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
+                        .requestMatchers(AdminRiderController.ALL_PATHS)
+                        .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(HttpMethod.GET, MyStoresController.PATH)
                         .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
                         .requestMatchers(ADMIN_PATHS).hasRole(Role.PLATFORM_ADMIN.name())
                         .requestMatchers(CartController.ALL_PATHS).hasRole(Role.CUSTOMER.name())
                         .requestMatchers(CheckoutController.ALL_PATHS).hasRole(Role.CUSTOMER.name())
                         .requestMatchers(OrderController.ALL_PATHS).hasRole(Role.CUSTOMER.name())
+                        .requestMatchers(RiderController.ALL_PATHS).hasRole(Role.RIDER.name())
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
                 .build();
