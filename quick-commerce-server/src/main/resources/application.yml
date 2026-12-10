@@ -140,6 +140,10 @@ payment:
     connect-timeout: PT2S
     read-timeout: PT10S
 
+delivery:
+  rider-assignment:
+    interval: PT15S
+
 identity:
   jwt:
     issuer: https://auth.binaydungdung.dev

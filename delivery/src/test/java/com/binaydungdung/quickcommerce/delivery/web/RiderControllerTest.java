@@ -1,9 +1,12 @@
 package com.binaydungdung.quickcommerce.delivery.web;
 
+import com.binaydungdung.quickcommerce.delivery.api.EndShiftFailure;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDetails;
 import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
+import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
+import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,12 +16,16 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 import java.security.Principal;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -59,7 +66,7 @@ class RiderControllerTest {
     @Test
     void startingAndEndingAShiftAnswerWithTheNewStatus() throws Exception {
         when(riderService.startShift(BINAY)).thenReturn(Optional.of(rider(RiderStatus.AVAILABLE)));
-        when(riderService.endShift(BINAY)).thenReturn(Optional.of(rider(RiderStatus.OFF_DUTY)));
+        when(riderService.endShift(BINAY)).thenReturn(Result.success(rider(RiderStatus.OFF_DUTY)));
 
         mockMvc.perform(post("/api/v1/riders/me/shift/start").principal(CALLER))
                 .andExpect(status().isOk())
@@ -74,7 +81,7 @@ class RiderControllerTest {
     void aRiderWhoIsNotAtAStoreGets404() throws Exception {
         when(riderService.findRider(BINAY)).thenReturn(Optional.empty());
         when(riderService.startShift(BINAY)).thenReturn(Optional.empty());
-        when(riderService.endShift(BINAY)).thenReturn(Optional.empty());
+        when(riderService.endShift(BINAY)).thenReturn(Result.failure(new EndShiftFailure.NotARider(BINAY)));
 
         mockMvc.perform(get("/api/v1/riders/me").principal(CALLER))
                 .andExpect(status().isNotFound())
@@ -86,6 +93,41 @@ class RiderControllerTest {
         mockMvc.perform(post("/api/v1/riders/me/shift/end").principal(CALLER))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RIDER_NOT_FOUND"));
+    }
+
+    @Test
+    void aRiderCarryingAnOrderCannotEndTheShift() throws Exception {
+        when(riderService.endShift(BINAY)).thenReturn(Result.failure(new EndShiftFailure.OnDelivery(BINAY)));
+
+        mockMvc.perform(post("/api/v1/riders/me/shift/end").principal(CALLER))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RIDER_ON_DELIVERY"));
+    }
+
+    @Test
+    void theLocationIsKeptOrTheCallerIsNotARider() throws Exception {
+        when(riderService.recordLocation(BINAY, new GeoPoint(12.9352, 77.6245))).thenReturn(true);
+
+        location("{\"latitude\": 12.9352, \"longitude\": 77.6245}").andExpect(status().isNoContent());
+        verify(riderService).recordLocation(BINAY, new GeoPoint(12.9352, 77.6245));
+
+        when(riderService.recordLocation(BINAY, new GeoPoint(12.9, 77.6))).thenReturn(false);
+        location("{\"latitude\": 12.9, \"longitude\": 77.6}").andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RIDER_NOT_FOUND"));
+    }
+
+    @Test
+    void anInvalidLocationIs400() throws Exception {
+        location("{\"latitude\": 91, \"longitude\": 77.6}").andExpect(status().isBadRequest());
+        location("{\"latitude\": 12.9, \"longitude\": -181}").andExpect(status().isBadRequest());
+        location("{\"latitude\": 12.9}").andExpect(status().isBadRequest());
+
+        verify(riderService, never()).recordLocation(any(), any());
+    }
+
+    private ResultActions location(String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/riders/me/location").principal(CALLER)
+                .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private static RiderDetails rider(RiderStatus status) {

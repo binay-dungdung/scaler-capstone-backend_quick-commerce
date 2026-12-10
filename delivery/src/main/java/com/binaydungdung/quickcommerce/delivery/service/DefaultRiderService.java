@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.delivery.service;
 
 import com.binaydungdung.quickcommerce.delivery.api.AddRiderFailure;
+import com.binaydungdung.quickcommerce.delivery.api.EndShiftFailure;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDetails;
 import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
@@ -9,6 +10,7 @@ import com.binaydungdung.quickcommerce.delivery.repository.RiderRepository;
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.AccountService;
 import com.binaydungdung.quickcommerce.identity.api.Role;
+import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
@@ -24,6 +26,9 @@ import java.util.Optional;
 /**
  * Adding checks the account's role with the account row share locked, so the role cannot be taken away between the
  * check and the insert: taking it waits for this transaction and then deletes the new rider.
+ *
+ * <p>Wherever a rider row and a delivery row are both locked, the rider's is locked first, so two transactions wait
+ * for each other instead of deadlocking. The rider assigner takes both with SKIP LOCKED and never waits.
  */
 @Service
 @Transactional(readOnly = true)
@@ -32,13 +37,15 @@ public class DefaultRiderService implements RiderService {
     private static final Logger log = LoggerFactory.getLogger(DefaultRiderService.class);
 
     private final RiderRepository riders;
+    private final RiderAssigner riderAssigner;
     private final StoreNetworkService stores;
     private final AccountService accountService;
     private final Clock clock;
 
-    public DefaultRiderService(RiderRepository riders, StoreNetworkService stores, AccountService accountService,
-                               Clock clock) {
+    public DefaultRiderService(RiderRepository riders, RiderAssigner riderAssigner, StoreNetworkService stores,
+                               AccountService accountService, Clock clock) {
         this.riders = riders;
+        this.riderAssigner = riderAssigner;
         this.stores = stores;
         this.accountService = accountService;
         this.clock = clock;
@@ -67,11 +74,12 @@ public class DefaultRiderService implements RiderService {
     @Override
     @Transactional
     public boolean removeRider(StoreId storeId, AccountId accountId) {
-        boolean removed = riders.deleteByStoreIdAndAccountId(storeId.value(), accountId.value()) == 1;
-        if (removed) {
-            log.info("Account {} is no longer a rider at store {}", accountId.value(), storeId.value());
+        if (riders.deleteByStoreIdAndAccountId(storeId.value(), accountId.value()) == 0) {
+            return false;
         }
-        return removed;
+        log.info("Account {} is no longer a rider at store {}", accountId.value(), storeId.value());
+        riderAssigner.giveBackOrder(accountId.value(), storeId.value());
+        return true;
     }
 
     @Override
@@ -89,20 +97,36 @@ public class DefaultRiderService implements RiderService {
     @Override
     @Transactional
     public Optional<RiderDetails> startShift(AccountId accountId) {
-        return moveTo(accountId, RiderStatus.AVAILABLE);
+        if (riders.changeStatus(accountId.value(), RiderStatus.OFF_DUTY, RiderStatus.AVAILABLE, clock.instant())
+                == 1) {
+            log.info("Rider {} started a shift", accountId.value());
+            findRider(accountId).ifPresent(rider -> riderAssigner.assign(rider.storeId().value()));
+        }
+        return findRider(accountId);
     }
 
     @Override
     @Transactional
-    public Optional<RiderDetails> endShift(AccountId accountId) {
-        return moveTo(accountId, RiderStatus.OFF_DUTY);
+    public Result<RiderDetails, EndShiftFailure> endShift(AccountId accountId) {
+        if (riders.changeStatus(accountId.value(), RiderStatus.AVAILABLE, RiderStatus.OFF_DUTY, clock.instant())
+                == 1) {
+            log.info("Rider {} ended a shift", accountId.value());
+        }
+        Optional<RiderDetails> rider = findRider(accountId);
+        if (rider.isEmpty()) {
+            return Result.failure(new EndShiftFailure.NotARider(accountId));
+        }
+        if (rider.get().status() == RiderStatus.ON_DELIVERY) {
+            return Result.failure(new EndShiftFailure.OnDelivery(accountId));
+        }
+        return Result.success(rider.get());
     }
 
-    private Optional<RiderDetails> moveTo(AccountId accountId, RiderStatus status) {
-        if (riders.changeStatus(accountId.value(), status, clock.instant()) == 1) {
-            log.info("Rider {} is now {}", accountId.value(), status);
-        }
-        return findRider(accountId);
+    @Override
+    @Transactional
+    public boolean recordLocation(AccountId accountId, GeoPoint location) {
+        return riders.recordLocation(accountId.value(), location.latitude(), location.longitude(),
+                clock.instant()) == 1;
     }
 
     static RiderDetails details(Rider rider) {

@@ -142,7 +142,7 @@ public class Order extends NewEntityTracking {
         return NEXT.getOrDefault(status, Set.of()).contains(next);
     }
 
-    /** changedBy is the customer's or the store staff's account, and null when source is PAYMENT. */
+    /** changedBy is the customer's, the store staff's or the rider's account, and null when source is PAYMENT. */
     public void moveTo(OrderStatus next, Instant now, StatusChangeSource source, UUID changedBy) {
         if (!canMoveTo(next)) {
             throw new IllegalStateException("order " + id + " cannot move from " + status + " to " + next);

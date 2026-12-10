@@ -17,6 +17,7 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderPaymentFailure;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChange;
+import com.binaydungdung.quickcommerce.ordering.api.OrderStatusListener;
 import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderCommand;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderFailure;
@@ -38,6 +39,7 @@ import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
@@ -50,6 +52,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -73,23 +76,29 @@ public class DefaultOrderService implements OrderService {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultOrderService.class);
 
+    /** The moves only the rider makes, once the order is packed. */
+    private static final Set<OrderStatus> RIDER_MOVES = Set.of(OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED);
+
     private final OrderRepository orders;
     private final CheckoutRepository checkouts;
     private final InventoryService inventory;
     private final CartService carts;
     private final PaymentService payments;
     private final TransactionTemplate transactions;
+    private final ObjectProvider<OrderStatusListener> statusListeners;
     private final Clock clock;
 
     public DefaultOrderService(OrderRepository orders, CheckoutRepository checkouts, InventoryService inventory,
                                CartService carts, PaymentService payments,
-                               PlatformTransactionManager transactionManager, Clock clock) {
+                               PlatformTransactionManager transactionManager,
+                               ObjectProvider<OrderStatusListener> statusListeners, Clock clock) {
         this.orders = orders;
         this.checkouts = checkouts;
         this.inventory = inventory;
         this.carts = carts;
         this.payments = payments;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.statusListeners = statusListeners;
         this.clock = clock;
     }
 
@@ -197,6 +206,11 @@ public class DefaultOrderService implements OrderService {
     }
 
     @Override
+    public Optional<OrderDetails> findOrder(OrderId orderId) {
+        return orders.findById(orderId.value()).map(this::details);
+    }
+
+    @Override
     public OrderPage listOrders(AccountId accountId, Paging paging) {
         return page(orders.findByAccountIdOrderByPlacedAtDescIdDesc(accountId.value(), pageable(paging)), paging);
     }
@@ -251,11 +265,25 @@ public class DefaultOrderService implements OrderService {
         if (order == null) {
             return Result.failure(new OrderChangeFailure.OrderNotFound(orderId));
         }
-        if (order.getStatus() != status
-                && (order.getStatus() == OrderStatus.PAYMENT_PENDING || !order.canMoveTo(status))) {
+        if (order.getStatus() != status && (order.getStatus() == OrderStatus.PAYMENT_PENDING
+                || RIDER_MOVES.contains(status) || !order.canMoveTo(status))) {
             return Result.failure(new OrderChangeFailure.NotAllowed(orderId, order.getStatus(), status));
         }
         return Result.success(moveTo(order, status, StatusChangeSource.STORE, changedBy));
+    }
+
+    @Override
+    @Transactional
+    public Result<OrderDetails, OrderChangeFailure> changeStatusForRider(OrderId orderId, OrderStatus status,
+                                                                         AccountId riderId) {
+        Order order = orders.lockById(orderId.value()).orElse(null);
+        if (order == null) {
+            return Result.failure(new OrderChangeFailure.OrderNotFound(orderId));
+        }
+        if (order.getStatus() != status && (!RIDER_MOVES.contains(status) || !order.canMoveTo(status))) {
+            return Result.failure(new OrderChangeFailure.NotAllowed(orderId, order.getStatus(), status));
+        }
+        return Result.success(moveTo(order, status, StatusChangeSource.RIDER, riderId));
     }
 
     /**
@@ -305,8 +333,9 @@ public class DefaultOrderService implements OrderService {
 
     /**
      * Moves the locked order, with what the move means for its held units: packing takes them out of the store's
-     * stock and cancelling gives them back. Cancelling a paid online order also refunds its payment. Moving to the
-     * status it has changes nothing, and adds no row to its history. The order is read again after the inventory
+     * stock and cancelling gives them back. Cancelling a paid online order also refunds its payment. Every
+     * {@link OrderStatusListener} is told after the move, in the same transaction. Moving to the status it has changes
+     * nothing, adds no row to its history and tells no listener. The order is read again after the inventory
      * change, for the reason given on {@link #reread}. changedBy is null when the payment makes the change.
      */
     private OrderDetails moveTo(Order order, OrderStatus status, StatusChangeSource source, AccountId changedBy) {
@@ -326,7 +355,9 @@ public class DefaultOrderService implements OrderService {
         if (status == OrderStatus.CANCELLED && current.isPaidOnline()) {
             refundIfPaid(current);
         }
-        return details(current);
+        OrderDetails moved = details(current);
+        statusListeners.orderedStream().forEach(listener -> listener.orderStatusChanged(moved));
+        return moved;
     }
 
     /**

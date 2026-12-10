@@ -61,7 +61,7 @@ class OrderingApiTest extends ServerTestBase {
     private JdbcTemplate jdbc;
 
     @Test
-    void aCustomerChecksOutPlacesAnOrderAndTheStoreDeliversIt() throws Exception {
+    void aCustomerChecksOutPlacesAnOrderAndTheStorePacksIt() throws Exception {
         RequestPostProcessor binay = newCustomer();
         Place place = addStore();
         String milk = addProduct("Toned Milk", "28", 5);
@@ -108,27 +108,133 @@ class OrderingApiTest extends ServerTestBase {
 
         changeStatus(order, "PICKING").andExpect(status().isOk());
         assertStock(place.store, milk, 5, 2);
-        changeStatus(order, "PACKED").andExpect(status().isOk());
+        changeStatus(order, "PACKED").andExpect(status().isOk())
+                .andExpect(jsonPath("$.history.length()").value(3))
+                .andExpect(jsonPath("$.history[0].source").value("CUSTOMER"))
+                .andExpect(jsonPath("$.history[0].changedBy").isNotEmpty())
+                .andExpect(jsonPath("$.history[2].source").value("STORE"))
+                .andExpect(jsonPath("$.history[2].changedBy").value(ADMIN_ID));
         assertStock(place.store, milk, 3, 0);
         changeStatus(order, "DELIVERED").andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("STATUS_CHANGE_NOT_ALLOWED"))
                 .andExpect(jsonPath("$.status").value("PACKED"));
-        changeStatus(order, "OUT_FOR_DELIVERY").andExpect(status().isOk());
-        changeStatus(order, "DELIVERED").andExpect(status().isOk())
-                .andExpect(jsonPath("$.history.length()").value(5))
-                .andExpect(jsonPath("$.history[0].source").value("CUSTOMER"))
-                .andExpect(jsonPath("$.history[0].changedBy").isNotEmpty())
-                .andExpect(jsonPath("$.history[4].source").value("STORE"))
-                .andExpect(jsonPath("$.history[4].changedBy").value(ADMIN_ID));
+        changeStatus(order, "OUT_FOR_DELIVERY").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STATUS_CHANGE_NOT_ALLOWED"));
 
         mockMvc.perform(get("/api/v1/orders").with(binay))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orders.length()").value(1))
                 .andExpect(jsonPath("$.orders[0].id").value(order))
-                .andExpect(jsonPath("$.orders[0].status").value("DELIVERED"))
+                .andExpect(jsonPath("$.orders[0].status").value("PACKED"))
                 .andExpect(jsonPath("$.orders[0].items[1].name").value("Brown Bread"))
-                .andExpect(jsonPath("$.orders[0].history[4].source").value("STORE"))
-                .andExpect(jsonPath("$.orders[0].history[4].changedBy").doesNotExist());
+                .andExpect(jsonPath("$.orders[0].history[2].source").value("STORE"))
+                .andExpect(jsonPath("$.orders[0].history[2].changedBy").doesNotExist());
+    }
+
+    @Test
+    void aPackedOrderGoesToARiderWhoDeliversItWhileTheCustomerFollowsIt() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        Place place = addStore();
+        String milk = addProduct("Toned Milk", "28", 5);
+        receive(place.store, milk, 5);
+        setQuantity(binay, place.store, milk, 2);
+        String order = placeOrder(binay, place);
+        UUID riderId = staffAccount("RIDER");
+        RequestPostProcessor rider = user(riderId.toString()).roles("RIDER");
+        mockMvc.perform(put("/api/v1/admin/stores/{id}/riders/{accountId}", place.store, riderId)
+                        .with(PLATFORM_ADMIN))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/riders/me/shift/start").with(rider))
+                .andExpect(jsonPath("$.status").value("AVAILABLE"));
+
+        changeStatus(order, "PICKING").andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/orders/{orderId}/delivery", order).with(binay))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("DELIVERY_NOT_FOUND"));
+        changeStatus(order, "PACKED").andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/riders/me/delivery").with(rider))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.delivery.orderId").value(order))
+                .andExpect(jsonPath("$.delivery.status").value("ASSIGNED"))
+                .andExpect(jsonPath("$.deliveryAddress.address").value("Flat 4B, 12th Main, Indiranagar"))
+                .andExpect(jsonPath("$.items[0].name").value("Toned Milk"))
+                .andExpect(jsonPath("$.items[0].quantity").value(2))
+                .andExpect(jsonPath("$.cashToCollect.amount").value(56.00));
+        mockMvc.perform(get("/api/v1/riders/me").with(rider))
+                .andExpect(jsonPath("$.status").value("ON_DELIVERY"));
+        mockMvc.perform(post("/api/v1/riders/me/shift/end").with(rider))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RIDER_ON_DELIVERY"));
+        mockMvc.perform(get("/api/v1/orders/{orderId}/delivery", order).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ASSIGNED"))
+                .andExpect(jsonPath("$.riderLocation").doesNotExist());
+
+        mockMvc.perform(post("/api/v1/riders/me/deliveries/{orderId}/pickup", order).with(rider))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PICKED_UP"));
+        mockMvc.perform(post("/api/v1/riders/me/location").with(rider)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"latitude": %s, "longitude": %s}""".formatted(place.latitude, place.longitude)))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/orders/{orderId}/delivery", order).with(binay))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PICKED_UP"))
+                .andExpect(jsonPath("$.riderLocation.latitude").value(place.latitude))
+                .andExpect(jsonPath("$.riderId").doesNotExist());
+        mockMvc.perform(get("/api/v1/orders/{orderId}", order).with(binay))
+                .andExpect(jsonPath("$.status").value("OUT_FOR_DELIVERY"));
+
+        mockMvc.perform(post("/api/v1/riders/me/deliveries/{orderId}/deliver", order).with(rider))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DELIVERED"));
+        mockMvc.perform(get("/api/v1/admin/orders").with(PLATFORM_ADMIN)
+                        .param("storeId", place.store).param("status", "DELIVERED"))
+                .andExpect(jsonPath("$.orders[0].id").value(order))
+                .andExpect(jsonPath("$.orders[0].history.length()").value(5))
+                .andExpect(jsonPath("$.orders[0].history[3].source").value("RIDER"))
+                .andExpect(jsonPath("$.orders[0].history[3].changedBy").value(riderId.toString()))
+                .andExpect(jsonPath("$.orders[0].history[4].status").value("DELIVERED"))
+                .andExpect(jsonPath("$.orders[0].history[4].source").value("RIDER"));
+        mockMvc.perform(get("/api/v1/riders/me").with(rider))
+                .andExpect(jsonPath("$.status").value("AVAILABLE"));
+        mockMvc.perform(get("/api/v1/riders/me/delivery").with(rider))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NO_CURRENT_DELIVERY"));
+    }
+
+    @Test
+    void aPackedOrderWaitsForARiderAndTheStoreSeesIt() throws Exception {
+        RequestPostProcessor binay = newCustomer();
+        Place place = addStore();
+        String milk = addProduct("Toned Milk", "28", 5);
+        receive(place.store, milk, 5);
+        setQuantity(binay, place.store, milk, 1);
+        String order = placeOrder(binay, place);
+        RequestPostProcessor operator = operatorOf(place.store);
+        changeStatus(order, "PICKING").andExpect(status().isOk());
+        changeStatus(order, "PACKED").andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/admin/deliveries").with(operator).param("storeId", place.store))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].orderId").value(order))
+                .andExpect(jsonPath("$[0].status").value("WAITING_FOR_RIDER"));
+        mockMvc.perform(get("/api/v1/admin/deliveries").with(operator).param("storeId", addStore().store))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));
+
+        UUID riderId = staffAccount("RIDER");
+        mockMvc.perform(put("/api/v1/admin/stores/{id}/riders/{accountId}", place.store, riderId).with(operator))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/riders/me/shift/start").with(user(riderId.toString()).roles("RIDER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ON_DELIVERY"));
+        mockMvc.perform(get("/api/v1/admin/deliveries").with(operator).param("storeId", place.store))
+                .andExpect(jsonPath("$[0].status").value("ASSIGNED"))
+                .andExpect(jsonPath("$[0].riderId").value(riderId.toString()));
     }
 
     @Test

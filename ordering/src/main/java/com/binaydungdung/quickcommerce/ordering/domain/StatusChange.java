@@ -15,8 +15,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * One row of an order's history. Rows are only ever added. changedBy is the account of the customer or store staff who
- * made the change, and null when the payment made it. Rows written before the source was recorded have neither.
+ * One row of an order's history. Rows are only ever added. changedBy is the account of the customer, store staff or
+ * rider who made the change, and null when the payment made it. Rows written before the source was recorded have
+ * neither.
  */
 @Embeddable
 @Getter

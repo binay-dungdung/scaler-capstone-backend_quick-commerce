@@ -10,6 +10,7 @@ import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
 import com.binaydungdung.quickcommerce.identity.passwordreset.PasswordResetCleanup;
 import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
+import com.binaydungdung.quickcommerce.delivery.service.RiderAssigner;
 import com.binaydungdung.quickcommerce.inventory.service.EndedReservationCleanup;
 import com.binaydungdung.quickcommerce.inventory.service.ReservationExpiry;
 import com.binaydungdung.quickcommerce.ordering.service.CheckoutCleanup;
@@ -187,7 +188,8 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                 "SELECT script FROM ordering.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
                 .containsExactly("V1__create_checkouts_and_orders.sql", "V2__add_online_payment.sql",
-                        "V3__record_who_changed_order_status.sql", "V4__index_confirmed_orders.sql");
+                        "V3__record_who_changed_order_status.sql", "V4__index_confirmed_orders.sql",
+                        "V5__add_rider_status_changes.sql");
         assertThat(jdbc.queryForList(
                 "SELECT script FROM payment.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
@@ -195,9 +197,9 @@ class QuickCommerceApplicationTest extends ServerTestBase {
                         "V3__add_stripe_gateway.sql", "V4__add_first_gateway_call.sql", "V5__create_refunds.sql",
                         "V6__add_checkout_and_order_closing.sql", "V7__index_gateway_events_received_at.sql");
         assertThat(jdbc.queryForList(
-                "SELECT script FROM delivery.flyway_schema_history WHERE version IS NOT NULL AND success",
-                String.class))
-                .containsExactly("V1__create_riders.sql");
+                "SELECT script FROM delivery.flyway_schema_history WHERE version IS NOT NULL AND success "
+                        + "ORDER BY installed_rank", String.class))
+                .containsExactly("V1__create_riders.sql", "V2__create_deliveries.sql");
     }
 
     @Test
@@ -238,6 +240,11 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void theGatewayEventCleanupRunsEveryHourStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(GatewayEventCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void waitingDeliveriesAreGivenToFreeRidersEveryFifteenSeconds() {
+        assertRunsEvery(RiderAssigner.class.getName() + ".runOnSchedule", Duration.ofSeconds(15));
     }
 
     @Test

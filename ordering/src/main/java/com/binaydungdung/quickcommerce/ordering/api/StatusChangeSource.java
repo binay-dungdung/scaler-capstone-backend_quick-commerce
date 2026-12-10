@@ -6,6 +6,8 @@ public enum StatusChangeSource {
     CUSTOMER,
     /** A store operator or platform admin moved it. */
     STORE,
+    /** The rider carrying the order picked it up or delivered it. */
+    RIDER,
     /** Its online payment was captured or ran out; no person made the change. */
     PAYMENT
 }

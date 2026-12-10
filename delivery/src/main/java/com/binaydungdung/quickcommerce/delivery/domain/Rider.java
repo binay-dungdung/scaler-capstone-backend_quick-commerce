@@ -43,4 +43,14 @@ public class Rider {
 
     @Column(name = "added_at", nullable = false, updatable = false)
     private Instant addedAt;
+
+    /** Null until the rider first reports where they are, like lastLongitude and locatedAt. */
+    @Column(name = "last_latitude")
+    private Double lastLatitude;
+
+    @Column(name = "last_longitude")
+    private Double lastLongitude;
+
+    @Column(name = "located_at")
+    private Instant locatedAt;
 }

@@ -25,6 +25,7 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderPaymentFailure;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChange;
+import com.binaydungdung.quickcommerce.ordering.api.OrderStatusListener;
 import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderCommand;
 import com.binaydungdung.quickcommerce.ordering.api.PlaceOrderFailure;
@@ -43,6 +44,7 @@ import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -113,6 +115,8 @@ class OrderServiceDatabaseTest {
     private CartService carts;
     @MockitoBean
     private InventoryService inventory;
+    @MockitoBean
+    private OrderStatusListener statusListener;
     @Autowired
     private CheckoutService checkoutService;
     @Autowired
@@ -295,31 +299,72 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void theStoreMovesAnOrderToDeliveredAndPackingTakesTheUnitsOutOfStock() {
+    void theStorePacksAnOrderAndItsRiderDeliversIt() {
         CheckoutDetails checkout = checkout(binay);
         OrderId orderId = placed(orderService.placeOrder(place(binay, checkout.id()))).order().id();
+        AccountId rider = AccountId.newId();
 
         changed(orderService.changeStatus(orderId, OrderStatus.PICKING, staff));
         verify(inventory, never()).markPicked(any());
         changed(orderService.changeStatus(orderId, OrderStatus.PACKED, staff));
         changed(orderService.changeStatus(orderId, OrderStatus.PACKED, staff));
         verify(inventory, times(1)).markPicked(reservationOf(checkout));
-        assertThat(failure(orderService.changeStatus(orderId, OrderStatus.DELIVERED, staff)))
+        assertThat(failure(orderService.changeStatus(orderId, OrderStatus.OUT_FOR_DELIVERY, staff)))
+                .isEqualTo(new OrderChangeFailure.NotAllowed(orderId, OrderStatus.PACKED,
+                        OrderStatus.OUT_FOR_DELIVERY));
+        assertThat(failure(orderService.changeStatusForRider(orderId, OrderStatus.DELIVERED, rider)))
                 .isEqualTo(new OrderChangeFailure.NotAllowed(orderId, OrderStatus.PACKED, OrderStatus.DELIVERED));
-        changed(orderService.changeStatus(orderId, OrderStatus.OUT_FOR_DELIVERY, staff));
-        OrderDetails delivered = changed(orderService.changeStatus(orderId, OrderStatus.DELIVERED, staff));
+        changed(orderService.changeStatusForRider(orderId, OrderStatus.OUT_FOR_DELIVERY, rider));
+        changed(orderService.changeStatusForRider(orderId, OrderStatus.OUT_FOR_DELIVERY, rider));
+        assertThat(failure(orderService.changeStatus(orderId, OrderStatus.DELIVERED, staff)))
+                .isEqualTo(new OrderChangeFailure.NotAllowed(orderId, OrderStatus.OUT_FOR_DELIVERY,
+                        OrderStatus.DELIVERED));
+        OrderDetails delivered = changed(orderService.changeStatusForRider(orderId, OrderStatus.DELIVERED, rider));
 
         assertThat(delivered.history())
                 .extracting(OrderStatusChange::status, OrderStatusChange::source, OrderStatusChange::changedBy)
                 .containsExactly(tuple(OrderStatus.CONFIRMED, StatusChangeSource.CUSTOMER, binay),
                         tuple(OrderStatus.PICKING, StatusChangeSource.STORE, staff),
                         tuple(OrderStatus.PACKED, StatusChangeSource.STORE, staff),
-                        tuple(OrderStatus.OUT_FOR_DELIVERY, StatusChangeSource.STORE, staff),
-                        tuple(OrderStatus.DELIVERED, StatusChangeSource.STORE, staff));
+                        tuple(OrderStatus.OUT_FOR_DELIVERY, StatusChangeSource.RIDER, rider),
+                        tuple(OrderStatus.DELIVERED, StatusChangeSource.RIDER, rider));
         assertThat(orderService.findOrder(binay, orderId)).contains(delivered);
+        assertThat(orderService.findOrder(orderId)).contains(delivered);
         OrderId unknown = new OrderId(UUID.randomUUID());
         assertThat(failure(orderService.changeStatus(unknown, OrderStatus.PICKING, staff)))
                 .isEqualTo(new OrderChangeFailure.OrderNotFound(unknown));
+        assertThat(failure(orderService.changeStatusForRider(unknown, OrderStatus.DELIVERED, rider)))
+                .isEqualTo(new OrderChangeFailure.OrderNotFound(unknown));
+        assertThat(orderService.findOrder(unknown)).isEmpty();
+    }
+
+    @Test
+    void listenersAreToldOfEveryMoveButNotOfAMoveToTheStatusTheOrderHas() {
+        OrderId orderId = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order().id();
+
+        changed(orderService.changeStatus(orderId, OrderStatus.PICKING, staff));
+        changed(orderService.changeStatus(orderId, OrderStatus.PICKING, staff));
+        OrderDetails packed = changed(orderService.changeStatus(orderId, OrderStatus.PACKED, staff));
+
+        ArgumentCaptor<OrderDetails> told = ArgumentCaptor.forClass(OrderDetails.class);
+        verify(statusListener, times(2)).orderStatusChanged(told.capture());
+        assertThat(told.getAllValues()).extracting(OrderDetails::status)
+                .containsExactly(OrderStatus.PICKING, OrderStatus.PACKED);
+        assertThat(told.getAllValues().get(1)).isEqualTo(packed);
+    }
+
+    @Test
+    void aRiderCannotMoveAnOrderThatIsNotPacked() {
+        OrderId orderId = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order().id();
+        AccountId rider = AccountId.newId();
+
+        assertThat(failure(orderService.changeStatusForRider(orderId, OrderStatus.OUT_FOR_DELIVERY, rider)))
+                .isEqualTo(new OrderChangeFailure.NotAllowed(orderId, OrderStatus.CONFIRMED,
+                        OrderStatus.OUT_FOR_DELIVERY));
+        assertThat(failure(orderService.changeStatusForRider(orderId, OrderStatus.CANCELLED, rider)))
+                .isEqualTo(new OrderChangeFailure.NotAllowed(orderId, OrderStatus.CONFIRMED, OrderStatus.CANCELLED));
+        assertThat(failure(orderService.changeStatusForRider(orderId, OrderStatus.PICKING, rider)))
+                .isEqualTo(new OrderChangeFailure.NotAllowed(orderId, OrderStatus.CONFIRMED, OrderStatus.PICKING));
     }
 
     @Test

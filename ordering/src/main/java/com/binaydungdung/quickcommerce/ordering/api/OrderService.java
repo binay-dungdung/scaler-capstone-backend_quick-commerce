@@ -31,6 +31,9 @@ public interface OrderService {
     /** Empty when the customer has no order with this id. */
     Optional<OrderDetails> findOrder(AccountId accountId, OrderId orderId);
 
+    /** Any customer's order, for the rider who carries it; empty when there is no order with this id. */
+    Optional<OrderDetails> findOrder(OrderId orderId);
+
     /** The customer's orders, newest first. */
     OrderPage listOrders(AccountId accountId, Paging paging);
 
@@ -49,8 +52,18 @@ public interface OrderService {
 
     /**
      * Moves the order to the status, for the store. Moving it to the status it already has changes nothing. An order
-     * waiting for its payment cannot be moved by the store: only its payment confirms or cancels it. Cancelling a paid
-     * online order refunds its payment. changedBy is the store operator or platform admin, kept in the order's history.
+     * waiting for its payment cannot be moved by the store: only its payment confirms or cancels it. Once an order is
+     * packed, only its rider moves it on, so the store cannot move it to OUT_FOR_DELIVERY or DELIVERED. Cancelling a
+     * paid online order refunds its payment. changedBy is the store operator or platform admin, kept in the order's
+     * history.
      */
     Result<OrderDetails, OrderChangeFailure> changeStatus(OrderId orderId, OrderStatus status, AccountId changedBy);
+
+    /**
+     * Moves a packed order to OUT_FOR_DELIVERY, or one out for delivery to DELIVERED, for the rider carrying it. Moving
+     * it to the status it already has changes nothing. The caller has checked that the rider carries the order;
+     * riderId is kept in the order's history.
+     */
+    Result<OrderDetails, OrderChangeFailure> changeStatusForRider(OrderId orderId, OrderStatus status,
+                                                                  AccountId riderId);
 }

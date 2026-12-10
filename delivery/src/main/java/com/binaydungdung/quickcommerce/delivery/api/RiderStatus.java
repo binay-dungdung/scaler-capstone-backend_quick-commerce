@@ -5,5 +5,7 @@ public enum RiderStatus {
     /** Not on a shift. */
     OFF_DUTY,
     /** On a shift and free. */
-    AVAILABLE
+    AVAILABLE,
+    /** Given an order, from then until they deliver it. */
+    ON_DELIVERY
 }

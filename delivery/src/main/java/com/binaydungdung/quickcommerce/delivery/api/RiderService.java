@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.delivery.api;
 
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
+import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
@@ -9,7 +10,8 @@ import java.util.Optional;
 
 /**
  * The riders of each store. Someone who runs a store adds an account with the RIDER role to it; the rider then starts
- * and ends shifts. Taking the RIDER role from an account takes it out of its store.
+ * and ends shifts. Taking the RIDER role from an account takes it out of its store. A rider who leaves a store while
+ * given an order they have not picked up yet gives it back, and the store's next free rider gets it.
  */
 public interface RiderService {
 
@@ -28,9 +30,15 @@ public interface RiderService {
     /** Empty when the account is not a rider at any store. */
     Optional<RiderDetails> findRider(AccountId accountId);
 
-    /** The rider becomes AVAILABLE; empty when the account is not a rider. Starting twice changes nothing. */
+    /**
+     * An OFF_DUTY rider becomes AVAILABLE and is given the order that has waited longest at their store, if any.
+     * Empty when the account is not a rider. Starting twice, or while ON_DELIVERY, changes nothing.
+     */
     Optional<RiderDetails> startShift(AccountId accountId);
 
-    /** The rider becomes OFF_DUTY; empty when the account is not a rider. Ending twice changes nothing. */
-    Optional<RiderDetails> endShift(AccountId accountId);
+    /** An AVAILABLE rider becomes OFF_DUTY. Ending twice changes nothing; a rider ON_DELIVERY cannot end it. */
+    Result<RiderDetails, EndShiftFailure> endShift(AccountId accountId);
+
+    /** Keeps where the rider is now, for customers to follow their order. Returns false when it is not a rider. */
+    boolean recordLocation(AccountId accountId, GeoPoint location);
 }
