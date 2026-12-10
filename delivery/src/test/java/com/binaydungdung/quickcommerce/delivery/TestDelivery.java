@@ -15,6 +15,7 @@ import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -36,7 +37,7 @@ public final class TestDelivery {
         return new OrderDetails(id, store, status,
                 List.of(new OrderItemDetails(new ProductId(UUID.randomUUID()), "Toned Milk", "500 ml", 2, price,
                         total)),
-                total, PaymentMethod.CASH_ON_DELIVERY, HOME, NOW,
+                total, PaymentMethod.CASH_ON_DELIVERY, HOME, NOW, NOW.plus(Duration.ofMinutes(15)),
                 List.of(new OrderStatusChange(OrderStatus.CONFIRMED, NOW, StatusChangeSource.CUSTOMER, customer)),
                 null);
     }

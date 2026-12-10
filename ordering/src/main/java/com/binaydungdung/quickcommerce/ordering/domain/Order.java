@@ -97,6 +97,10 @@ public class Order extends NewEntityTracking {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** When the order should arrive; set once, when it is confirmed. */
+    @Column(name = "promised_by")
+    private Instant promisedBy;
+
     private Order(Checkout checkout, PaymentMethod paymentMethod, Instant now) {
         this.id = UUID.randomUUID();
         this.accountId = checkout.getAccountId();
@@ -131,6 +135,13 @@ public class Order extends NewEntityTracking {
 
     public Money total() {
         return PricedItem.total(items);
+    }
+
+    public void promiseBy(Instant by) {
+        if (promisedBy != null) {
+            throw new IllegalStateException("order " + id + " was already promised by " + promisedBy);
+        }
+        promisedBy = Objects.requireNonNull(by, "by must not be null");
     }
 
     public boolean isPaidOnline() {

@@ -8,6 +8,7 @@ import com.binaydungdung.quickcommerce.inventory.api.InventoryService;
 import com.binaydungdung.quickcommerce.inventory.api.ReservationDetails;
 import com.binaydungdung.quickcommerce.inventory.api.ReservationFailure;
 import com.binaydungdung.quickcommerce.inventory.api.ReservationId;
+import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimator;
 import com.binaydungdung.quickcommerce.ordering.api.OrderChangeFailure;
 import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
@@ -86,12 +87,14 @@ public class DefaultOrderService implements OrderService {
     private final PaymentService payments;
     private final TransactionTemplate transactions;
     private final ObjectProvider<OrderStatusListener> statusListeners;
+    private final ObjectProvider<DeliveryEstimator> estimator;
     private final Clock clock;
 
     public DefaultOrderService(OrderRepository orders, CheckoutRepository checkouts, InventoryService inventory,
                                CartService carts, PaymentService payments,
                                PlatformTransactionManager transactionManager,
-                               ObjectProvider<OrderStatusListener> statusListeners, Clock clock) {
+                               ObjectProvider<OrderStatusListener> statusListeners,
+                               ObjectProvider<DeliveryEstimator> estimator, Clock clock) {
         this.orders = orders;
         this.checkouts = checkouts;
         this.inventory = inventory;
@@ -99,6 +102,7 @@ public class DefaultOrderService implements OrderService {
         this.payments = payments;
         this.transactions = new TransactionTemplate(transactionManager);
         this.statusListeners = statusListeners;
+        this.estimator = estimator;
         this.clock = clock;
     }
 
@@ -156,6 +160,9 @@ public class DefaultOrderService implements OrderService {
         checkout = reread(checkout);
         checkout.markOrdered(now);
         Order order = Order.place(checkout, command.paymentMethod(), now);
+        if (order.getStatus() == OrderStatus.CONFIRMED) {
+            promise(order, now);
+        }
         orders.save(order);
         PaymentDetails payment = order.isPaidOnline() ? payments.createPayment(paymentOf(order)) : null;
         carts.emptyCart(command.accountId());
@@ -252,6 +259,11 @@ public class DefaultOrderService implements OrderService {
     }
 
     @Override
+    public long countOpenOrders(StoreId storeId) {
+        return orders.countOpenOrders(storeId.value());
+    }
+
+    @Override
     public OrderPage listStoreOrders(StoreId storeId, OrderStatus status, Paging paging) {
         return page(orders.findByStoreIdAndStatusOrderByPlacedAtAscIdAsc(storeId.value(), status, pageable(paging)),
                 paging);
@@ -301,7 +313,20 @@ public class DefaultOrderService implements OrderService {
                     order.getStatus());
             return;
         }
+        promise(order, clock.instant());
         moveTo(order, OrderStatus.CONFIRMED, StatusChangeSource.PAYMENT, null);
+    }
+
+    /**
+     * Promises the order by now plus the store's estimate, read before the order counts as open, so the estimate
+     * counts only the orders ahead of it. Without an estimator the order has no promise.
+     */
+    private void promise(Order order, Instant now) {
+        DeliveryEstimator deliveryEstimator = estimator.getIfAvailable();
+        if (deliveryEstimator != null) {
+            order.promiseBy(now.plus(deliveryEstimator.estimate(new StoreId(order.getStoreId()),
+                    order.getAddress().toDeliveryAddress().location()).deliveryTime()));
+        }
     }
 
     /**
@@ -421,6 +446,7 @@ public class DefaultOrderService implements OrderService {
                                 item.getPackSize(), item.getQuantity(), item.getPrice(), item.lineTotal()))
                         .toList(),
                 order.total(), order.getPaymentMethod(), order.getAddress().toDeliveryAddress(), order.getPlacedAt(),
+                order.getPromisedBy(),
                 order.getHistory().stream()
                         .map(change -> new OrderStatusChange(change.getStatus(), change.getChangedAt(),
                                 change.getSource(),
@@ -431,6 +457,7 @@ public class DefaultOrderService implements OrderService {
 
     private static OrderDetails withPayment(OrderDetails order, PaymentDetails payment) {
         return new OrderDetails(order.id(), order.storeId(), order.status(), order.items(), order.total(),
-                order.paymentMethod(), order.deliveryAddress(), order.placedAt(), order.history(), payment);
+                order.paymentMethod(), order.deliveryAddress(), order.placedAt(), order.promisedBy(), order.history(),
+                payment);
     }
 }

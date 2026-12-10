@@ -78,7 +78,8 @@ class RiderDeliveryControllerTest {
     void anOrderPaidOnlineHasNoCashToCollect() throws Exception {
         OrderDetails cash = TestDelivery.order(ORDER, STORE, AccountId.newId(), OrderStatus.PACKED);
         OrderDetails online = new OrderDetails(cash.id(), cash.storeId(), cash.status(), cash.items(), cash.total(),
-                PaymentMethod.ONLINE, cash.deliveryAddress(), cash.placedAt(), cash.history(), null);
+                PaymentMethod.ONLINE, cash.deliveryAddress(), cash.placedAt(), cash.promisedBy(), cash.history(),
+                null);
         when(deliveryService.findCurrentDelivery(BINAY)).thenReturn(Optional.of(new RiderDelivery(
                 delivery(DeliveryStatus.ASSIGNED, null), online)));
 

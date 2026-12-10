@@ -2,7 +2,9 @@ package com.binaydungdung.quickcommerce.delivery.api;
 
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
+import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.storenetwork.api.ServiceabilityFailure;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
 import java.util.List;
@@ -29,4 +31,10 @@ public interface DeliveryService {
 
     /** The delivery of the customer's order; empty when the order is not theirs or is not packed yet. */
     Optional<DeliveryTracking> trackDelivery(AccountId customerId, OrderId orderId);
+
+    /**
+     * The store that delivers to the location now and how long an order placed now would take to arrive. Fails like
+     * finding the serving store does, with NotServiceable or StoreClosed.
+     */
+    Result<ServingStoreEstimate, ServiceabilityFailure> estimateDelivery(GeoPoint destination);
 }

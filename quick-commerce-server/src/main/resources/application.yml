@@ -143,6 +143,13 @@ payment:
 delivery:
   rider-assignment:
     interval: PT15S
+  estimate:
+    pack-time: PT5M
+    round-trip: PT20M
+    rider-speed-kmph: 15
+  capacity:
+    base-orders: 10
+    orders-per-rider: 2
 
 identity:
   jwt:

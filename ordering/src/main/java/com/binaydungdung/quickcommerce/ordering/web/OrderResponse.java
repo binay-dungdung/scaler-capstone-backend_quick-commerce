@@ -30,6 +30,9 @@ public record OrderResponse(
         @Schema(requiredMode = REQUIRED) PaymentMethod paymentMethod,
         @Schema(requiredMode = REQUIRED) AddressResponse deliveryAddress,
         @Schema(requiredMode = REQUIRED) Instant placedAt,
+        @Schema(description = "When the order should reach the customer, set when the order is confirmed; null "
+            + "while an online order waits for its payment")
+        Instant promisedBy,
         @Schema(requiredMode = REQUIRED, description = "Every status the order had, oldest first")
         List<StatusChange> history,
         @Schema(description = "The online payment; null for cash on delivery") Payment payment
@@ -158,6 +161,7 @@ public record OrderResponse(
         return new OrderResponse(order.id().value(), order.storeId().value(), order.status(),
                 order.items().stream().map(Item::of).toList(), MoneyResponse.of(order.total()),
                 order.paymentMethod(), AddressResponse.of(order.deliveryAddress()), order.placedAt(),
+                order.promisedBy(),
                 order.history().stream().map(change -> StatusChange.of(change, withChangedBy)).toList(),
                 Payment.of(order.payment(), withCheckout));
     }

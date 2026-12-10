@@ -19,7 +19,10 @@ public record CheckoutResponse(
         boolean pricesChanged,
         @Schema(requiredMode = REQUIRED) AddressResponse deliveryAddress,
         @Schema(requiredMode = REQUIRED, description = "The order must be placed before this time")
-        Instant expiresAt
+        Instant expiresAt,
+        @Schema(description = "About how many minutes the order would take to arrive if placed now; absent when no "
+            + "estimate can be made", example = "14")
+        Long estimatedDeliveryMinutes
 ) {
 
     public record Item(
@@ -43,6 +46,7 @@ public record CheckoutResponse(
     static CheckoutResponse of(CheckoutDetails checkout) {
         return new CheckoutResponse(checkout.id().value(), checkout.storeId().value(),
                 checkout.items().stream().map(Item::of).toList(), MoneyResponse.of(checkout.total()),
-                checkout.pricesChanged(), AddressResponse.of(checkout.deliveryAddress()), checkout.expiresAt());
+                checkout.pricesChanged(), AddressResponse.of(checkout.deliveryAddress()), checkout.expiresAt(),
+                checkout.estimatedDeliveryTime() == null ? null : checkout.estimatedDeliveryTime().toMinutes());
     }
 }

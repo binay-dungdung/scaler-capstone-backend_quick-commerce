@@ -7,11 +7,14 @@ import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatus;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryTracking;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDelivery;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
+import com.binaydungdung.quickcommerce.delivery.api.ServingStoreEstimate;
 import com.binaydungdung.quickcommerce.delivery.domain.Delivery;
 import com.binaydungdung.quickcommerce.delivery.domain.Rider;
 import com.binaydungdung.quickcommerce.delivery.repository.DeliveryRepository;
 import com.binaydungdung.quickcommerce.delivery.repository.RiderRepository;
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
+import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimate;
+import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimator;
 import com.binaydungdung.quickcommerce.ordering.api.OrderChangeFailure;
 import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
@@ -19,7 +22,9 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.storenetwork.api.ServiceabilityFailure;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -47,14 +52,19 @@ public class DefaultDeliveryService implements DeliveryService {
     private final RiderRepository riders;
     private final RiderAssigner riderAssigner;
     private final OrderService orders;
+    private final StoreNetworkService stores;
+    private final DeliveryEstimator estimator;
     private final Clock clock;
 
     public DefaultDeliveryService(DeliveryRepository deliveries, RiderRepository riders, RiderAssigner riderAssigner,
-                                  OrderService orders, Clock clock) {
+                                  OrderService orders, StoreNetworkService stores, DeliveryEstimator estimator,
+                                  Clock clock) {
         this.deliveries = deliveries;
         this.riders = riders;
         this.riderAssigner = riderAssigner;
         this.orders = orders;
+        this.stores = stores;
+        this.estimator = estimator;
         this.clock = clock;
     }
 
@@ -132,6 +142,15 @@ public class DefaultDeliveryService implements DeliveryService {
             return Optional.empty();
         }
         return deliveries.findById(orderId.value()).map(this::tracking);
+    }
+
+    @Override
+    public Result<ServingStoreEstimate, ServiceabilityFailure> estimateDelivery(GeoPoint destination) {
+        return stores.findServingStore(destination).fold(serving -> {
+            DeliveryEstimate estimate = estimator.estimate(serving.storeId(), destination);
+            return Result.success(new ServingStoreEstimate(serving.storeId(), serving.storeName(),
+                    estimate.deliveryTime(), estimate.storeBusy()));
+        }, Result::failure);
     }
 
     private DeliveryTracking tracking(Delivery delivery) {

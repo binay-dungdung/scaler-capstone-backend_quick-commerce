@@ -11,9 +11,12 @@ import com.binaydungdung.quickcommerce.delivery.api.DeliveryTracking;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDelivery;
 import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
+import com.binaydungdung.quickcommerce.delivery.api.ServingStoreEstimate;
 import com.binaydungdung.quickcommerce.delivery.config.DeliveryConfiguration;
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.AccountService;
+import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimate;
+import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimator;
 import com.binaydungdung.quickcommerce.ordering.api.OrderChangeFailure;
 import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
@@ -22,6 +25,8 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.DarkStoreDetails;
+import com.binaydungdung.quickcommerce.storenetwork.api.ServiceabilityFailure;
+import com.binaydungdung.quickcommerce.storenetwork.api.ServingStore;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreStatus;
@@ -42,6 +47,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -69,8 +75,8 @@ import static org.mockito.Mockito.when;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({DefaultRiderService.class, DefaultDeliveryService.class, RiderRoleListener.class,
-        DeliveryOrderListener.class, DeliveryConfiguration.class})
+@Import({DefaultRiderService.class, DefaultDeliveryService.class, DefaultDeliveryEstimator.class,
+        RiderRoleListener.class, DeliveryOrderListener.class, DeliveryConfiguration.class})
 class DeliveryServiceDatabaseTest {
 
     private static final AccountId OPERATOR = new AccountId(UUID.fromString("4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01"));
@@ -84,6 +90,8 @@ class DeliveryServiceDatabaseTest {
     @Autowired
     private RiderAssigner riderAssigner;
     @Autowired
+    private DeliveryEstimator estimator;
+    @Autowired
     private MovableClock clock;
     @Autowired
     private JdbcTemplate jdbc;
@@ -95,6 +103,10 @@ class DeliveryServiceDatabaseTest {
     private AccountService accountService;
     @MockitoBean
     private OrderService orders;
+
+    private static final GeoPoint KORAMANGALA = new GeoPoint(12.9352, 77.6245);
+    /** About 2 km north of the store: eight minutes and a few seconds for a rider at 15 km/h. */
+    private static final GeoPoint TWO_KM_AWAY = new GeoPoint(12.9532, 77.6245);
 
     private final StoreId store = new StoreId(UUID.randomUUID());
     private final AccountId binay = AccountId.newId();
@@ -110,7 +122,7 @@ class DeliveryServiceDatabaseTest {
         jdbc.update("DELETE FROM delivery.riders");
         clock.moveTo(TestDelivery.NOW);
         when(stores.findDarkStore(store)).thenReturn(Optional.of(new DarkStoreDetails(store, "Koramangala",
-                "80 Feet Road", new GeoPoint(12.9352, 77.6245), 3000, ZoneId.of("Asia/Kolkata"), StoreStatus.ACTIVE,
+                "80 Feet Road", KORAMANGALA, 3000, ZoneId.of("Asia/Kolkata"), StoreStatus.ACTIVE,
                 List.of(), TestDelivery.NOW)));
         when(accountService.holdsRole(any(), any())).thenReturn(true);
         when(orders.changeStatusForRider(any(), any(), any())).thenAnswer(call -> Result.success(
@@ -350,6 +362,55 @@ class DeliveryServiceDatabaseTest {
         assertThat(given).extracting(DeliveryDetails::riderId).doesNotHaveDuplicates();
         assertThat(team).filteredOn(rider -> riders.findRider(rider).orElseThrow().status() == RiderStatus.AVAILABLE)
                 .hasSize(2);
+    }
+
+    @Test
+    void anOrderToAQuietStoreTakesPackingTimeAndTheRideRoundedUpToAMinute() {
+        assertThat(estimator.estimate(store, KORAMANGALA))
+                .isEqualTo(new DeliveryEstimate(Duration.ofMinutes(5), false));
+        assertThat(estimator.estimate(store, TWO_KM_AWAY))
+                .isEqualTo(new DeliveryEstimate(Duration.ofMinutes(14), false));
+    }
+
+    @Test
+    void openOrdersGoOutInRoundsOfOnePerRiderOnAShift() {
+        riderOnShift();
+        riderOnShift();
+        pack();
+        rider();
+        when(orders.countOpenOrders(store)).thenReturn(5L);
+
+        assertThat(estimator.estimate(store, KORAMANGALA))
+                .isEqualTo(new DeliveryEstimate(Duration.ofMinutes(5 + 2 * 20), false));
+    }
+
+    @Test
+    void aStoreIsBusyOnceItsOpenOrdersReachWhatItsRidersCanTake() {
+        when(orders.countOpenOrders(store)).thenReturn(9L);
+        assertThat(estimator.estimate(store, KORAMANGALA).storeBusy()).isFalse();
+
+        when(orders.countOpenOrders(store)).thenReturn(10L);
+        assertThat(estimator.estimate(store, KORAMANGALA))
+                .isEqualTo(new DeliveryEstimate(Duration.ofMinutes(5 + 10 * 20), true));
+
+        riderOnShift();
+        assertThat(estimator.estimate(store, KORAMANGALA).storeBusy()).isFalse();
+        when(orders.countOpenOrders(store)).thenReturn(12L);
+        assertThat(estimator.estimate(store, KORAMANGALA).storeBusy()).isTrue();
+    }
+
+    @Test
+    void theServingStoreIsFoundFirstAndALocationNobodyServesHasNoEstimate() {
+        Instant opensAt = TestDelivery.NOW.plus(Duration.ofHours(2));
+        when(stores.findServingStore(TWO_KM_AWAY))
+                .thenReturn(Result.success(new ServingStore(store, "Koramangala", 2001)))
+                .thenReturn(Result.failure(new ServiceabilityFailure.StoreClosed(store, "Koramangala", opensAt)));
+
+        assertThat(success(service.estimateDelivery(TWO_KM_AWAY)))
+                .isEqualTo(new ServingStoreEstimate(store, "Koramangala", Duration.ofMinutes(14), false));
+        assertThat(failure(service.estimateDelivery(TWO_KM_AWAY)))
+                .isEqualTo(new ServiceabilityFailure.StoreClosed(store, "Koramangala", opensAt));
+        verify(orders, times(1)).countOpenOrders(store);
     }
 
     private AccountId rider() {

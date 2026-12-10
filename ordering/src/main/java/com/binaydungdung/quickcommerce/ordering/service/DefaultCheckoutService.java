@@ -16,6 +16,8 @@ import com.binaydungdung.quickcommerce.ordering.api.CheckoutFailure;
 import com.binaydungdung.quickcommerce.ordering.api.CheckoutId;
 import com.binaydungdung.quickcommerce.ordering.api.CheckoutItemDetails;
 import com.binaydungdung.quickcommerce.ordering.api.CheckoutService;
+import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimate;
+import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimator;
 import com.binaydungdung.quickcommerce.ordering.api.StartCheckoutCommand;
 import com.binaydungdung.quickcommerce.ordering.config.OrderingProperties;
 import com.binaydungdung.quickcommerce.ordering.domain.Address;
@@ -29,6 +31,7 @@ import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,15 +58,18 @@ public class DefaultCheckoutService implements CheckoutService {
     private final StoreNetworkService stores;
     private final CartService carts;
     private final InventoryService inventory;
+    private final ObjectProvider<DeliveryEstimator> estimator;
     private final Duration holdFor;
     private final Clock clock;
 
     public DefaultCheckoutService(CheckoutRepository checkouts, StoreNetworkService stores, CartService carts,
-                                  InventoryService inventory, OrderingProperties properties, Clock clock) {
+                                  InventoryService inventory, ObjectProvider<DeliveryEstimator> estimator,
+                                  OrderingProperties properties, Clock clock) {
         this.checkouts = checkouts;
         this.stores = stores;
         this.carts = carts;
         this.inventory = inventory;
+        this.estimator = estimator;
         this.holdFor = properties.checkoutHoldFor();
         this.clock = clock;
     }
@@ -100,6 +106,13 @@ public class DefaultCheckoutService implements CheckoutService {
             return Result.failure(new CheckoutFailure.AboveMaxPerOrder(aboveLimit));
         }
 
+        DeliveryEstimator deliveryEstimator = estimator.getIfAvailable();
+        DeliveryEstimate estimate = deliveryEstimator == null ? null
+                : deliveryEstimator.estimate(storeId, command.deliveryAddress().location());
+        if (estimate != null && estimate.storeBusy()) {
+            return Result.failure(new CheckoutFailure.StoreBusy(storeId));
+        }
+
         UUID accountId = command.accountId().value();
         Instant now = clock.instant();
         replaceOpenCheckout(accountId, now);
@@ -129,7 +142,7 @@ public class DefaultCheckoutService implements CheckoutService {
         }
         log.info("Checkout {} holds {} items at store {} until {}", checkout.getId(), checkout.getItems().size(),
                 storeId.value(), checkout.getExpiresAt());
-        return Result.success(details(checkout, cart));
+        return Result.success(details(checkout, cart, estimate));
     }
 
     /** Deletes up to {@code limit} checkouts created before the cutoff and returns how many it deleted. */
@@ -174,13 +187,14 @@ public class DefaultCheckoutService implements CheckoutService {
                 .toList());
     }
 
-    private static CheckoutDetails details(Checkout checkout, CartDetails cart) {
+    private static CheckoutDetails details(Checkout checkout, CartDetails cart, DeliveryEstimate estimate) {
         List<CheckoutItemDetails> items = cart.items().stream()
                 .map(item -> new CheckoutItemDetails(item.productId(), item.name(), item.packSize(), item.quantity(),
                         item.price(), item.lineTotal(), item.priceChanged()))
                 .toList();
         return new CheckoutDetails(new CheckoutId(checkout.getId()), new StoreId(checkout.getStoreId()), items,
                 checkout.total(), items.stream().anyMatch(CheckoutItemDetails::priceChanged),
-                checkout.getAddress().toDeliveryAddress(), checkout.getExpiresAt());
+                checkout.getAddress().toDeliveryAddress(), checkout.getExpiresAt(),
+                estimate == null ? null : estimate.deliveryTime());
     }
 }

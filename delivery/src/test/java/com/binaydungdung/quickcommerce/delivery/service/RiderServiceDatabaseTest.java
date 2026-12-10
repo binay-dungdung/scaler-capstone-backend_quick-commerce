@@ -55,8 +55,8 @@ import static org.mockito.Mockito.when;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({DefaultRiderService.class, DefaultDeliveryService.class, RiderRoleListener.class,
-        DeliveryOrderListener.class, DeliveryConfiguration.class})
+@Import({DefaultRiderService.class, DefaultDeliveryService.class, DefaultDeliveryEstimator.class,
+        RiderRoleListener.class, DeliveryOrderListener.class, DeliveryConfiguration.class})
 class RiderServiceDatabaseTest {
 
     private static final AccountId OPERATOR = new AccountId(UUID.fromString("4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01"));

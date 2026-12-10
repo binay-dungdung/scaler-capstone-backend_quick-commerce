@@ -4,6 +4,7 @@ import com.binaydungdung.quickcommerce.cart.web.CartController;
 import com.binaydungdung.quickcommerce.catalog.web.AdminCatalogController;
 import com.binaydungdung.quickcommerce.catalog.web.CatalogController;
 import com.binaydungdung.quickcommerce.delivery.web.AdminDeliveryController;
+import com.binaydungdung.quickcommerce.delivery.web.DeliveryEstimateController;
 import com.binaydungdung.quickcommerce.delivery.web.AdminRiderController;
 import com.binaydungdung.quickcommerce.delivery.web.RiderController;
 import com.binaydungdung.quickcommerce.identity.api.Role;
@@ -102,6 +103,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, PublicKeyController.PATH).permitAll()
                         .requestMatchers(HttpMethod.GET, API_DOCS_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, StoreController.SERVING_STORE_PATH).permitAll()
+                        .requestMatchers(HttpMethod.GET, DeliveryEstimateController.PATH).permitAll()
                         .requestMatchers(HttpMethod.GET, CatalogController.PUBLIC_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, AvailabilityController.PUBLIC_PATH).permitAll()
                         .requestMatchers(HttpMethod.POST, PAYMENT_WEBHOOK_PATHS).permitAll()

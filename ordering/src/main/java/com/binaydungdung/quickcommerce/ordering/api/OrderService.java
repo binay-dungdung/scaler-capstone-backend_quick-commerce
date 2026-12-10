@@ -47,6 +47,9 @@ public interface OrderService {
     /** The store the order is from; empty when there is no order with this id. An order never changes store. */
     Optional<StoreId> findOrderStore(OrderId orderId);
 
+    /** How many of the store's orders it still has to pack or hand to a rider: CONFIRMED, PICKING and PACKED. */
+    long countOpenOrders(StoreId storeId);
+
     /** The store's orders with the status, oldest first, so the store works through them in order. */
     OrderPage listStoreOrders(StoreId storeId, OrderStatus status, Paging paging);
 

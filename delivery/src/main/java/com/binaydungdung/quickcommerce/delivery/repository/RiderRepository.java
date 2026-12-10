@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +35,8 @@ public interface RiderRepository extends JpaRepository<Rider, UUID> {
 
     /** The earliest added first; the account id breaks ties. */
     List<Rider> findByStoreIdOrderByAddedAtAscAccountIdAsc(UUID storeId);
+
+    long countByStoreIdAndStatusIn(UUID storeId, Collection<RiderStatus> statuses);
 
     /** Moves the rider from one status to another; returns 1 when they had the first. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

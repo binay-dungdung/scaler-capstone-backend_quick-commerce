@@ -14,8 +14,11 @@ import com.binaydungdung.quickcommerce.inventory.api.ReserveStockCommand;
 import com.binaydungdung.quickcommerce.ordering.MovableClock;
 import com.binaydungdung.quickcommerce.ordering.TestPostgres;
 import com.binaydungdung.quickcommerce.ordering.api.CheckoutDetails;
+import com.binaydungdung.quickcommerce.ordering.api.CheckoutFailure;
 import com.binaydungdung.quickcommerce.ordering.api.CheckoutId;
 import com.binaydungdung.quickcommerce.ordering.api.CheckoutService;
+import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimate;
+import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimator;
 import com.binaydungdung.quickcommerce.ordering.api.OrderChangeFailure;
 import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
@@ -117,6 +120,8 @@ class OrderServiceDatabaseTest {
     private InventoryService inventory;
     @MockitoBean
     private OrderStatusListener statusListener;
+    @MockitoBean
+    private DeliveryEstimator estimator;
     @Autowired
     private CheckoutService checkoutService;
     @Autowired
@@ -150,6 +155,7 @@ class OrderServiceDatabaseTest {
     void setUp() {
         clock.moveTo(NOW);
         payments.takeGatewayDown(false);
+        when(estimator.estimate(any(), any())).thenReturn(new DeliveryEstimate(Duration.ofMinutes(15), false));
         when(stores.findServingStore(any())).thenReturn(Result.success(new ServingStore(store, "Indiranagar", 900)));
         when(carts.getCart(any())).thenAnswer(call -> new CartDetails(store, List.of(milk, bread), rupees("99"),
                 false, false));
@@ -183,6 +189,7 @@ class OrderServiceDatabaseTest {
         assertThat(order.paymentMethod()).isEqualTo(PaymentMethod.CASH_ON_DELIVERY);
         assertThat(order.deliveryAddress()).isEqualTo(HOME);
         assertThat(order.placedAt()).isEqualTo(NOW.plus(Duration.ofMinutes(2)));
+        assertThat(order.promisedBy()).isEqualTo(order.placedAt().plus(Duration.ofMinutes(15)));
         assertThat(order.history()).containsExactly(new OrderStatusChange(OrderStatus.CONFIRMED, order.placedAt(),
                 StatusChangeSource.CUSTOMER, binay));
         verify(inventory).holdUntilPicked(reservationOf(checkout));
@@ -190,6 +197,37 @@ class OrderServiceDatabaseTest {
         assertThat(jdbc.queryForObject("SELECT status FROM ordering.checkouts WHERE id = ?", String.class,
                 checkout.id().value())).isEqualTo("ORDERED");
         assertThat(orderService.findOrder(binay, order.id())).contains(order);
+    }
+
+    @Test
+    void aCheckoutShowsTheDeliveryTimeAndABusyStoreTakesNoCheckout() {
+        CheckoutDetails checkout = checkout(binay);
+        when(estimator.estimate(store, HOME.location())).thenReturn(new DeliveryEstimate(Duration.ofMinutes(40), true));
+
+        assertThat(checkout.estimatedDeliveryTime()).isEqualTo(Duration.ofMinutes(15));
+        assertThat(failure(checkoutService.startCheckout(new StartCheckoutCommand(binay, HOME))))
+                .isEqualTo(new CheckoutFailure.StoreBusy(store));
+        assertThat(jdbc.queryForObject("SELECT status FROM ordering.checkouts WHERE id = ?", String.class,
+                checkout.id().value())).isEqualTo("OPEN");
+        verify(inventory, times(1)).reserveStock(any());
+    }
+
+    @Test
+    void theStoreCountsTheOrdersItStillHasToPackOrHandToARider() {
+        placed(orderService.placeOrder(place(binay, checkout(binay).id())));
+        AccountId someoneElse = newAccountId();
+        OrderId packed = placed(orderService.placeOrder(place(someoneElse, checkout(someoneElse).id()))).order().id();
+        AccountId third = newAccountId();
+        OrderId cancelled = placed(orderService.placeOrder(place(third, checkout(third).id()))).order().id();
+        AccountId fourth = newAccountId();
+        placed(orderService.placeOrder(placeOnline(fourth, checkout(fourth).id())));
+
+        changed(orderService.changeStatus(packed, OrderStatus.PICKING, staff));
+        changed(orderService.changeStatus(packed, OrderStatus.PACKED, staff));
+        changed(orderService.cancelOrder(third, cancelled));
+
+        assertThat(orderService.countOpenOrders(store)).isEqualTo(2);
+        assertThat(orderService.countOpenOrders(newStoreId())).isZero();
     }
 
     @Test
@@ -447,6 +485,7 @@ class OrderServiceDatabaseTest {
         assertThat(order.payment().accountId()).isEqualTo(binay);
         assertThat(order.payment().amount()).isEqualTo(rupees("99"));
         assertThat(order.payment().status()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(order.promisedBy()).isNull();
         assertThat(order.payment().gatewayOrderId()).isEqualTo("order_" + order.payment().id().value());
         assertThat(payments.callsFor(order.id().value())).containsExactly("start " + order.id().value());
         verify(inventory).holdUntilPicked(reservationOf(checkout));
@@ -518,6 +557,7 @@ class OrderServiceDatabaseTest {
                 new OrderStatusChange(OrderStatus.CONFIRMED, NOW.plus(Duration.ofMinutes(3)),
                         StatusChangeSource.PAYMENT, null));
         assertThat(confirmed.payment().status()).isEqualTo(PaymentStatus.PAID);
+        assertThat(confirmed.promisedBy()).isEqualTo(NOW.plus(Duration.ofMinutes(18)));
         assertThat(changed(orderService.changeStatus(order.id(), OrderStatus.PICKING, staff)).status())
                 .isEqualTo(OrderStatus.PICKING);
         verify(inventory, never()).releaseReservation(any());

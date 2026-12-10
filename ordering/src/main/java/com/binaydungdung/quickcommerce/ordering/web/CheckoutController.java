@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,6 +30,8 @@ public class CheckoutController {
 
     /** Every path of this controller, for the server's security rules. */
     public static final String[] ALL_PATHS = {PATH, PATH + "/**"};
+
+    private static final String STORE_BUSY_RETRY_AFTER = "60";
 
     private final CheckoutService checkoutService;
 
@@ -50,7 +53,8 @@ public class CheckoutController {
         CART_EMPTY; STORE_CLOSED with opensAt; CART_FOR_ANOTHER_STORE with cartStoreId and servingStoreId; \
         NO_LONGER_SOLD with productIds; ABOVE_MAX_PER_ORDER with products; OUT_OF_STOCK with shortages, each with \
         productId, requested and available; CHECKOUT_IN_PROGRESS when another checkout of mine started at the same \
-        moment. Nothing is held after any of these.""",
+        moment; STORE_BUSY with a Retry-After header when the store has more orders than its riders can deliver soon. \
+        Nothing is held after any of these.""",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     @ApiResponse(responseCode = "422", description = "NOT_SERVICEABLE: no store delivers to the address",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
@@ -100,6 +104,12 @@ public class CheckoutController {
                             .map(shortage -> new Shortage(shortage.productId().value(), shortage.requested(),
                                     shortage.available()))
                             .toList()));
+        }
+        if (failure instanceof CheckoutFailure.StoreBusy) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).header(HttpHeaders.RETRY_AFTER, STORE_BUSY_RETRY_AFTER)
+                    .body(Problems.of(HttpStatus.CONFLICT, "STORE_BUSY",
+                            "The store has more orders than it can deliver soon; try again in a few minutes")
+                            .getBody());
         }
         if (failure instanceof CheckoutFailure.CheckoutInProgress) {
             return Problems.of(HttpStatus.CONFLICT, "CHECKOUT_IN_PROGRESS",

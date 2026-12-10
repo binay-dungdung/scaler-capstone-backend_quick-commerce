@@ -238,6 +238,66 @@ class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
+    void theAppShowsHowSoonAnOrderArrivesAndABusyStoreTakesNoCheckoutUntilARiderStarts() throws Exception {
+        Place place = addStore();
+        String milk = addProduct("Toned Milk", "28", 5);
+        receive(place.store, milk, 20);
+        mockMvc.perform(estimate(place))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.serviceable").value(true))
+                .andExpect(jsonPath("$.storeId").value(place.store))
+                .andExpect(jsonPath("$.estimatedDeliveryMinutes").value(5))
+                .andExpect(jsonPath("$.storeBusy").value(false));
+
+        RequestPostProcessor first = newCustomer();
+        setQuantity(first, place.store, milk, 1);
+        String checkout = id(mockMvc.perform(checkout(place).with(first))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.estimatedDeliveryMinutes").value(5)));
+        mockMvc.perform(placeOrder(checkout).with(first))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.promisedBy").isNotEmpty());
+        for (int i = 1; i < 10; i++) {
+            RequestPostProcessor customer = newCustomer();
+            setQuantity(customer, place.store, milk, 1);
+            placeOrder(customer, place);
+        }
+
+        mockMvc.perform(estimate(place))
+                .andExpect(jsonPath("$.estimatedDeliveryMinutes").value(5 + 10 * 20))
+                .andExpect(jsonPath("$.storeBusy").value(true));
+        RequestPostProcessor eleventh = newCustomer();
+        setQuantity(eleventh, place.store, milk, 1);
+        mockMvc.perform(checkout(place).with(eleventh))
+                .andExpect(status().isConflict())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "60"))
+                .andExpect(jsonPath("$.code").value("STORE_BUSY"));
+
+        UUID riderId = staffAccount("RIDER");
+        mockMvc.perform(put("/api/v1/admin/stores/{id}/riders/{accountId}", place.store, riderId)
+                        .with(PLATFORM_ADMIN))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/riders/me/shift/start").with(user(riderId.toString()).roles("RIDER")))
+                .andExpect(status().isOk());
+        mockMvc.perform(estimate(place))
+                .andExpect(jsonPath("$.storeBusy").value(false));
+        mockMvc.perform(checkout(place).with(eleventh))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.estimatedDeliveryMinutes").value(5 + 10 * 20));
+    }
+
+    @Test
+    void aLocationNoStoreServesHasNoEstimate() throws Exception {
+        mockMvc.perform(get("/api/v1/deliveries/estimate").param("latitude", "-80.0").param("longitude", "0.0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.serviceable").value(false))
+                .andExpect(jsonPath("$.reason").value("NOT_SERVICEABLE"));
+        mockMvc.perform(get("/api/v1/deliveries/estimate").param("latitude", "91"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
     void anOnlineOrderWaitsForItsPaymentAndTheGatewaysSignedWebhookConfirmsIt() throws Exception {
         RequestPostProcessor binay = newCustomer();
         Place place = addStore();
@@ -679,6 +739,13 @@ class OrderingApiTest extends ServerTestBase {
                 .content("""
                         {"address": "Flat 4B, 12th Main, Indiranagar", "latitude": %s, "longitude": %s}"""
                         .formatted(place.latitude, place.longitude));
+    }
+
+    /** Asked without signing in, as the app does before the customer has an account. */
+    private static MockHttpServletRequestBuilder estimate(Place place) {
+        return get("/api/v1/deliveries/estimate")
+                .param("latitude", String.valueOf(place.latitude))
+                .param("longitude", String.valueOf(place.longitude));
     }
 
     private static MockHttpServletRequestBuilder placeOrder(String checkout) {

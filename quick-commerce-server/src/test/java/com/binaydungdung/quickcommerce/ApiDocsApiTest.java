@@ -39,6 +39,7 @@ class ApiDocsApiTest extends ServerTestBase {
             "POST /api/v1/auth/password-reset/confirm",
             "GET /.well-known/jwks.json",
             "GET /api/v1/stores/serving",
+            "GET /api/v1/deliveries/estimate",
             "GET /api/v1/categories",
             "GET /api/v1/categories/{id}/products",
             "GET /api/v1/products/search",
@@ -99,7 +100,8 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(operations()).containsKeys(
                 "POST /api/v1/admin/stores",
                 "GET /api/v1/admin/stores/{id}",
-                "GET /api/v1/stores/serving");
+                "GET /api/v1/stores/serving",
+                "GET /api/v1/deliveries/estimate");
     }
 
     @Test

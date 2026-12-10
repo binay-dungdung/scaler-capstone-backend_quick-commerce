@@ -128,6 +128,7 @@ class CheckoutServiceDatabaseTest {
         assertThat(checkout.pricesChanged()).isTrue();
         assertThat(checkout.deliveryAddress()).isEqualTo(HOME);
         assertThat(checkout.expiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(10)));
+        assertThat(checkout.estimatedDeliveryTime()).isNull();
         assertThat(reserved).containsExactly(new ReserveStockCommand(store,
                 List.of(new ReservationItem(milk.productId(), 2), new ReservationItem(bread.productId(), 1)),
                 Duration.ofMinutes(10)));

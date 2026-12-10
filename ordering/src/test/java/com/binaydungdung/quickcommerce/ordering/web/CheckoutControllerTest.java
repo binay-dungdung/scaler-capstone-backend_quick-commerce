@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.security.Principal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -56,7 +57,7 @@ class CheckoutControllerTest {
         CheckoutId id = new CheckoutId(UUID.randomUUID());
         when(checkoutService.startCheckout(any())).thenReturn(Result.success(new CheckoutDetails(id, STORE,
                 List.of(new CheckoutItemDetails(MILK, "Toned Milk", "500 ml", 2, rupees("29"), rupees("58"), true)),
-                rupees("58"), true, HOME, EXPIRES_AT)));
+                rupees("58"), true, HOME, EXPIRES_AT, Duration.ofMinutes(14))));
 
         mockMvc.perform(checkout())
                 .andExpect(status().isCreated())
@@ -71,7 +72,8 @@ class CheckoutControllerTest {
                 .andExpect(jsonPath("$.pricesChanged").value(true))
                 .andExpect(jsonPath("$.deliveryAddress.address").value(HOME.text()))
                 .andExpect(jsonPath("$.deliveryAddress.latitude").value(12.9716))
-                .andExpect(jsonPath("$.expiresAt").value("2026-12-05T04:40:00Z"));
+                .andExpect(jsonPath("$.expiresAt").value("2026-12-05T04:40:00Z"))
+                .andExpect(jsonPath("$.estimatedDeliveryMinutes").value(14));
         verify(checkoutService).startCheckout(new StartCheckoutCommand(BINAY, HOME));
     }
 
@@ -88,6 +90,7 @@ class CheckoutControllerTest {
                         List.of(new CheckoutFailure.ProductLimit(MILK, 6, 5)))))
                 .thenReturn(Result.failure(new CheckoutFailure.OutOfStock(
                         List.of(new CheckoutFailure.Shortage(MILK, 2, 1)))))
+                .thenReturn(Result.failure(new CheckoutFailure.StoreBusy(STORE)))
                 .thenReturn(Result.failure(new CheckoutFailure.CheckoutInProgress()));
 
         mockMvc.perform(checkout()).andExpect(status().isUnprocessableEntity())
@@ -114,6 +117,9 @@ class CheckoutControllerTest {
                 .andExpect(jsonPath("$.shortages[0].productId").value(MILK.value().toString()))
                 .andExpect(jsonPath("$.shortages[0].requested").value(2))
                 .andExpect(jsonPath("$.shortages[0].available").value(1));
+        mockMvc.perform(checkout()).andExpect(status().isConflict())
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "60"))
+                .andExpect(jsonPath("$.code").value("STORE_BUSY"));
         mockMvc.perform(checkout()).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CHECKOUT_IN_PROGRESS"));
     }

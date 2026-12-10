@@ -58,6 +58,10 @@ public sealed interface CheckoutFailure {
     record Shortage(ProductId productId, int requested, int available) {
     }
 
+    /** The store has more orders than its riders can deliver soon; checking out again later may work. */
+    record StoreBusy(StoreId storeId) implements CheckoutFailure {
+    }
+
     /** Another checkout of the same customer started at the same moment and won. */
     record CheckoutInProgress() implements CheckoutFailure {
     }

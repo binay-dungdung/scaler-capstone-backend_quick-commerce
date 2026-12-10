@@ -81,7 +81,7 @@ class OrderControllerTest {
     private static final OrderDetails ORDER = new OrderDetails(
             new OrderId(UUID.fromString("9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a")), STORE, OrderStatus.CONFIRMED,
             List.of(new OrderItemDetails(MILK, "Toned Milk", "500 ml", 2, rupees("27"), rupees("54"))),
-            rupees("54"), PaymentMethod.CASH_ON_DELIVERY, HOME, PLACED_AT,
+            rupees("54"), PaymentMethod.CASH_ON_DELIVERY, HOME, PLACED_AT, PLACED_AT.plusSeconds(840),
             List.of(new OrderStatusChange(OrderStatus.CONFIRMED, PLACED_AT, StatusChangeSource.CUSTOMER, BINAY)), null);
     private static final OrderId ONLINE_ID = new OrderId(UUID.fromString("5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b"));
     private static final PaymentDetails PAYMENT = new PaymentDetails(
@@ -90,7 +90,7 @@ class OrderControllerTest {
             "Card declined by the bank", PLACED_AT, PLACED_AT.plusSeconds(600), null, null,
             new PaymentCheckout(GatewayName.RAZORPAY, "order_IluGWxBm9U8zJ8", "rzp_test_1DP5mmOlF5G5ag", null));
     private static final OrderDetails ONLINE_ORDER = new OrderDetails(ONLINE_ID, STORE, OrderStatus.PAYMENT_PENDING,
-            ORDER.items(), rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
+            ORDER.items(), rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT, null,
             List.of(new OrderStatusChange(OrderStatus.PAYMENT_PENDING, PLACED_AT, StatusChangeSource.CUSTOMER, BINAY)),
             PAYMENT);
 
@@ -126,6 +126,7 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.paymentMethod").value("CASH_ON_DELIVERY"))
                 .andExpect(jsonPath("$.deliveryAddress.address").value(HOME.text()))
                 .andExpect(jsonPath("$.placedAt").value("2026-12-05T04:32:00Z"))
+                .andExpect(jsonPath("$.promisedBy").value("2026-12-05T04:46:00Z"))
                 .andExpect(jsonPath("$.history[0].status").value("CONFIRMED"))
                 .andExpect(jsonPath("$.payment").doesNotExist());
         mockMvc.perform(placeOrder())
@@ -172,7 +173,7 @@ class OrderControllerTest {
                 PLACED_AT.plusSeconds(600), null, null, new PaymentCheckout(GatewayName.STRIPE,
                 "pi_3MtwBwLkdIwHu7ix28a3tqPa", "pk_test_TYooMQauvdEDq54NiTphI7jx", clientSecret));
         OrderDetails order = new OrderDetails(ONLINE_ID, STORE, OrderStatus.PAYMENT_PENDING, ORDER.items(),
-                rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
+                rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT, null,
                 ONLINE_ORDER.history(), atStripe);
         when(orderService.findOrder(BINAY, ONLINE_ID)).thenReturn(Optional.of(order));
         when(orderService.startPayment(BINAY, ONLINE_ID)).thenReturn(Result.success(order));
@@ -212,7 +213,7 @@ class OrderControllerTest {
                 "Card declined by the bank", PLACED_AT, PLACED_AT.plusSeconds(600), PLACED_AT.plusSeconds(60), refund,
                 null);
         OrderDetails cancelled = new OrderDetails(ONLINE_ID, STORE, OrderStatus.CANCELLED, ORDER.items(),
-                rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT,
+                rupees("54"), PaymentMethod.ONLINE, HOME, PLACED_AT, PLACED_AT.plusSeconds(900),
                 List.of(ONLINE_ORDER.history().get(0),
                         new OrderStatusChange(OrderStatus.CONFIRMED, PLACED_AT.plusSeconds(60),
                                 StatusChangeSource.PAYMENT, null),
@@ -325,7 +326,7 @@ class OrderControllerTest {
     void theStoreSeesWhichAccountChangedTheStatusAndTheCustomerOnlyWhoChangedIt() throws Exception {
         Instant pickedAt = PLACED_AT.plusSeconds(120);
         OrderDetails picking = new OrderDetails(ORDER.id(), STORE, OrderStatus.PICKING, ORDER.items(), rupees("54"),
-                PaymentMethod.CASH_ON_DELIVERY, HOME, PLACED_AT,
+                PaymentMethod.CASH_ON_DELIVERY, HOME, PLACED_AT, ORDER.promisedBy(),
                 List.of(ORDER.history().get(0),
                         new OrderStatusChange(OrderStatus.PICKING, pickedAt, StatusChangeSource.STORE, OPERATOR)),
                 null);

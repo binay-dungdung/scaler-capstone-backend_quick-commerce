@@ -69,6 +69,14 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @Query("select o.storeId from Order o where o.id = :id")
     Optional<UUID> findStoreId(@Param("id") UUID id);
 
+    @Query("""
+            select count(o) from Order o
+            where o.storeId = :storeId
+              and o.status in (com.binaydungdung.quickcommerce.ordering.api.OrderStatus.CONFIRMED,
+                               com.binaydungdung.quickcommerce.ordering.api.OrderStatus.PICKING,
+                               com.binaydungdung.quickcommerce.ordering.api.OrderStatus.PACKED)""")
+    long countOpenOrders(@Param("storeId") UUID storeId);
+
     /** Reads the order and locks its row until the transaction ends, so status changes never overwrite each other. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id")
