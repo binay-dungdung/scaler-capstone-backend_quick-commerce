@@ -3,6 +3,7 @@ package com.binaydungdung.quickcommerce.identity.service;
 import com.binaydungdung.quickcommerce.identity.TestPostgres;
 import com.binaydungdung.quickcommerce.identity.TestRedis;
 import com.binaydungdung.quickcommerce.identity.api.AccountDetails;
+import com.binaydungdung.quickcommerce.identity.api.AccountEmailService;
 import com.binaydungdung.quickcommerce.identity.api.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.AccountService;
 import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
@@ -80,6 +81,8 @@ class AccountServiceDatabaseTest {
     @Autowired
     private AuthenticationService authenticationService;
     @Autowired
+    private AccountEmailService accountEmailService;
+    @Autowired
     private JdbcTemplate jdbc;
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -96,6 +99,7 @@ class AccountServiceDatabaseTest {
         firstRequest.shutdownNow();
         secondRequest.shutdownNow();
         jdbc.update("TRUNCATE identity.accounts CASCADE");
+        jdbc.update("DELETE FROM identity.email_outbox");
         redis.delete(redis.keys("identity:session-status:*"));
     }
 
@@ -214,6 +218,32 @@ class AccountServiceDatabaseTest {
         assertThat(relying.get(5, TimeUnit.SECONDS)).isTrue();
         revoke.get(5, TimeUnit.SECONDS);
         assertThat(accountService.findAccount(binay).orElseThrow().hasRole(Role.STORE_OPERATOR)).isFalse();
+    }
+
+    @Test
+    void anAccountIsEmailedAtItsAddressThroughTheOutboxOnlyIfTheCallersChangeIsSaved() {
+        AccountId binay = register("binay@example.com");
+        TransactionTemplate transactions = new TransactionTemplate(transactionManager);
+
+        Boolean queued = transactions.execute(status ->
+                accountEmailService.emailAccount(binay, "Your order 9D8C7B6A is confirmed", "It is packed.\n"));
+        transactions.executeWithoutResult(status -> {
+            accountEmailService.emailAccount(binay, "Rolled back", "Never sent.\n");
+            status.setRollbackOnly();
+        });
+
+        assertThat(queued).isTrue();
+        assertThat(jdbc.queryForList("SELECT recipient, subject, body FROM identity.email_outbox"))
+                .singleElement().satisfies(row -> {
+                    assertThat(row.get("recipient")).isEqualTo("binay@example.com");
+                    assertThat(row.get("subject")).isEqualTo("Your order 9D8C7B6A is confirmed");
+                    assertThat(row.get("body")).isEqualTo("Hi Binay,\n\nIt is packed.\n");
+                });
+        Boolean unknown = transactions.execute(status -> accountEmailService.emailAccount(
+                new AccountId(UUID.randomUUID()), "Nobody", "Nobody.\n"));
+        assertThat(unknown).isFalse();
+        assertThatThrownBy(() -> accountEmailService.emailAccount(binay, "Outside", "No transaction.\n"))
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
     private AccountId register(String email) {

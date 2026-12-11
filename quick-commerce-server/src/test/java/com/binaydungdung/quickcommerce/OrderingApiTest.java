@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce;
 
+import com.binaydungdung.quickcommerce.identity.email.EmailMessage;
 import com.binaydungdung.quickcommerce.payment.gateway.CapturedPayment;
 import com.binaydungdung.quickcommerce.payment.gateway.SimulatedPaymentGateway;
 import com.binaydungdung.quickcommerce.payment.security.SimulatedWebhookSignature;
@@ -19,6 +20,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -133,7 +136,8 @@ class OrderingApiTest extends ServerTestBase {
 
     @Test
     void aPackedOrderGoesToARiderWhoDeliversItWhileTheCustomerFollowsIt() throws Exception {
-        RequestPostProcessor binay = newCustomer();
+        UUID customerId = staffAccount("CUSTOMER");
+        RequestPostProcessor binay = user(customerId.toString()).roles("CUSTOMER");
         Place place = addStore();
         String milk = addProduct("Toned Milk", "28", 5);
         receive(place.store, milk, 5);
@@ -203,6 +207,15 @@ class OrderingApiTest extends ServerTestBase {
         mockMvc.perform(get("/api/v1/riders/me/delivery").with(rider))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NO_CURRENT_DELIVERY"));
+
+        String number = order.substring(0, 8).toUpperCase(Locale.ROOT);
+        List<EmailMessage> emails = emailsSentTo(emailOf(customerId));
+        assertThat(emails).extracting(EmailMessage::subject).containsExactly(
+                "Your order " + number + " is confirmed",
+                "Your order " + number + " is on its way",
+                "Your order " + number + " was delivered");
+        assertThat(emails.get(0).body()).startsWith("Hi Binay,\n\nOrdering test store has your order")
+                .contains("- 2 x Toned Milk (500 g): ₹56.00", "You pay ₹56.00 in cash when it arrives.");
     }
 
     @Test
@@ -355,7 +368,8 @@ class OrderingApiTest extends ServerTestBase {
 
     @Test
     void aPaidOnlineOrderThatIsCancelledIsRefundedAndTheGatewaysWebhookSaysWhenTheMoneyWentBack() throws Exception {
-        RequestPostProcessor binay = newCustomer();
+        UUID customerId = staffAccount("CUSTOMER");
+        RequestPostProcessor binay = user(customerId.toString()).roles("CUSTOMER");
         Place place = addStore();
         String curd = addProduct("Fresh Curd", "35", 5);
         receive(place.store, curd, 5);
@@ -398,6 +412,15 @@ class OrderingApiTest extends ServerTestBase {
                 .andExpect(jsonPath("$.status").value("REFUNDED"));
         mockMvc.perform(get("/api/v1/admin/refunds/{refundId}", refundId).with(STORE_OPERATOR))
                 .andExpect(status().isForbidden());
+
+        String number = order.substring(0, 8).toUpperCase(Locale.ROOT);
+        List<EmailMessage> emails = emailsSentTo(emailOf(customerId));
+        assertThat(emails).extracting(EmailMessage::subject).containsExactly(
+                "Your order " + number + " is confirmed",
+                "Your order " + number + " was cancelled",
+                "Your refund for order " + number + " is done");
+        assertThat(emails.get(0).body()).contains("You paid ₹70.00 online.");
+        assertThat(emails.get(1).body()).contains("You cancelled your order", "The ₹70.00 you paid is on its way");
     }
 
     @Test
@@ -605,6 +628,11 @@ class OrderingApiTest extends ServerTestBase {
 
     /** A store and the point it stands on. */
     private record Place(String store, double latitude, double longitude) {
+    }
+
+    /** The address staffAccount gives an account. */
+    private static String emailOf(UUID accountId) {
+        return "binay+" + accountId + "@example.com";
     }
 
     /** A customer as the access token would make one: the name is the account id. */

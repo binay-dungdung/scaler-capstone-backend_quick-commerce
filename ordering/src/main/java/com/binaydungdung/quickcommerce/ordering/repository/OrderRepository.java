@@ -69,6 +69,9 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @Query("select o.storeId from Order o where o.id = :id")
     Optional<UUID> findStoreId(@Param("id") UUID id);
 
+    @Query("select o.accountId from Order o where o.id = :id")
+    Optional<UUID> findAccountId(@Param("id") UUID id);
+
     @Query("""
             select count(o) from Order o
             where o.storeId = :storeId

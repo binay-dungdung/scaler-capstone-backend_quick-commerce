@@ -10,6 +10,7 @@ import com.binaydungdung.quickcommerce.payment.api.PaymentService;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
 import com.binaydungdung.quickcommerce.payment.api.RefundDetails;
 import com.binaydungdung.quickcommerce.payment.api.RefundId;
+import com.binaydungdung.quickcommerce.payment.api.RefundListener;
 import com.binaydungdung.quickcommerce.payment.api.RefundPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.api.RefundReason;
 import com.binaydungdung.quickcommerce.payment.api.RefundService;
@@ -79,6 +80,8 @@ class RefundServiceDatabaseTest {
 
     @MockitoBean
     private PaymentGateway gateway;
+    @MockitoBean
+    private RefundListener refundListener;
     @Autowired
     private PaymentService paymentService;
     @Autowired
@@ -193,6 +196,7 @@ class RefundServiceDatabaseTest {
         assertThat(done.status()).isEqualTo(RefundStatus.REFUNDED);
         assertThat(done.refundedAt()).isEqualTo(NOW.plus(Duration.ofMinutes(3)));
         assertThat(refundSender.sendDue()).isEqualTo(new RefundSender.Run(0, 0));
+        verify(refundListener, times(1)).refundReachedCustomer(done);
     }
 
     @Test
@@ -283,9 +287,11 @@ class RefundServiceDatabaseTest {
         assertThat(find(refund.id()).status()).isEqualTo(RefundStatus.PROCESSING);
         assertThat(nextAttemptAt(refund.id())).isEqualTo(NOW.plus(CHECK_EVERY).plus(CHECK_EVERY));
 
+        verify(refundListener, never()).refundReachedCustomer(any());
         clock.moveBy(CHECK_EVERY);
         assertThat(refundSender.sendDue()).isEqualTo(new RefundSender.Run(1, 0));
         assertThat(find(refund.id()).status()).isEqualTo(RefundStatus.REFUNDED);
+        verify(refundListener).refundReachedCustomer(find(refund.id()));
     }
 
     @Test
@@ -311,6 +317,7 @@ class RefundServiceDatabaseTest {
                 new GatewayEvent.RefundSucceeded(newEventId(), new RefundId(UUID.randomUUID()), 1, "rfnd_2")))
                 .isEqualTo(GatewayEventOutcome.IGNORED);
         assertThat(find(refund.id()).status()).isEqualTo(RefundStatus.PROCESSING);
+        verify(refundListener, never()).refundReachedCustomer(any());
     }
 
     @Test
@@ -332,6 +339,7 @@ class RefundServiceDatabaseTest {
         assertThat(failed.failureReason()).isEqualTo("expired_or_canceled_card");
         assertThat(failed.refundedAt()).isEqualTo(NOW);
         assertThat(failed.failedAt()).isEqualTo(NOW.plus(Duration.ofDays(3)));
+        verify(refundListener, times(1)).refundReachedCustomer(any());
     }
 
     @Test

@@ -377,18 +377,34 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void listenersAreToldOfEveryMoveButNotOfAMoveToTheStatusTheOrderHas() {
-        OrderId orderId = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order().id();
+    void listenersAreToldOfThePlacingAndEveryMoveButNotOfAMoveToTheStatusTheOrderHas() {
+        CheckoutDetails checkout = checkout(binay);
+        OrderDetails placed = placed(orderService.placeOrder(place(binay, checkout.id()))).order();
+        placed(orderService.placeOrder(place(binay, checkout.id())));
+        OrderId orderId = placed.id();
 
         changed(orderService.changeStatus(orderId, OrderStatus.PICKING, staff));
         changed(orderService.changeStatus(orderId, OrderStatus.PICKING, staff));
         OrderDetails packed = changed(orderService.changeStatus(orderId, OrderStatus.PACKED, staff));
 
         ArgumentCaptor<OrderDetails> told = ArgumentCaptor.forClass(OrderDetails.class);
+        verify(statusListener, times(3)).orderStatusChanged(told.capture());
+        assertThat(told.getAllValues()).extracting(OrderDetails::status)
+                .containsExactly(OrderStatus.CONFIRMED, OrderStatus.PICKING, OrderStatus.PACKED);
+        assertThat(told.getAllValues().get(0)).isEqualTo(placed);
+        assertThat(told.getAllValues().get(2)).isEqualTo(packed);
+    }
+
+    @Test
+    void anOnlineOrderIsToldAboutWhenPlacedAndAgainWhenItsPaymentConfirmsIt() {
+        OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
+        PaymentDetails paid = payments.pay(order.id().value());
+        inTransaction(() -> paymentListener.paymentPaid(paid));
+
+        ArgumentCaptor<OrderDetails> told = ArgumentCaptor.forClass(OrderDetails.class);
         verify(statusListener, times(2)).orderStatusChanged(told.capture());
         assertThat(told.getAllValues()).extracting(OrderDetails::status)
-                .containsExactly(OrderStatus.PICKING, OrderStatus.PACKED);
-        assertThat(told.getAllValues().get(1)).isEqualTo(packed);
+                .containsExactly(OrderStatus.PAYMENT_PENDING, OrderStatus.CONFIRMED);
     }
 
     @Test

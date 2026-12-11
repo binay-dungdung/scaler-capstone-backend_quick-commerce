@@ -168,7 +168,9 @@ public class DefaultOrderService implements OrderService {
         carts.emptyCart(command.accountId());
         log.info("Order {} was placed from checkout {} at store {} as {}", order.getId(), checkoutId,
                 order.getStoreId(), order.getStatus());
-        return Result.success(new PlacedOrder(details(order, payment), true));
+        OrderDetails placed = details(order, payment);
+        statusListeners.orderedStream().forEach(listener -> listener.orderStatusChanged(placed));
+        return Result.success(new PlacedOrder(placed, true));
     }
 
     @Override
