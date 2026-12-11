@@ -136,6 +136,38 @@ public class DefaultAuthenticationService implements AuthenticationService {
         return Result.success(startSession(account, command.client()));
     }
 
+    /**
+     * Starts a session for an account that proved it has the phone of its mobile number. OTP login uses this once the
+     * code is checked. It is not on AuthenticationService because only a checked code may lead here. The account row
+     * is locked before it is read, so an account locked a moment ago gets no session.
+     */
+    public Result<TokenPair, AuthenticationFailure> loginWithCheckedCode(UUID accountId, ClientInfo client) {
+        if (accounts.lockById(accountId).isEmpty()) {
+            return Result.failure(new AuthenticationFailure.InvalidOrExpiredCode());
+        }
+        Optional<Account> account = accounts.findById(accountId);
+        if (account.isEmpty()) {
+            return Result.failure(new AuthenticationFailure.InvalidOrExpiredCode());
+        }
+        if (account.get().isLocked()) {
+            return Result.failure(new AuthenticationFailure.AccountLocked());
+        }
+        return Result.success(startSession(account.get(), client));
+    }
+
+    /**
+     * Creates an account with the mobile number as its only way to log in, and starts its first session. The caller
+     * has checked a login code sent to the number and holds the number's advisory lock, so no other account can take
+     * the number in the meantime.
+     */
+    public TokenPair signUpWithCheckedCode(MobileNumber number, String displayName, ClientInfo client) {
+        Instant now = clock.instant();
+        Account account = Account.signUpWithMobileNumber(number, displayName, now);
+        accounts.saveAndFlush(account);
+        events.publish(AccountRegistered.of(new AccountId(account.getId()), null, account.getDisplayName(), now));
+        return startSession(account, client);
+    }
+
     @Override
     public Result<TokenPair, AuthenticationFailure> refresh(RefreshCommand command) {
         if (command.rawRefreshToken() == null || command.rawRefreshToken().isBlank()) {

@@ -9,12 +9,12 @@ import java.util.List;
 import java.util.UUID;
 
 /** Roles are sorted by name, so the answer does not change between calls. */
-public record AccountResponse(UUID id, String email, String displayName, List<Role> roles, boolean locked,
-                              Instant createdAt) {
+public record AccountResponse(UUID id, String email, String displayName, String mobileNumber, List<Role> roles,
+                              boolean locked, Instant createdAt) {
 
     public static AccountResponse of(AccountDetails account) {
         return new AccountResponse(account.id().value(), account.email(), account.displayName(),
-                account.roles().stream().sorted(Comparator.comparing(Role::name)).toList(), account.locked(),
-                account.createdAt());
+                account.mobileNumber(), account.roles().stream().sorted(Comparator.comparing(Role::name)).toList(),
+                account.locked(), account.createdAt());
     }
 }

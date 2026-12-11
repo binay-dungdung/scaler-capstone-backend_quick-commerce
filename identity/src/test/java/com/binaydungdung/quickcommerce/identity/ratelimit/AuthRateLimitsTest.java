@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.ratelimit;
 
+import com.binaydungdung.quickcommerce.identity.api.MobileNumber;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimiter.Decision;
 import org.junit.jupiter.api.Test;
 
@@ -16,9 +17,11 @@ import static org.mockito.Mockito.when;
 class AuthRateLimitsTest {
 
     private static final Decision DENIED = Decision.denied(Duration.ofSeconds(30));
+    private static final MobileNumber NUMBER = new MobileNumber("+919876543210");
 
     private final RateLimiter limiter = mock(RateLimiter.class);
-    private final RateLimitProperties limits = new RateLimitProperties(null, null, null, null, null, null, null, null, null, null);
+    private final RateLimitProperties limits = new RateLimitProperties(null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null);
     private final AuthRateLimits rateLimits = new AuthRateLimits(limiter, limits);
 
     @Test
@@ -96,6 +99,42 @@ class AuthRateLimitsTest {
         rateLimits.confirmPasswordReset("198.51.100.4");
 
         verify(limiter).tryAcquire("password-reset-confirm:ip:198.51.100.4", limits.confirmPasswordResetPerIp());
+    }
+
+    @Test
+    void sendingACodeChecksTheIpThenTheNumber() {
+        when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
+
+        rateLimits.sendCode("198.51.100.4", NUMBER);
+
+        verify(limiter).tryAcquire("otp-send:ip:198.51.100.4", limits.sendCodePerIp());
+        verify(limiter).tryAcquire("otp-send:number:" + AuthRateLimits.numberKey(NUMBER), limits.sendCodePerNumber());
+    }
+
+    @Test
+    void aBlockedIpDoesNotCountASendAgainstTheNumber() {
+        when(limiter.tryAcquire(startsWith("otp-send:ip:"), any())).thenReturn(DENIED);
+
+        assertThat(rateLimits.sendCode("198.51.100.4", NUMBER)).isEqualTo(DENIED);
+
+        verify(limiter, never()).tryAcquire(startsWith("otp-send:number:"), any());
+    }
+
+    @Test
+    void checkingACodeChecksTheIpThenTheNumberWithItsOwnLimits() {
+        when(limiter.tryAcquire(startsWith("otp-check:ip:"), any())).thenReturn(Decision.ALLOWED);
+        when(limiter.tryAcquire(startsWith("otp-check:number:"), any())).thenReturn(DENIED);
+
+        assertThat(rateLimits.checkCode("203.0.113.9", NUMBER)).isEqualTo(DENIED);
+
+        verify(limiter).tryAcquire("otp-check:ip:203.0.113.9", limits.checkCodePerIp());
+        verify(limiter).tryAcquire("otp-check:number:" + AuthRateLimits.numberKey(NUMBER),
+                limits.checkCodePerNumber());
+    }
+
+    @Test
+    void theNumberKeyIsAHashSoRedisNeverHoldsTheNumber() {
+        assertThat(AuthRateLimits.numberKey(NUMBER)).hasSize(64).doesNotContain("9876543210");
     }
 
     @Test

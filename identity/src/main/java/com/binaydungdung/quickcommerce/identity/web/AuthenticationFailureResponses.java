@@ -15,6 +15,8 @@ import java.time.Duration;
  * Wrong password and unknown email share one response so the API does not reveal which emails have accounts.
  * A reused refresh token gets the same response as an invalid one: in both cases the client must log in again, and the
  * details go to the log for monitoring instead.
+ * A wrong OTP code is 400, not 401, also when the caller is signed in to add a number, because apps answer 401
+ * by refreshing their access token, and a refresh cannot fix a wrong code.
  * A rate-limited request gets one 429 whichever limit it hit, so the answer does not tell whether an email has an account.
  */
 final class AuthenticationFailureResponses {
@@ -51,6 +53,28 @@ final class AuthenticationFailureResponses {
         if (failure instanceof AuthenticationFailure.InvalidOrExpiredPasswordResetLink) {
             return problem(HttpStatus.BAD_REQUEST, "INVALID_PASSWORD_RESET_LINK",
                     "This password reset link is invalid, used, replaced or expired. Ask for a new one");
+        }
+        if (failure instanceof AuthenticationFailure.InvalidOrExpiredCode) {
+            return problem(HttpStatus.BAD_REQUEST, "INVALID_CODE",
+                    "This code is wrong, used, replaced or expired. Check it, or ask for a new one");
+        }
+        if (failure instanceof AuthenticationFailure.DisplayNameRequired) {
+            return problem(HttpStatus.BAD_REQUEST, "DISPLAY_NAME_REQUIRED",
+                    "No account has this number yet. Send the same code again with a displayName to sign up");
+        }
+        if (failure instanceof AuthenticationFailure.CountryNotSupported notSupported) {
+            return problem(HttpStatus.BAD_REQUEST, "COUNTRY_NOT_SUPPORTED", "Codes can only be sent to numbers "
+                    + "starting with " + String.join(" or ", notSupported.countryCodes()));
+        }
+        if (failure instanceof AuthenticationFailure.MobileNumberNeededToLogIn) {
+            return problem(HttpStatus.CONFLICT, "MOBILE_NUMBER_NEEDED_TO_LOG_IN",
+                    "This account has no email and password, so its mobile number is its only way to log in. Add "
+                            + "a different number instead");
+        }
+        if (failure instanceof AuthenticationFailure.MobileNumberHasOwnAccount) {
+            return problem(HttpStatus.CONFLICT, "MOBILE_NUMBER_HAS_ITS_OWN_ACCOUNT",
+                    "This number was used to sign up its own account, so it cannot be added here. Log in with the "
+                            + "number to use that account");
         }
         throw new IllegalStateException("No HTTP response defined for " + failure.getClass().getName());
     }

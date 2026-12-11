@@ -34,6 +34,10 @@ public class DefaultAccountEmailService implements AccountEmailService {
             log.warn("No account {} to email about: {}", accountId.value(), subject);
             return false;
         }
+        if (!account.hasEmail()) {
+            log.debug("Account {} has no email, so this was not emailed: {}", accountId.value(), subject);
+            return false;
+        }
         emailOutbox.add(new EmailMessage(account.getEmail(), subject,
                 "Hi " + account.getDisplayName() + ",\n\n" + body));
         return true;

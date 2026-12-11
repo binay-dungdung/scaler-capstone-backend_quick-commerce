@@ -8,7 +8,8 @@ public interface AccountEmailService {
 
     /**
      * Queues the email, starting with a greeting by the account's display name. Must run inside the caller's
-     * transaction. Returns false, and queues nothing, when no account has the id.
+     * transaction. Returns false, and queues nothing, when no account has the id or the account has no email (it was
+     * signed up with a mobile number alone).
      */
     boolean emailAccount(AccountId accountId, String subject, String body);
 }

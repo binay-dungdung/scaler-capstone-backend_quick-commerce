@@ -4,6 +4,10 @@ import com.binaydungdung.quickcommerce.identity.api.AuthenticationService;
 import com.binaydungdung.quickcommerce.identity.cache.SessionCacheProperties;
 import com.binaydungdung.quickcommerce.identity.cache.SessionStatusCache;
 import com.binaydungdung.quickcommerce.identity.email.*;
+import com.binaydungdung.quickcommerce.identity.otp.OtpCodeCleanup;
+import com.binaydungdung.quickcommerce.identity.otp.OtpCodes;
+import com.binaydungdung.quickcommerce.identity.otp.OtpHasher;
+import com.binaydungdung.quickcommerce.identity.otp.OtpProperties;
 import com.binaydungdung.quickcommerce.identity.passwordreset.PasswordResetCleanup;
 import com.binaydungdung.quickcommerce.identity.passwordreset.PasswordResetProperties;
 import com.binaydungdung.quickcommerce.identity.ratelimit.AuthRateLimits;
@@ -15,18 +19,25 @@ import com.binaydungdung.quickcommerce.identity.repository.*;
 import com.binaydungdung.quickcommerce.identity.security.*;
 import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
 import com.binaydungdung.quickcommerce.identity.session.SessionProperties;
+import com.binaydungdung.quickcommerce.identity.sms.BackgroundSmsSender;
+import com.binaydungdung.quickcommerce.identity.sms.LoggingSmsSender;
+import com.binaydungdung.quickcommerce.identity.sms.SmsProperties;
+import com.binaydungdung.quickcommerce.identity.sms.SmsSender;
+import com.binaydungdung.quickcommerce.identity.sms.TwilioSmsSender;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
 
 import java.time.Clock;
 import java.util.List;
@@ -41,7 +52,9 @@ import java.util.Optional;
     RegistrationProperties.class,
     PasswordResetProperties.class,
     EmailProperties.class,
-    EmailOutboxProperties.class
+    EmailOutboxProperties.class,
+    OtpProperties.class,
+    SmsProperties.class
 })
 public class IdentityConfiguration {
 
@@ -135,6 +148,44 @@ public class IdentityConfiguration {
     @Bean
     EmailOutboxCleanup emailOutboxCleanup(OutboxEmailRepository outbox, EmailOutboxProperties properties, Clock clock) {
         return new EmailOutboxCleanup(outbox, properties.cleanup().keepFor(), properties.cleanup().batchSize(), clock);
+    }
+
+    @Bean
+    OtpCodes otpCodes(OtpCodeRepository codes, OtpProperties properties, Clock clock) {
+        return new OtpCodes(codes, new OtpHasher(properties.secret()), clock, properties);
+    }
+
+    /** Runs on a schedule only where scheduling is turned on, which is the server. */
+    @Bean
+    OtpCodeCleanup otpCodeCleanup(OtpCodeRepository codes, OtpProperties properties, Clock clock) {
+        return new OtpCodeCleanup(codes, properties.cleanup().keepFor(), properties.cleanup().batchSize(), clock);
+    }
+
+    /** Logs SMS unless identity.sms.sender is twilio. */
+    @Bean
+    SmsSender smsSender(SmsProperties properties, RestClient.Builder restClients) {
+        return switch (properties.sender()) {
+            case LOG -> new LoggingSmsSender();
+            case TWILIO -> TwilioSmsSender.create(restClients, properties.twilio());
+        };
+    }
+
+    /**
+     * The SMS get their own small pool, so slow SMS never hold the threads other background work runs on. The pool is
+     * not a bean of its own, because any executor bean would stop Spring Boot from making its default one. On shutdown
+     * the pool stops taking new SMS and waits a few seconds for the ones already queued.
+     */
+    @Bean(destroyMethod = "shutdown")
+    BackgroundSmsSender backgroundSmsSender(SmsSender smsSender, SmsProperties properties, MeterRegistry meters) {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setThreadNamePrefix("sms-");
+        executor.setCorePoolSize(properties.threads());
+        executor.setMaxPoolSize(properties.threads());
+        executor.setQueueCapacity(properties.queueSize());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(10);
+        executor.initialize();
+        return new BackgroundSmsSender(smsSender, executor, meters);
     }
 
     @Bean

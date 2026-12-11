@@ -133,8 +133,8 @@ public class DefaultAccountService implements AccountService {
         return accounts.findById(accountId.value());
     }
 
-    private static AccountDetails details(Account account) {
+    static AccountDetails details(Account account) {
         return new AccountDetails(new AccountId(account.getId()), account.getEmail(), account.getDisplayName(),
-                account.getRoles(), account.isLocked(), account.getCreatedAt());
+                account.getMobileNumber(), account.getRoles(), account.isLocked(), account.getCreatedAt());
     }
 }

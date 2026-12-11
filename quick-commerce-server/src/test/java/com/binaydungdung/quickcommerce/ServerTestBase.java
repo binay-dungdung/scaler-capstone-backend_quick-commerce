@@ -37,7 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * MockMvc request comes from 127.0.0.1, so the per-IP limits for register, confirming a registration and login are
  * raised here; per-email limits and the refresh limit keep their real values. Emails are kept by
  * {@link RecordingEmailSender} instead of being sent, so a test registers the way a person does: it registers, reads
- * the token from the emailed link and confirms the registration with it. The outbox and the refund job run only when
+ * the token from the emailed link and confirms the registration with it. SMS are kept by {@link RecordingSmsSender}
+ * in the same way, so a test reads the OTP code from it. The outbox and the refund job run only when
  * a test calls them, so a scheduled run never races a test; their schedules are pushed to an hour here. The app runs
  * mid-rotation: {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is published but starts signing only in 2100.
  * New payments go to the simulated gateway, whose webhooks are signed with {@link #WEBHOOK_SECRET}. Razorpay and
@@ -67,7 +68,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "payment.stripe.base-url=http://127.0.0.1:9",
         "payment.stripe.secret-key=sk_test_servertests",
         "payment.stripe.publishable-key=pk_test_servertests",
-        "payment.stripe.webhook-secret=" + ServerTestBase.STRIPE_WEBHOOK_SECRET
+        "payment.stripe.webhook-secret=" + ServerTestBase.STRIPE_WEBHOOK_SECRET,
+        "identity.otp.secret=" + ServerTestBase.OTP_SECRET
 })
 @Import(ServerTestBase.TestEmail.class)
 abstract class ServerTestBase {
@@ -80,6 +82,7 @@ abstract class ServerTestBase {
     static final String WEBHOOK_SECRET = "server-test-webhook-secret-32-chars-long";
     static final String RAZORPAY_WEBHOOK_SECRET = "server-test-razorpay-secret-32-chars-long";
     static final String STRIPE_WEBHOOK_SECRET = "whsec_server-test-stripe-secret-32-chars";
+    static final String OTP_SECRET = "server-test-otp-secret-at-least-32-chars";
     static final RequestPostProcessor PLATFORM_ADMIN =
             user("4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01").roles("PLATFORM_ADMIN");
 
@@ -189,6 +192,12 @@ abstract class ServerTestBase {
         @Primary
         RecordingEmailSender recordingEmailSender() {
             return new RecordingEmailSender();
+        }
+
+        @Bean
+        @Primary
+        RecordingSmsSender recordingSmsSender() {
+            return new RecordingSmsSender();
         }
     }
 }

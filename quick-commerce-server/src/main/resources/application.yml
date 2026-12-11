@@ -198,6 +198,29 @@ identity:
         interval: PT1H
         keep-for: P7D
         batch-size: 1000
+  otp:
+    secret: ${IDENTITY_OTP_SECRET:}
+    valid-for: PT5M
+    ask-again-after: PT30S
+    max-wrong-tries: 5
+    max-per-hour: 5
+    country-codes: "+91"
+    cleanup:
+      interval: PT1H
+      keep-for: P1D
+      batch-size: 1000
+  sms:
+    sender: ${SMS_SENDER:log}
+    threads: 4
+    queue-size: 500
+    twilio:
+      base-url: https://api.twilio.com
+      account-sid: ${TWILIO_ACCOUNT_SID:}
+      auth-token: ${TWILIO_AUTH_TOKEN:}
+      messaging-service-sid: ${TWILIO_MESSAGING_SERVICE_SID:}
+      from-number: ${TWILIO_FROM_NUMBER:}
+      connect-timeout: PT2S
+      read-timeout: PT10S
   session-cache:
     active-ttl: PT1M
     pause-after-failure: PT5S
@@ -229,4 +252,16 @@ identity:
     confirm-password-reset-per-ip:
       requests: 20
       period: PT1H
+    send-code-per-ip:
+      requests: 20
+      period: PT1H
+    send-code-per-number:
+      requests: 5
+      period: PT1H
+    check-code-per-ip:
+      requests: 30
+      period: PT15M
+    check-code-per-number:
+      requests: 10
+      period: PT15M
     pause-after-failure: PT5S

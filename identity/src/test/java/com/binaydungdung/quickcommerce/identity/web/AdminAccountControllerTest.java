@@ -140,6 +140,6 @@ class AdminAccountControllerTest {
     }
 
     private static AccountDetails binay(Role... roles) {
-        return new AccountDetails(BINAY, "binay@example.com", "Binay", Set.of(roles), false, CREATED_AT);
+        return new AccountDetails(BINAY, "binay@example.com", "Binay", null, Set.of(roles), false, CREATED_AT);
     }
 }

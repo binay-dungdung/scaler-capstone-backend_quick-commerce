@@ -8,6 +8,7 @@ import com.binaydungdung.quickcommerce.delivery.web.DeliveryEstimateController;
 import com.binaydungdung.quickcommerce.delivery.web.AdminRiderController;
 import com.binaydungdung.quickcommerce.delivery.web.RiderController;
 import com.binaydungdung.quickcommerce.identity.api.Role;
+import com.binaydungdung.quickcommerce.identity.web.OtpLoginController;
 import com.binaydungdung.quickcommerce.identity.web.PublicKeyController;
 import com.binaydungdung.quickcommerce.inventory.web.AdminInventoryController;
 import com.binaydungdung.quickcommerce.inventory.web.AvailabilityController;
@@ -35,7 +36,9 @@ import org.springframework.security.web.SecurityFilterChain;
 /**
  * Rules for every HTTP request. The API is stateless and callers send a bearer access token, so there are no server
  * sessions, no login form, no basic auth and no CSRF tokens. Health and info stay open for load balancers and
- * Kubernetes probes, and register (both steps), login and refresh stay open because the caller has no access token yet.
+ * Kubernetes probes, and register (both steps), login (with a password, or with an SMS code in both its steps),
+ * refresh and password reset stay open because the caller has no access token yet. Adding a mobile number needs a
+ * signed-in account.
  * The public key set is open too, since other services fetch it to check our tokens. The API docs paths are open, but
  * the docs are served only when API_DOCS_ENABLED is true, so by default those paths answer 404. Error dispatches are
  * open so that a public request that fails gets its real error instead of a 401. Every other actuator endpoint, such as
@@ -64,7 +67,9 @@ public class SecurityConfiguration {
             "/api/v1/auth/login",
             "/api/v1/auth/refresh",
             "/api/v1/auth/password-reset",
-            "/api/v1/auth/password-reset/confirm"
+            "/api/v1/auth/password-reset/confirm",
+            OtpLoginController.SEND_PATH,
+            OtpLoginController.LOGIN_PATH
     };
 
     static final String ADMIN_PATHS = "/api/v1/admin/**";

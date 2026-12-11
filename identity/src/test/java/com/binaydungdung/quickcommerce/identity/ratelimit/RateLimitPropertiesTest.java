@@ -11,7 +11,8 @@ class RateLimitPropertiesTest {
 
     @Test
     void unsetLimitsFallBackToTheDefaults() {
-        RateLimitProperties properties = new RateLimitProperties(null, null, null, null, null, null, null, null, null, null);
+        RateLimitProperties properties = new RateLimitProperties(null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null);
 
         assertThat(properties.loginPerIp()).isEqualTo(new RateLimit(30, Duration.ofMinutes(1)));
         assertThat(properties.loginPerEmail()).isEqualTo(new RateLimit(10, Duration.ofMinutes(15)));
@@ -22,12 +23,17 @@ class RateLimitPropertiesTest {
         assertThat(properties.passwordResetPerIp()).isEqualTo(new RateLimit(20, Duration.ofHours(1)));
         assertThat(properties.passwordResetPerEmail()).isEqualTo(new RateLimit(5, Duration.ofHours(1)));
         assertThat(properties.confirmPasswordResetPerIp()).isEqualTo(new RateLimit(20, Duration.ofHours(1)));
+        assertThat(properties.sendCodePerIp()).isEqualTo(new RateLimit(20, Duration.ofHours(1)));
+        assertThat(properties.sendCodePerNumber()).isEqualTo(new RateLimit(5, Duration.ofHours(1)));
+        assertThat(properties.checkCodePerIp()).isEqualTo(new RateLimit(30, Duration.ofMinutes(15)));
+        assertThat(properties.checkCodePerNumber()).isEqualTo(new RateLimit(10, Duration.ofMinutes(15)));
         assertThat(properties.pauseAfterFailure()).isEqualTo(Duration.ofSeconds(5));
     }
 
     @Test
     void aZeroPauseIsRejected() {
-        assertThatThrownBy(() -> new RateLimitProperties(null, null, null, null, null, null, null, null, null, Duration.ZERO))
+        assertThatThrownBy(() -> new RateLimitProperties(null, null, null, null, null, null, null, null, null,
+                null, null, null, null, Duration.ZERO))
                 .hasMessage("identity.rate-limit.pause-after-failure must be positive");
     }
 

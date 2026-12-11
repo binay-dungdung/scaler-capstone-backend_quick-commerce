@@ -4,11 +4,15 @@ import com.binaydungdung.quickcommerce.identity.email.EmailProperties;
 import com.binaydungdung.quickcommerce.identity.email.EmailProperties.Sender;
 import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
 import com.binaydungdung.quickcommerce.identity.email.SmtpEmailSender;
+import com.binaydungdung.quickcommerce.identity.sms.LoggingSmsSender;
+import com.binaydungdung.quickcommerce.identity.sms.SmsProperties;
+import com.binaydungdung.quickcommerce.identity.sms.TwilioSmsSender;
 import org.junit.jupiter.api.Test;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.client.RestClient;
 
 import java.time.Clock;
 import java.util.List;
@@ -60,6 +64,22 @@ class IdentityConfigurationTest {
                 .hasMessage("identity.email.sender is smtp, so spring.mail.host must be set");
         assertThatThrownBy(() -> configuration.emailSender(smtp, Optional.of(mailSender("")), CLOCK))
                 .hasMessage("identity.email.sender is smtp, so spring.mail.host must be set");
+    }
+
+    @Test
+    void smsAreLoggedByDefault() {
+        assertThat(new IdentityConfiguration().smsSender(new SmsProperties(null, null, null, null),
+                RestClient.builder())).isInstanceOf(LoggingSmsSender.class);
+    }
+
+    @Test
+    void twilioSendsWhenItIsPickedAndSetUp() {
+        SmsProperties twilio = new SmsProperties(SmsProperties.Sender.TWILIO, null, null,
+                new SmsProperties.Twilio(null, "AC" + "0123456789abcdef".repeat(2), "auth-token", null,
+                        "+15005550006", null, null));
+
+        assertThat(new IdentityConfiguration().smsSender(twilio, RestClient.builder()))
+                .isInstanceOf(TwilioSmsSender.class);
     }
 
     private static JavaMailSenderImpl mailSender(String host) {

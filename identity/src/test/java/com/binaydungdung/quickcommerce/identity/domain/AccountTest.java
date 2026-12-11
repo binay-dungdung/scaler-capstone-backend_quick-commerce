@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.domain;
 
+import com.binaydungdung.quickcommerce.identity.api.MobileNumber;
 import com.binaydungdung.quickcommerce.identity.api.Role;
 import org.junit.jupiter.api.Test;
 
@@ -72,6 +73,29 @@ class AccountTest {
         assertThatThrownBy(() -> Account.register("binay@example.com", HASH, "b".repeat(101), NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("displayName must be at most 100 characters");
+    }
+
+    @Test
+    void anAccountSignedUpWithAMobileNumberHasNoEmailOrPasswordAndKeepsItsNumber() {
+        MobileNumber number = new MobileNumber("+919876543210");
+
+        Account account = Account.signUpWithMobileNumber(number, " Binay ", NOW);
+
+        assertThat(account.getEmail()).isNull();
+        assertThat(account.getPasswordHash()).isNull();
+        assertThat(account.hasEmail()).isFalse();
+        assertThat(account.getDisplayName()).isEqualTo("Binay");
+        assertThat(account.hasMobileNumber(number)).isTrue();
+        assertThat(account.getMobileNumberVerifiedAt()).isEqualTo(NOW);
+        assertThat(account.getRoles()).containsExactly(Role.CUSTOMER);
+        assertThatThrownBy(account::removeMobileNumber).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> account.changePassword(HASH)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void anEmailNeedsAPasswordAndAPasswordNeedsAnEmail() {
+        assertThatThrownBy(() -> Account.register("binay@example.com", null, "Binay", NOW))
+                .hasMessage("email and passwordHash must both be set or both be null");
     }
 
     @Test

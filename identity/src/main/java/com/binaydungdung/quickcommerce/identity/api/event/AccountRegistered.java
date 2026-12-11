@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+/** email is null for an account signed up with a mobile number alone. */
 public record AccountRegistered(
         UUID eventId,
         Instant occurredAt,

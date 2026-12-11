@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.ratelimit;
 
+import com.binaydungdung.quickcommerce.identity.api.MobileNumber;
 import com.binaydungdung.quickcommerce.identity.domain.Account;
 import com.binaydungdung.quickcommerce.identity.ratelimit.RateLimiter.Decision;
 
@@ -17,7 +18,8 @@ import java.util.regex.Pattern;
  * Decides whether a request to an open auth endpoint may go ahead. Every attempt counts,
  * successful or not. The IP limit is checked first, so a blocked machine does not count against the email.
  *
- * <p>Emails are stored in Redis only as a SHA-256 hash of the normalised email, so key names never hold an address.
+ * <p>Emails and mobile numbers are stored in Redis only as a SHA-256 hash, so key names never hold an address or a
+ * number.
  * IPv6 callers are grouped by their /64 network, because one home or phone usually gets a whole /64 and could
  * otherwise use a fresh address for every request.
  */
@@ -63,14 +65,35 @@ public class AuthRateLimits {
                 limits.confirmPasswordResetPerIp());
     }
 
+    public Decision sendCode(String ipAddress, MobileNumber number) {
+        Decision byIp = limiter.tryAcquire("otp-send:ip:" + addressKey(ipAddress), limits.sendCodePerIp());
+        return byIp.allowed()
+                ? limiter.tryAcquire("otp-send:number:" + numberKey(number), limits.sendCodePerNumber())
+                : byIp;
+    }
+
+    public Decision checkCode(String ipAddress, MobileNumber number) {
+        Decision byIp = limiter.tryAcquire("otp-check:ip:" + addressKey(ipAddress), limits.checkCodePerIp());
+        return byIp.allowed()
+                ? limiter.tryAcquire("otp-check:number:" + numberKey(number), limits.checkCodePerNumber())
+                : byIp;
+    }
+
     public Decision refresh(String ipAddress) {
         return limiter.tryAcquire("refresh:ip:" + addressKey(ipAddress), limits.refreshPerIp());
     }
 
     static String emailKey(String email) {
+        return sha256(Account.normaliseEmail(email));
+    }
+
+    static String numberKey(MobileNumber number) {
+        return sha256(number.value());
+    }
+
+    private static String sha256(String value) {
         try {
-            byte[] hash = MessageDigest.getInstance("SHA-256")
-                    .digest(Account.normaliseEmail(email).getBytes(StandardCharsets.UTF_8));
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(hash);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is not available", e);

@@ -29,7 +29,11 @@ class ApiDocsApiTest extends ServerTestBase {
             "POST /api/v1/auth/login",
             "POST /api/v1/auth/refresh",
             "POST /api/v1/auth/password-reset",
-            "POST /api/v1/auth/password-reset/confirm");
+            "POST /api/v1/auth/password-reset/confirm",
+            "POST /api/v1/auth/otp",
+            "POST /api/v1/auth/otp/login",
+            "POST /api/v1/accounts/me/mobile-number/code",
+            "PUT /api/v1/accounts/me/mobile-number");
     private static final List<String> PUBLIC_OPERATIONS = List.of(
             "POST /api/v1/auth/register",
             "POST /api/v1/auth/register/confirm",
@@ -37,6 +41,8 @@ class ApiDocsApiTest extends ServerTestBase {
             "POST /api/v1/auth/refresh",
             "POST /api/v1/auth/password-reset",
             "POST /api/v1/auth/password-reset/confirm",
+            "POST /api/v1/auth/otp",
+            "POST /api/v1/auth/otp/login",
             "GET /.well-known/jwks.json",
             "GET /api/v1/stores/serving",
             "GET /api/v1/deliveries/estimate",
@@ -92,6 +98,11 @@ class ApiDocsApiTest extends ServerTestBase {
                 "POST /api/v1/auth/logout-all",
                 "POST /api/v1/auth/password-reset",
                 "POST /api/v1/auth/password-reset/confirm",
+                "POST /api/v1/auth/otp",
+                "POST /api/v1/auth/otp/login",
+                "POST /api/v1/accounts/me/mobile-number/code",
+                "PUT /api/v1/accounts/me/mobile-number",
+                "DELETE /api/v1/accounts/me/mobile-number",
                 "GET /.well-known/jwks.json");
     }
 
@@ -286,6 +297,8 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(responseSchema("POST /api/v1/auth/register/confirm", "201")).isEqualTo(tokenResponse);
         assertThat(responseSchema("POST /api/v1/auth/login", "200")).isEqualTo(tokenResponse);
         assertThat(responseSchema("POST /api/v1/auth/refresh", "200")).isEqualTo(tokenResponse);
+        assertThat(responseSchema("POST /api/v1/auth/otp/login", "200")).isEqualTo(tokenResponse);
+        assertThat(responseSchema("POST /api/v1/auth/otp/login", "201")).isEqualTo(tokenResponse);
         assertThat(fieldNames(docs.at("/components/schemas/TokenResponse/required"))).containsExactlyInAnyOrder(
                 "tokenType", "accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt");
     }
@@ -299,6 +312,15 @@ class ApiDocsApiTest extends ServerTestBase {
         assertThat(description("POST /api/v1/auth/login", "401")).contains("INVALID_CREDENTIALS");
         assertThat(description("POST /api/v1/auth/login", "403")).contains("ACCOUNT_LOCKED");
         assertThat(description("POST /api/v1/auth/refresh", "401")).contains("INVALID_REFRESH_TOKEN");
+        assertThat(description("POST /api/v1/auth/otp", "400")).contains("COUNTRY_NOT_SUPPORTED");
+        assertThat(description("POST /api/v1/auth/otp/login", "400")).contains("INVALID_CODE", "DISPLAY_NAME_REQUIRED");
+        assertThat(description("POST /api/v1/auth/otp/login", "403")).contains("ACCOUNT_LOCKED");
+        assertThat(description("POST /api/v1/accounts/me/mobile-number/code", "400")).contains("COUNTRY_NOT_SUPPORTED");
+        assertThat(description("PUT /api/v1/accounts/me/mobile-number", "400")).contains("INVALID_CODE");
+        assertThat(description("PUT /api/v1/accounts/me/mobile-number", "409"))
+                .contains("MOBILE_NUMBER_HAS_ITS_OWN_ACCOUNT");
+        assertThat(description("DELETE /api/v1/accounts/me/mobile-number", "409"))
+                .contains("MOBILE_NUMBER_NEEDED_TO_LOG_IN");
         assertThat(description("POST /api/v1/auth/password-reset/confirm", "400"))
                 .contains("WEAK_PASSWORD", "INVALID_PASSWORD_RESET_LINK");
         assertThat(description("POST /api/v1/auth/password-reset/confirm", "403")).contains("ACCOUNT_LOCKED");
@@ -367,6 +389,12 @@ class ApiDocsApiTest extends ServerTestBase {
                 .containsExactly("email");
         assertThat(fieldNames(docs.at("/components/schemas/ConfirmPasswordResetRequest/required")))
                 .containsExactlyInAnyOrder("token", "password");
+        assertThat(fieldNames(docs.at("/components/schemas/SendCodeRequest/required")))
+                .containsExactly("mobileNumber");
+        assertThat(fieldNames(docs.at("/components/schemas/OtpLoginRequest/required")))
+                .containsExactlyInAnyOrder("mobileNumber", "code");
+        assertThat(fieldNames(docs.at("/components/schemas/VerifyMobileNumberRequest/required")))
+                .containsExactlyInAnyOrder("mobileNumber", "code");
         assertThat(fieldNames(docs.at("/components/schemas/AddDarkStoreRequest/required"))).containsExactlyInAnyOrder(
                 "name", "address", "latitude", "longitude", "serviceRadiusMeters", "timeZone", "openingHours");
         assertThat(fieldNames(docs.at("/components/schemas/OpeningHoursRequest/required")))

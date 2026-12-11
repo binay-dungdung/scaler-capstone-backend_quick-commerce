@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.domain;
 
+import com.binaydungdung.quickcommerce.identity.api.MobileNumber;
 import com.binaydungdung.quickcommerce.identity.api.Role;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
@@ -36,11 +37,12 @@ public class Account extends NewEntityTracking {
     @Id
     private UUID id;
 
-    @Column(nullable = false, length = MAX_EMAIL_LENGTH)
+    /** Null, like the password, for an account signed up with a mobile number alone. */
+    @Column(length = MAX_EMAIL_LENGTH)
     private String email;
 
     @Convert(converter = PasswordHashConverter.class)
-    @Column(name = "password_hash", nullable = false, length = 100)
+    @Column(name = "password_hash", length = 100)
     private PasswordHash passwordHash;
 
     @Column(name = "display_name", nullable = false, length = MAX_DISPLAY_NAME_LENGTH)
@@ -57,14 +59,23 @@ public class Account extends NewEntityTracking {
     @Column(nullable = false, length = 20)
     private AccountStatus status;
 
+    @Column(name = "mobile_number", length = 16)
+    private String mobileNumber;
+
+    @Column(name = "mobile_number_verified_at")
+    private Instant mobileNumberVerifiedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
     private Account(UUID id, String email, PasswordHash passwordHash, String displayName,
                     Set<Role> roles, AccountStatus status, Instant createdAt) {
         this.id = Objects.requireNonNull(id, "id must not be null");
-        this.email = requireMaxLength(normaliseEmail(email), MAX_EMAIL_LENGTH, "email");
-        this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash must not be null");
+        this.email = email == null ? null : requireMaxLength(normaliseEmail(email), MAX_EMAIL_LENGTH, "email");
+        this.passwordHash = passwordHash;
+        if ((this.email == null) != (passwordHash == null)) {
+            throw new IllegalArgumentException("email and passwordHash must both be set or both be null");
+        }
         this.displayName = requireMaxLength(requireNonBlank(displayName, "displayName").trim(),
                 MAX_DISPLAY_NAME_LENGTH, "displayName");
         this.roles = new HashSet<>(roles);
@@ -77,11 +88,22 @@ public class Account extends NewEntityTracking {
                 EnumSet.of(Role.CUSTOMER), AccountStatus.ACTIVE, now);
     }
 
+    /** An account with no email and no password: the number, verified by the caller, is the only way to log in. */
+    public static Account signUpWithMobileNumber(MobileNumber number, String displayName, Instant now) {
+        Account account = new Account(UUID.randomUUID(), null, null, displayName,
+                EnumSet.of(Role.CUSTOMER), AccountStatus.ACTIVE, now);
+        account.setVerifiedMobileNumber(number, now);
+        return account;
+    }
+
     public static String normaliseEmail(String email) {
         return requireNonBlank(email, "email").trim().toLowerCase(Locale.ROOT);
     }
 
     public void changePassword(PasswordHash newHash) {
+        if (email == null) {
+            throw new IllegalStateException("account " + id + " has no email, so it has no password");
+        }
         this.passwordHash = Objects.requireNonNull(newHash, "newHash must not be null");
     }
 
@@ -91,6 +113,33 @@ public class Account extends NewEntityTracking {
 
     public void unlock() {
         this.status = AccountStatus.ACTIVE;
+    }
+
+    /** The caller has checked a code sent to the number, so the number is verified as of now. */
+    public void setVerifiedMobileNumber(MobileNumber number, Instant now) {
+        this.mobileNumber = Objects.requireNonNull(number, "number must not be null").value();
+        this.mobileNumberVerifiedAt = Objects.requireNonNull(now, "now must not be null");
+    }
+
+    /** Returns false when the account has no number. Throws when the number is the only way to log in. */
+    public boolean removeMobileNumber() {
+        if (mobileNumber == null) {
+            return false;
+        }
+        if (!hasEmail()) {
+            throw new IllegalStateException("account " + id + " has no email, so it cannot lose its number");
+        }
+        this.mobileNumber = null;
+        this.mobileNumberVerifiedAt = null;
+        return true;
+    }
+
+    public boolean hasEmail() {
+        return email != null;
+    }
+
+    public boolean hasMobileNumber(MobileNumber number) {
+        return number.value().equals(mobileNumber);
     }
 
     public boolean isLocked() {

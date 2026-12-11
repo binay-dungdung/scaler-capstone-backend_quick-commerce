@@ -42,7 +42,7 @@ class AccountControllerTest {
     @Test
     void theSignedInAccountIsShownWithItsRolesSorted() throws Exception {
         when(accountService.findAccount(BINAY)).thenReturn(Optional.of(new AccountDetails(BINAY, "binay@example.com",
-                "Binay", Set.of(Role.STORE_OPERATOR, Role.CUSTOMER), false,
+                "Binay", "+919876543210", Set.of(Role.STORE_OPERATOR, Role.CUSTOMER), false,
                 Instant.parse("2026-12-01T10:00:00Z"))));
 
         mockMvc.perform(get("/api/v1/accounts/me").principal(CALLER))
@@ -51,6 +51,7 @@ class AccountControllerTest {
                 .andExpect(jsonPath("$.id").value(BINAY.value().toString()))
                 .andExpect(jsonPath("$.email").value("binay@example.com"))
                 .andExpect(jsonPath("$.displayName").value("Binay"))
+                .andExpect(jsonPath("$.mobileNumber").value("+919876543210"))
                 .andExpect(jsonPath("$.roles.length()").value(2))
                 .andExpect(jsonPath("$.roles[0]").value("CUSTOMER"))
                 .andExpect(jsonPath("$.roles[1]").value("STORE_OPERATOR"))
