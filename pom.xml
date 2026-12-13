@@ -38,6 +38,7 @@
         <module>payment</module>
         <module>delivery</module>
         <module>search</module>
+        <module>audit</module>
     </modules>
 
     <dependencyManagement>

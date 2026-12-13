@@ -22,6 +22,8 @@ import com.binaydungdung.quickcommerce.identity.password.services.PasswordHasher
 import com.binaydungdung.quickcommerce.identity.password.services.PasswordRules;
 import com.binaydungdung.quickcommerce.identity.token.models.IssuedAccessToken;
 import com.binaydungdung.quickcommerce.identity.token.services.TokenIssuer;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.shared.domain.phone.MobileNumber;
@@ -37,9 +39,15 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Every login, failed login of an existing account, logout and new account is also written to the audit log, in the
+ * same transaction. A failed login names the account only when the password was right or the account exists, never
+ * the email typed, which may be someone else's or a password typed into the wrong box.
+ */
 @Service
 @Transactional
 public class DefaultAuthenticationService implements AuthenticationService {
@@ -114,6 +122,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         }
         events.publish(AccountRegistered.of(new AccountId(account.getId()), account.getEmail(),
                 account.getDisplayName(), now));
+        audit(account.getId(), "account.registered", Map.of("method", "email"));
         return Result.success(startSession(account, client));
     }
 
@@ -128,10 +137,12 @@ public class DefaultAuthenticationService implements AuthenticationService {
             return Result.failure(new AuthenticationFailure.InvalidCredentials());
         }
         if (!passwordHasher.matches(command.rawPassword(), found.get().getPasswordHash())) {
+            auditFailedLogin(found.get().getId(), "wrong-password");
             return Result.failure(new AuthenticationFailure.InvalidCredentials());
         }
         Account account = found.get();
         if (account.isLocked()) {
+            auditFailedLogin(account.getId(), "locked");
             return Result.failure(new AuthenticationFailure.AccountLocked());
         }
         if (!passwordUnchangedSinceChecked(account)) {
@@ -141,6 +152,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
             account.changePassword(passwordHasher.hash(command.rawPassword()));
             accounts.save(account);
         }
+        audit(account.getId(), "account.logged-in", Map.of("method", "password"));
         return Result.success(startSession(account, command.client()));
     }
 
@@ -158,8 +170,10 @@ public class DefaultAuthenticationService implements AuthenticationService {
             return Result.failure(new AuthenticationFailure.InvalidOrExpiredCode());
         }
         if (account.get().isLocked()) {
+            auditFailedLogin(accountId, "locked");
             return Result.failure(new AuthenticationFailure.AccountLocked());
         }
+        audit(accountId, "account.logged-in", Map.of("method", "otp"));
         return Result.success(startSession(account.get(), client));
     }
 
@@ -173,6 +187,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         Account account = Account.signUpWithMobileNumber(number, displayName, now);
         accounts.saveAndFlush(account);
         events.publish(AccountRegistered.of(new AccountId(account.getId()), null, account.getDisplayName(), now));
+        audit(account.getId(), "account.registered", Map.of("method", "mobile-number"));
         return startSession(account, client);
     }
 
@@ -189,13 +204,13 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
         RefreshTokenRecord presented = found.get();
         if (presented.isRevoked()) {
-//            endSession(presented.getAccountId(), presented.getSessionId());
-//            return Result.failure(reuseDetected(presented));
             // A revoked token from a session that already ended (logout, logout-all, earlier reuse) is only stale.
             // From a live session it means someone else has used it, so the whole session is ended.
-            return endSession(presented.getAccountId(), presented.getSessionId())
-                    ? Result.failure(reuseDetected(presented))
-                    : Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
+            if (!endSession(presented.getAccountId(), presented.getSessionId())) {
+                return Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
+            }
+            auditReuse(presented);
+            return Result.failure(reuseDetected(presented));
         }
         if (presented.isExpired(clock.instant()) || !sessions.isActive(presented.getSessionId())) {
             return Result.failure(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
@@ -210,7 +225,9 @@ public class DefaultAuthenticationService implements AuthenticationService {
 
     @Override
     public void logout(AccountId accountId, SessionId sessionId) {
-        endSession(accountId.value(), sessionId.value());
+        if (endSession(accountId.value(), sessionId.value())) {
+            audit(accountId.value(), "account.logged-out", Map.of("sessionId", sessionId.value().toString()));
+        }
     }
 
     @Override
@@ -220,6 +237,10 @@ public class DefaultAuthenticationService implements AuthenticationService {
         refreshTokens.revokeAllForAccount(accountId.value());
         List<UUID> ended = sessions.findIdsRevokedAt(accountId.value(), now);
         afterCommit(() -> ended.forEach(sessionCache::rememberEnded));
+        if (revoked > 0) {
+            events.publish(AuditRecorded.of("account.sessions-ended", AuditTarget.of("account", accountId.value()),
+                    Map.of("count", String.valueOf(revoked)), now));
+        }
         return Result.success(revoked);
     }
 
@@ -264,10 +285,10 @@ public class DefaultAuthenticationService implements AuthenticationService {
     }
 
     /**
-     +     * The failed insert has already marked the transaction for rollback. Marking it here as well makes the
-     +     * commit roll back quietly instead of throwing UnexpectedRollbackException, so the caller still gets the
-     +     * EmailAlreadyRegistered result. Unit tests call the service without a transaction.
-     +     */
+     * The failed insert has already marked the transaction for rollback. Marking it here as well makes the
+     * commit roll back quietly instead of throwing UnexpectedRollbackException, so the caller still gets the
+     * EmailAlreadyRegistered result. Unit tests call the service without a transaction.
+     */
     private static void rollBackCurrentTransaction() {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
@@ -326,6 +347,24 @@ public class DefaultAuthenticationService implements AuthenticationService {
         });
     }
 
+    private void audit(UUID accountId, String action, Map<String, String> details) {
+        events.publish(AuditRecorded.byAccount(accountId, action, AuditTarget.of("account", accountId), details,
+                clock.instant()));
+    }
+
+    /** Done by the app, which ended the session; the request carries the IP of whoever presented the old token. */
+    /** Whoever tried may not be the account's owner, so the actor is left to the request: no one is signed in. */
+    private void auditFailedLogin(UUID accountId, String reason) {
+        events.publish(AuditRecorded.of("account.login-failed", AuditTarget.of("account", accountId),
+                Map.of("reason", reason), clock.instant()));
+    }
+
+    private void auditReuse(RefreshTokenRecord presented) {
+        events.publish(AuditRecorded.of("account.refresh-token-reused",
+                AuditTarget.of("account", presented.getAccountId()),
+                Map.of("sessionId", presented.getSessionId().toString()), clock.instant()));
+    }
+
     private static AuthenticationFailure reuseDetected(RefreshTokenRecord presented) {
         return new AuthenticationFailure.RefreshTokenReuseDetected(new AccountId(presented.getAccountId()));
     }
@@ -338,7 +377,9 @@ public class DefaultAuthenticationService implements AuthenticationService {
         RefreshTokenRecord rotated = RefreshTokenRecord.rotateFrom(
                 presented, tokenIssuer.hashRefreshToken(rawRefreshToken), now, refreshExpiresAt);
         if (refreshTokens.markReplaced(presented.getId(), rotated.getId()) != 1) {
-            endSession(presented.getAccountId(), presented.getSessionId());
+            if (endSession(presented.getAccountId(), presented.getSessionId())) {
+                auditReuse(presented);
+            }
             return Result.failure(reuseDetected(presented));
         }
         presented.markReplacedBy(rotated.getId());

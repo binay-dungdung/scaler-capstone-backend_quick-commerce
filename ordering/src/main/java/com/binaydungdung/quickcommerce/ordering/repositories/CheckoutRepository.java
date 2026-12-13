@@ -30,6 +30,14 @@ public interface CheckoutRepository extends JpaRepository<Checkout, UUID> {
     @Query("select c from Checkout c where c.id = :id and c.accountId = :accountId")
     Optional<Checkout> lockByIdAndAccountId(@Param("id") UUID id, @Param("accountId") UUID accountId);
 
+    /** Like OrderRepository.eraseAddresses, for the account's checkouts. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            UPDATE ordering.checkouts
+            SET address_text = :text, latitude = round(latitude::numeric, 2), longitude = round(longitude::numeric, 2)
+            WHERE account_id = :accountId""")
+    int eraseAddresses(@Param("accountId") UUID accountId, @Param("text") String text);
+
     /**
      * Deletes up to {@code limit} checkouts created before the cutoff, with their items. Checkouts that a request is
      * working on are locked, so they are skipped instead of waited on.

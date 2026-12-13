@@ -14,6 +14,9 @@ import com.binaydungdung.quickcommerce.identity.otp.services.OtpCodes;
 import com.binaydungdung.quickcommerce.identity.registration.services.DefaultRegistrationService;
 import com.binaydungdung.quickcommerce.notification.api.EmailMessage;
 import com.binaydungdung.quickcommerce.notification.api.EmailOutbox;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.notification.api.SmsMessage;
 import com.binaydungdung.quickcommerce.notification.api.SmsService;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
@@ -23,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -32,7 +36,8 @@ import java.util.stream.Stream;
  * rows in order of id, then the code rows. So two accounts verifying the same number, or each other's numbers, or a
  * sign up with the number, never deadlock and never both get it. A login code belongs to the number, so it needs no
  * change when the number moves: it logs in to whichever account holds the number when it is used. Every change is
- * emailed to the account it happened to, in the same transaction, when the account has an email.
+ * emailed to the account it happened to, in the same transaction, when the account has an email, and written to the
+ * audit log.
  */
 @Service
 @Transactional
@@ -42,15 +47,18 @@ public class DefaultMobileNumberService implements MobileNumberService {
     private final OtpCodes otpCodes;
     private final SmsService sms;
     private final EmailOutbox emailOutbox;
+    private final DomainEventPublisher events;
     private final Clock clock;
     private final OtpProperties properties;
 
     public DefaultMobileNumberService(AccountRepository accounts, OtpCodes otpCodes, SmsService sms,
-                                      EmailOutbox emailOutbox, Clock clock, OtpProperties properties) {
+                                      EmailOutbox emailOutbox, DomainEventPublisher events, Clock clock,
+                                      OtpProperties properties) {
         this.accounts = accounts;
         this.otpCodes = otpCodes;
         this.sms = sms;
         this.emailOutbox = emailOutbox;
+        this.events = events;
         this.clock = clock;
         this.properties = properties;
     }
@@ -100,6 +108,13 @@ public class DefaultMobileNumberService implements MobileNumberService {
         if (changed && account.hasEmail()) {
             emailOutbox.add(numberAddedEmail(account.getEmail(), number));
         }
+        if (changed) {
+            audit(accountId, "account.mobile-number-verified", holder
+                    .map(h -> Map.of("takenFromAccount", h.getId().toString()))
+                    .orElse(Map.of()));
+            holder.ifPresent(h -> audit(h.getId(), "account.mobile-number-removed",
+                    Map.of("movedToAccount", accountId.toString())));
+        }
         return Result.success(DefaultAccountService.details(account));
     }
 
@@ -119,7 +134,13 @@ public class DefaultMobileNumberService implements MobileNumberService {
         account.get().removeMobileNumber();
         accounts.save(account.get());
         emailOutbox.add(numberRemovedEmail(account.get().getEmail(), removed));
+        audit(accountId.value(), "account.mobile-number-removed", Map.of());
         return Result.success(true);
+    }
+
+    /** Done by whoever made the request: the account itself. */
+    private void audit(UUID accountId, String action, Map<String, String> details) {
+        events.publish(AuditRecorded.of(action, AuditTarget.of("account", accountId), details, clock.instant()));
     }
 
     /**

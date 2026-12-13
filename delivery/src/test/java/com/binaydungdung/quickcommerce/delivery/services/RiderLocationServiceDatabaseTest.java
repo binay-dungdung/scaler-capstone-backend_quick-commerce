@@ -12,6 +12,7 @@ import com.binaydungdung.quickcommerce.messaging.api.DirectEventPublisher;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
@@ -75,6 +76,8 @@ class RiderLocationServiceDatabaseTest {
     private PlatformTransactionManager transactionManager;
     @MockitoBean
     private DirectEventPublisher publisher;
+    @MockitoBean
+    private DomainEventPublisher events;
     @MockitoBean
     private StoreNetworkService stores;
     @MockitoBean

@@ -27,6 +27,9 @@ import com.binaydungdung.quickcommerce.inventory.api.WriteOffStockCommand;
 import com.binaydungdung.quickcommerce.inventory.configs.InventoryConfiguration;
 import com.binaydungdung.quickcommerce.inventory.models.StockMovement;
 import com.binaydungdung.quickcommerce.inventory.repositories.StockMovementRepository;
+import com.binaydungdung.quickcommerce.shared.audit.AuditActor;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
 import com.binaydungdung.quickcommerce.shared.testing.RecordingEventPublisher;
@@ -51,6 +54,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -128,6 +132,24 @@ class InventoryServiceDatabaseTest {
                 .extracting(StockMovement::getKind, StockMovement::getQuantity, StockMovement::getRecordedBy)
                 .containsExactlyInAnyOrder(tuple(MovementKind.RECEIVED, 10, STAFF.value()),
                         tuple(MovementKind.RECEIVED, 5, STAFF.value()));
+    }
+
+    @Test
+    void receiveStockAndWriteOffStockShouldWriteToAuditLog() {
+        receive(milk, 10);
+        success(inventory.writeOffStock(new WriteOffStockCommand(store, milk, 2, WriteOffReason.EXPIRED, STAFF)));
+        failure(inventory.writeOffStock(new WriteOffStockCommand(store, milk, 50, WriteOffReason.EXPIRED, STAFF)));
+
+        List<AuditRecorded> audited = events.published(AuditRecorded.class).stream()
+                .filter(record -> record.target().equals(AuditTarget.of("store", store.value())))
+                .filter(record -> milk.value().toString().equals(record.details().get("productId")))
+                .toList();
+        assertThat(audited).extracting(AuditRecorded::action, AuditRecorded::actor, AuditRecorded::details)
+                .containsExactly(
+                        tuple("stock.received", AuditActor.account(STAFF.value()),
+                                Map.of("productId", milk.value().toString(), "quantity", "10")),
+                        tuple("stock.written-off", AuditActor.account(STAFF.value()),
+                                Map.of("productId", milk.value().toString(), "quantity", "2", "reason", "EXPIRED")));
     }
 
     @Test

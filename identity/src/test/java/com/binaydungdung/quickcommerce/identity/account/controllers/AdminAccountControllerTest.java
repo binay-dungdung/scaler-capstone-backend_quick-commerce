@@ -1,5 +1,7 @@
 package com.binaydungdung.quickcommerce.identity.account.controllers;
 
+import com.binaydungdung.quickcommerce.identity.api.account.AccountDeletionFailure;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountDeletionService;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountDetails;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountService;
@@ -51,6 +53,8 @@ class AdminAccountControllerTest {
     private MockMvc mockMvc;
     @MockitoBean
     private AccountService accountService;
+    @MockitoBean
+    private AccountDeletionService accountDeletionService;
 
     @Test
     void getAccountShouldReturnRolesSortedWithoutSecrets() throws Exception {
@@ -139,7 +143,38 @@ class AdminAccountControllerTest {
                 .andExpect(jsonPath("$[1].change").value("GRANTED"));
     }
 
+    @Test
+    void deleteAccountShouldReturnEmptiedAccountAndNameCallerAsDeleter() throws Exception {
+        when(accountDeletionService.deleteAccount(BINAY, ADMIN)).thenReturn(Result.success(new AccountDetails(BINAY,
+                null, "Deleted account", null, Set.of(), false, true, CREATED_AT)));
+
+        mockMvc.perform(delete("/api/v1/admin/accounts/{id}", BINAY.value()).principal(CALLER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(BINAY.value().toString()))
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.displayName").value("Deleted account"))
+                .andExpect(jsonPath("$.roles").isEmpty())
+                .andExpect(jsonPath("$.deleted").value(true));
+    }
+
+    @Test
+    void deleteAccountWhenRefusedShouldReturn404Or409() throws Exception {
+        AccountId unknown = AccountId.newId();
+        when(accountDeletionService.deleteAccount(unknown, ADMIN))
+                .thenReturn(Result.failure(new AccountDeletionFailure.AccountNotFound(unknown)));
+        when(accountDeletionService.deleteAccount(BINAY, ADMIN))
+                .thenReturn(Result.failure(new AccountDeletionFailure.PlatformAdmin(BINAY)));
+
+        mockMvc.perform(delete("/api/v1/admin/accounts/{id}", unknown.value()).principal(CALLER))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_NOT_FOUND"));
+        mockMvc.perform(delete("/api/v1/admin/accounts/{id}", BINAY.value()).principal(CALLER))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CANNOT_DELETE_PLATFORM_ADMIN"));
+    }
+
     private static AccountDetails binay(Role... roles) {
-        return new AccountDetails(BINAY, "binay@example.com", "Binay", null, Set.of(roles), false, CREATED_AT);
+        return new AccountDetails(BINAY, "binay@example.com", "Binay", null, Set.of(roles), false, false,
+                CREATED_AT);
     }
 }

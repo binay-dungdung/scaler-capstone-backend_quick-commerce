@@ -15,6 +15,7 @@ import com.binaydungdung.quickcommerce.identity.passwordreset.repositories.Passw
 import com.binaydungdung.quickcommerce.identity.token.services.RandomTokens;
 import com.binaydungdung.quickcommerce.notification.api.EmailMessage;
 import com.binaydungdung.quickcommerce.notification.api.EmailOutbox;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,6 +62,8 @@ class DefaultPasswordResetServiceTest {
     private PasswordHasher passwordHasher;
     @Mock
     private EmailOutbox emailOutbox;
+    @Mock
+    private DomainEventPublisher events;
 
     private DefaultPasswordResetService service;
     private Account account;
@@ -68,7 +71,7 @@ class DefaultPasswordResetServiceTest {
     @BeforeEach
     void setUp() {
         service = new DefaultPasswordResetService(accounts, passwordResets, authenticationService, passwordHasher,
-                emailOutbox, Clock.fixed(NOW, ZoneOffset.UTC),
+                emailOutbox, events, Clock.fixed(NOW, ZoneOffset.UTC),
                 new PasswordResetProperties(LINK_URL, Duration.ofMinutes(30), null));
         account = Account.register("binay@example.com", OLD_HASH, "Binay", NOW.minus(Duration.ofDays(30)));
     }

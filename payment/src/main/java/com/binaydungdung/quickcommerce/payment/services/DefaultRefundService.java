@@ -18,6 +18,8 @@ import com.binaydungdung.quickcommerce.payment.gateways.RefundReference;
 import com.binaydungdung.quickcommerce.payment.models.Payment;
 import com.binaydungdung.quickcommerce.payment.models.Refund;
 import com.binaydungdung.quickcommerce.payment.repositories.RefundRepository;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
@@ -133,9 +135,13 @@ public class DefaultRefundService implements RefundService {
         if (refund.getStatus() != RefundStatus.FAILED) {
             return Result.failure(new RetryRefundFailure.NotFailed(refundId, refund.getStatus()));
         }
-        refund.sendAgain(clock.instant());
+        Instant now = clock.instant();
+        refund.sendAgain(now);
         log.info("Refund {} of payment {} is sent again as round {}", refund.getId(), refund.getPaymentId(),
                 refund.getRound());
+        events.publish(AuditRecorded.of("refund.retry-requested", AuditTarget.of("refund", refund.getId()),
+                Map.of("paymentId", refund.getPaymentId().toString(), "round", String.valueOf(refund.getRound())),
+                now));
         return Result.success(details(refund));
     }
 

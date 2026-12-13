@@ -13,6 +13,9 @@ import com.binaydungdung.quickcommerce.identity.api.account.RoleChangeDetails;
 import com.binaydungdung.quickcommerce.identity.api.account.RoleChangeFailure;
 import com.binaydungdung.quickcommerce.identity.api.account.RoleListener;
 import com.binaydungdung.quickcommerce.identity.api.login.AuthenticationService;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,12 +28,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
  * A role change locks the account row first, the same lock a login takes, so a login running at the same time either
  * sees the change or starts its session before it, and in that case the session is ended with the others when a role
- * is taken away. The history row is saved in the same transaction as the change.
+ * is taken away. The history row and the audit record are saved in the same transaction as the change.
  */
 @Service
 @Transactional(readOnly = true)
@@ -42,16 +46,18 @@ public class DefaultAccountService implements AccountService {
     private final RoleChangeRepository roleChanges;
     private final AuthenticationService authenticationService;
     private final ObjectProvider<RoleListener> roleListeners;
+    private final DomainEventPublisher events;
     private final Clock clock;
 
     public DefaultAccountService(AccountRepository accounts, RoleChangeRepository roleChanges,
                                  AuthenticationService authenticationService,
                                  ObjectProvider<RoleListener> roleListeners,
-                                 Clock clock) {
+                                 DomainEventPublisher events, Clock clock) {
         this.accounts = accounts;
         this.roleChanges = roleChanges;
         this.authenticationService = authenticationService;
         this.roleListeners = roleListeners;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -72,12 +78,13 @@ public class DefaultAccountService implements AccountService {
     @Transactional
     public Result<AccountDetails, RoleChangeFailure> grantRole(ChangeRoleCommand command) {
         Account account = lockAndLoad(command.accountId()).orElse(null);
-        if (account == null) {
+        if (account == null || account.isDeleted()) {
             return Result.failure(new RoleChangeFailure.AccountNotFound(command.accountId()));
         }
         if (account.grantRole(command.role())) {
-            roleChanges.save(RoleChange.granted(account.getId(), command.role(), command.changedBy().value(),
-                    clock.instant()));
+            Instant now = clock.instant();
+            roleChanges.save(RoleChange.granted(account.getId(), command.role(), command.changedBy().value(), now));
+            audit(command, "account.role-granted", now);
             log.info("Account {} was given {} by {}", account.getId(), command.role(), command.changedBy().value());
         }
         return Result.success(details(account));
@@ -98,6 +105,7 @@ public class DefaultAccountService implements AccountService {
         }
         Instant now = clock.instant();
         roleChanges.save(RoleChange.revoked(account.getId(), command.role(), command.changedBy().value(), now));
+        audit(command, "account.role-revoked", now);
         AccountDetails changed = details(account);
         accounts.flush();
         authenticationService.revokeAllSessions(command.accountId());
@@ -125,6 +133,11 @@ public class DefaultAccountService implements AccountService {
         return accounts.findById(accountId.value()).map(account -> account.hasRole(role)).orElse(false);
     }
 
+    private void audit(ChangeRoleCommand command, String action, Instant now) {
+        events.publish(AuditRecorded.byAccount(command.changedBy().value(), action,
+                AuditTarget.of("account", command.accountId().value()), Map.of("role", command.role().name()), now));
+    }
+
     /** The row is locked before it is read, so the roles read are the ones stored now. */
     private Optional<Account> lockAndLoad(AccountId accountId) {
         if (accounts.lockById(accountId.value()).isEmpty()) {
@@ -135,6 +148,7 @@ public class DefaultAccountService implements AccountService {
 
     public static AccountDetails details(Account account) {
         return new AccountDetails(new AccountId(account.getId()), account.getEmail(), account.getDisplayName(),
-                account.getMobileNumber(), account.getRoles(), account.isLocked(), account.getCreatedAt());
+                account.getMobileNumber(), account.getRoles(), account.isLocked(), account.isDeleted(),
+                account.getCreatedAt());
     }
 }

@@ -10,6 +10,9 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChanged;
 import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.ordering.api.StatusChangeSource;
 import com.binaydungdung.quickcommerce.ordering.repositories.OrderRepository;
+import com.binaydungdung.quickcommerce.shared.audit.AuditActor;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import org.junit.jupiter.api.Test;
@@ -18,6 +21,7 @@ import org.mockito.ArgumentCaptor;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -101,6 +105,35 @@ class OrderEventPublisherTest {
     }
 
     @Test
+    void orderStatusChangedWhenStaffMovesOrderShouldWriteToAuditLog() {
+        when(orders.findAccountId(ORDER.value())).thenReturn(Optional.of(BINAY.value()));
+
+        publisher.orderStatusChanged(order(OrderStatus.PICKING,
+                new OrderStatusChange(OrderStatus.CONFIRMED, NOW, StatusChangeSource.CUSTOMER, BINAY),
+                new OrderStatusChange(OrderStatus.PICKING, NOW.plusSeconds(90), StatusChangeSource.STORE, STAFF)));
+
+        AuditRecorded record = audited();
+        assertThat(record.action()).isEqualTo("order.status-changed");
+        assertThat(record.actor()).isEqualTo(AuditActor.account(STAFF.value()));
+        assertThat(record.target()).isEqualTo(AuditTarget.of("order", ORDER.value()));
+        assertThat(record.details()).isEqualTo(Map.of("from", "CONFIRMED", "to", "PICKING", "source", "STORE"));
+        assertThat(record.occurredAt()).isEqualTo(NOW.plusSeconds(90));
+    }
+
+    @Test
+    void orderStatusChangedWhenPlacedOrMovedByPaymentShouldNotWriteToAuditLog() {
+        when(orders.findAccountId(ORDER.value())).thenReturn(Optional.of(BINAY.value()));
+        OrderStatusChange placed = new OrderStatusChange(OrderStatus.PAYMENT_PENDING, NOW,
+                StatusChangeSource.CUSTOMER, BINAY);
+
+        publisher.orderStatusChanged(order(OrderStatus.PAYMENT_PENDING, placed));
+        publisher.orderStatusChanged(order(OrderStatus.CONFIRMED, placed,
+                new OrderStatusChange(OrderStatus.CONFIRMED, NOW.plusSeconds(30), StatusChangeSource.PAYMENT, null)));
+
+        verify(events, never()).publish(any(AuditRecorded.class));
+    }
+
+    @Test
     void orderStatusChangedWhenOrderCannotBeFoundShouldThrowException() {
         when(orders.findAccountId(ORDER.value())).thenReturn(Optional.empty());
         OrderDetails order = new OrderDetails(ORDER, STORE, OrderStatus.CONFIRMED, List.of(), rupees("56"),
@@ -109,6 +142,17 @@ class OrderEventPublisherTest {
 
         assertThatThrownBy(() -> publisher.orderStatusChanged(order)).isInstanceOf(IllegalStateException.class);
         verify(events, never()).publish(any());
+    }
+
+    private static OrderDetails order(OrderStatus status, OrderStatusChange... history) {
+        return new OrderDetails(ORDER, STORE, status, List.of(), rupees("56"), PaymentMethod.ONLINE, HOME, NOW, null,
+                List.of(history), null);
+    }
+
+    private AuditRecorded audited() {
+        ArgumentCaptor<AuditRecorded> record = ArgumentCaptor.forClass(AuditRecorded.class);
+        verify(events).publish(record.capture());
+        return record.getValue();
     }
 
     private OrderStatusChanged published() {

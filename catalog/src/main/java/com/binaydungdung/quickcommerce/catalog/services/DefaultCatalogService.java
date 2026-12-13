@@ -18,6 +18,8 @@ import com.binaydungdung.quickcommerce.catalog.models.Category;
 import com.binaydungdung.quickcommerce.catalog.models.Product;
 import com.binaydungdung.quickcommerce.catalog.repositories.CategoryRepository;
 import com.binaydungdung.quickcommerce.catalog.repositories.ProductRepository;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import org.hibernate.exception.ConstraintViolationException;
@@ -96,6 +98,11 @@ public class DefaultCatalogService implements CatalogService {
             return Result.failure(new AddCategoryFailure.NameTaken(name));
         }
         log.info("Added category {}", category.getId());
+        Map<String, String> details = new HashMap<>();
+        details.put("name", category.getName());
+        details.put("parentId", category.getParentId() == null ? null : category.getParentId().toString());
+        events.publish(AuditRecorded.of("category.added", AuditTarget.of("category", category.getId()), details,
+                category.getCreatedAt()));
         return Result.success(details(category));
     }
 
@@ -113,6 +120,9 @@ public class DefaultCatalogService implements CatalogService {
                 category.get(), command.mrp(), command.price(), command.maxPerOrder(), clock.instant());
         products.save(product);
         events.publish(changed(product, category.get(), parentOf(category.get())));
+        events.publish(AuditRecorded.of("product.added", AuditTarget.of("product", product.getId()),
+                Map.of("name", product.getName(), "categoryId", product.getCategoryId().toString()),
+                product.getCreatedAt()));
         log.info("Added product {} to category {}", product.getId(), product.getCategoryId());
         return Result.success(details(product));
     }

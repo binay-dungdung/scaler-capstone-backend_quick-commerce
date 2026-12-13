@@ -32,10 +32,10 @@ public interface AccountRepository extends JpaRepository<Account, UUID> {
     int lockMobileNumber(@Param("number") String number);
 
     /**
-     +     * Locks the account row until the transaction ends, so two logins of the same account run one after the other
-     +     * and both see each other's session. NO KEY UPDATE still lets other transactions insert rows that point at the
-     +     * account, such as a refresh token from another device.
-     +     */
+     * Locks the account row until the transaction ends, so two logins of the same account run one after the other
+     * and both see each other's session. NO KEY UPDATE still lets other transactions insert rows that point at the
+     * account, such as a refresh token from another device.
+     */
     @Query(nativeQuery = true, value = "SELECT id FROM identity.accounts WHERE id = :id FOR NO KEY UPDATE")
     Optional<UUID> lockById(@Param("id") UUID id);
 

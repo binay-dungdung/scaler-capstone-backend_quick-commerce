@@ -74,6 +74,11 @@
             <artifactId>search</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>com.binaydungdung.quickcommerce</groupId>
+            <artifactId>audit</artifactId>
+            <version>${project.version}</version>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>

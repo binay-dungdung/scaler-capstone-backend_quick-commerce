@@ -8,13 +8,16 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
-/** Roles are sorted by name, so the answer does not change between calls. */
+/**
+ * Roles are sorted by name, so the answer does not change between calls. A deleted account has no email, number or
+ * roles, and deleted is true.
+ */
 public record AccountResponse(UUID id, String email, String displayName, String mobileNumber, List<Role> roles,
-                              boolean locked, Instant createdAt) {
+                              boolean locked, boolean deleted, Instant createdAt) {
 
     public static AccountResponse of(AccountDetails account) {
         return new AccountResponse(account.id().value(), account.email(), account.displayName(),
                 account.mobileNumber(), account.roles().stream().sorted(Comparator.comparing(Role::name)).toList(),
-                account.locked(), account.createdAt());
+                account.locked(), account.deleted(), account.createdAt());
     }
 }

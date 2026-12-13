@@ -31,6 +31,8 @@ import com.binaydungdung.quickcommerce.inventory.models.StockMovement;
 import com.binaydungdung.quickcommerce.inventory.repositories.ReservationRepository;
 import com.binaydungdung.quickcommerce.inventory.repositories.StockMovementRepository;
 import com.binaydungdung.quickcommerce.inventory.repositories.StockRepository;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
@@ -113,6 +115,9 @@ public class DefaultInventoryService implements InventoryService {
                 command.recordedBy().value(), now));
         log.info("Received {} units of product {} at store {}, recorded by {}", command.quantity(), productId,
                 storeId, command.recordedBy().value());
+        events.publish(AuditRecorded.byAccount(command.recordedBy().value(), "stock.received",
+                AuditTarget.of("store", storeId), Map.of("productId", productId.toString(),
+                        "quantity", String.valueOf(command.quantity())), now));
         return Result.success(level(afterChange(storeId, productId, command.quantity(), now)));
     }
 
@@ -129,6 +134,9 @@ public class DefaultInventoryService implements InventoryService {
                 command.recordedBy().value(), now));
         log.info("Wrote off {} units of product {} at store {} as {}, recorded by {}", command.quantity(), productId,
                 storeId, command.reason(), command.recordedBy().value());
+        events.publish(AuditRecorded.byAccount(command.recordedBy().value(), "stock.written-off",
+                AuditTarget.of("store", storeId), Map.of("productId", productId.toString(),
+                        "quantity", String.valueOf(command.quantity()), "reason", command.reason().name()), now));
         return Result.success(level(afterChange(storeId, productId, -command.quantity(), now)));
     }
 

@@ -8,6 +8,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -90,4 +91,24 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     /** Oldest first, the order in which the store works through them. */
     Slice<Order> findByStoreIdAndStatusOrderByPlacedAtAscIdAsc(UUID storeId, OrderStatus status, Pageable pageable);
+
+    /** True while the customer has an order that is neither delivered nor cancelled. */
+    @Query("""
+            select count(o) > 0 from Order o
+            where o.accountId = :accountId
+              and o.status not in (com.binaydungdung.quickcommerce.ordering.api.OrderStatus.DELIVERED,
+                                   com.binaydungdung.quickcommerce.ordering.api.OrderStatus.CANCELLED)""")
+    boolean hasOpenOrders(@Param("accountId") UUID accountId);
+
+    /**
+     * Replaces the delivery address of every order of the account with the text given, and rounds its location to two
+     * decimal places, about a kilometre, so the order still counts towards the area it went to but no longer leads to
+     * a home.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            UPDATE ordering.orders
+            SET address_text = :text, latitude = round(latitude::numeric, 2), longitude = round(longitude::numeric, 2)
+            WHERE account_id = :accountId""")
+    int eraseAddresses(@Param("accountId") UUID accountId, @Param("text") String text);
 }

@@ -3,6 +3,9 @@ package com.binaydungdung.quickcommerce.storenetwork.services;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountService;
 import com.binaydungdung.quickcommerce.identity.api.account.Role;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.AssignOperatorFailure;
 import com.binaydungdung.quickcommerce.storenetwork.api.DarkStoreDetails;
@@ -20,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -35,13 +39,15 @@ public class DefaultStoreOperatorService implements StoreOperatorService {
     private final StoreOperatorRepository operators;
     private final DarkStoreRepository darkStores;
     private final AccountService accountService;
+    private final DomainEventPublisher events;
     private final Clock clock;
 
     public DefaultStoreOperatorService(StoreOperatorRepository operators, DarkStoreRepository darkStores,
-                                       AccountService accountService, Clock clock) {
+                                       AccountService accountService, DomainEventPublisher events, Clock clock) {
         this.operators = operators;
         this.darkStores = darkStores;
         this.accountService = accountService;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -61,6 +67,9 @@ public class DefaultStoreOperatorService implements StoreOperatorService {
                 operator.getAssignedBy(), operator.getAssignedAt()) == 1) {
             log.info("Account {} now runs store {}, assigned by {}", accountId.value(), storeId.value(),
                     assignedBy.value());
+            events.publish(AuditRecorded.byAccount(assignedBy.value(), "store.operator-added",
+                    AuditTarget.of("store", storeId.value()), Map.of("accountId", accountId.value().toString()),
+                    operator.getAssignedAt()));
         }
         return Result.success(operators.findByStoreIdAndAccountId(storeId.value(), accountId.value())
                 .map(DefaultStoreOperatorService::details)
@@ -73,6 +82,8 @@ public class DefaultStoreOperatorService implements StoreOperatorService {
         boolean removed = operators.deleteByStoreIdAndAccountId(storeId.value(), accountId.value()) == 1;
         if (removed) {
             log.info("Account {} no longer runs store {}", accountId.value(), storeId.value());
+            events.publish(AuditRecorded.of("store.operator-removed", AuditTarget.of("store", storeId.value()),
+                    Map.of("accountId", accountId.value().toString()), clock.instant()));
         }
         return removed;
     }

@@ -20,6 +20,7 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
@@ -97,6 +98,8 @@ class DeliveryServiceDatabaseTest {
     private JdbcTemplate jdbc;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @MockitoBean
+    private DomainEventPublisher events;
     @MockitoBean
     private StoreNetworkService stores;
     @MockitoBean

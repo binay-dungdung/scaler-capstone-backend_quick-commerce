@@ -79,7 +79,7 @@ class MobileNumberControllerTest {
     void verifyMobileNumberWhenCodeIsRightShouldReturnAccountWithNumber() throws Exception {
         when(mobileNumberService.verifyMobileNumber(new VerifyMobileNumberCommand(BINAY, NUMBER, "041977")))
                 .thenReturn(Result.success(new AccountDetails(BINAY, "binay@example.com", "Binay", NUMBER.value(),
-                        Set.of(Role.CUSTOMER), false, Instant.parse("2026-12-01T10:00:00Z"))));
+                        Set.of(Role.CUSTOMER), false, false, Instant.parse("2026-12-01T10:00:00Z"))));
 
         mockMvc.perform(json(put("/api/v1/accounts/me/mobile-number"), VERIFY_BODY).principal(CALLER))
                 .andExpect(status().isOk())

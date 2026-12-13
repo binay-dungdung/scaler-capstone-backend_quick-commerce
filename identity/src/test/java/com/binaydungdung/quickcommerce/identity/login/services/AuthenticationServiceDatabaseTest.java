@@ -14,6 +14,9 @@ import com.binaydungdung.quickcommerce.identity.api.registration.AccountRegister
 import com.binaydungdung.quickcommerce.identity.api.registration.RegisterAccountCommand;
 import com.binaydungdung.quickcommerce.identity.password.models.PasswordHash;
 import com.binaydungdung.quickcommerce.identity.token.services.TokenIssuer;
+import com.binaydungdung.quickcommerce.shared.audit.AuditActor;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEvent;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
@@ -136,7 +139,28 @@ class AuthenticationServiceDatabaseTest {
         assertThat(count("identity.accounts")).isOne();
         assertThat(count("identity.sessions")).isOne();
         assertThat(count("identity.refresh_tokens")).isOne();
-        assertThat(events.published()).singleElement().isInstanceOf(AccountRegistered.class);
+        assertThat(events.published()).hasSize(2);
+        assertThat(events.published().get(0)).isInstanceOf(AccountRegistered.class);
+        assertThat(audited()).containsExactly("account.registered");
+    }
+
+    @Test
+    void loginShouldWriteSuccessAndFailureOfExistingAccountToAuditLog() {
+        successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
+        events.clear();
+
+        service.login(new LoginCommand("binay@example.com", "wrong-password", PHONE));
+        service.login(new LoginCommand("someone-else@example.com", "long-enough", PHONE));
+        successOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
+
+        assertThat(audited()).containsExactly("account.login-failed", "account.logged-in");
+        List<AuditRecorded> records = events.published().stream().map(AuditRecorded.class::cast).toList();
+        UUID accountId = accounts.findByEmail("binay@example.com").orElseThrow().getId();
+        assertThat(records).extracting(AuditRecorded::target).containsOnly(AuditTarget.of("account", accountId));
+        assertThat(records.get(0).actor()).isEqualTo(AuditActor.system());
+        assertThat(records.get(1).actor()).isEqualTo(AuditActor.account(accountId));
+        assertThat(records.get(0).details()).isEqualTo(Map.of("reason", "wrong-password"));
+        assertThat(records.get(1).details()).isEqualTo(Map.of("method", "password"));
     }
 
     @Test
@@ -343,6 +367,13 @@ class AuthenticationServiceDatabaseTest {
         RecordingEventPublisher events() {
             return new RecordingEventPublisher();
         }
+    }
+
+    private List<String> audited() {
+        return events.published().stream()
+                .filter(AuditRecorded.class::isInstance)
+                .map(event -> ((AuditRecorded) event).action())
+                .toList();
     }
 
     static class RecordingEventPublisher implements DomainEventPublisher {

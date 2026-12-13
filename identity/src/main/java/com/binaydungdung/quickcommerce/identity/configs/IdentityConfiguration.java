@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.identity.configs;
 
+import com.binaydungdung.quickcommerce.identity.account.configs.AccountDeletionProperties;
 import com.binaydungdung.quickcommerce.identity.api.login.AuthenticationService;
 import com.binaydungdung.quickcommerce.identity.login.configs.SessionCacheProperties;
 import com.binaydungdung.quickcommerce.identity.login.configs.SessionProperties;
@@ -45,7 +46,8 @@ import java.util.List;
     SessionProperties.class,
     RegistrationProperties.class,
     PasswordResetProperties.class,
-    OtpProperties.class
+    OtpProperties.class,
+    AccountDeletionProperties.class
 })
 public class IdentityConfiguration {
 

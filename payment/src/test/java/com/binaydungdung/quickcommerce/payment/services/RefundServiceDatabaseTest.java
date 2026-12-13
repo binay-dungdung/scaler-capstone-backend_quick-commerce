@@ -21,6 +21,8 @@ import com.binaydungdung.quickcommerce.payment.gateways.GatewayRefund;
 import com.binaydungdung.quickcommerce.payment.gateways.GatewayUnavailableException;
 import com.binaydungdung.quickcommerce.payment.gateways.PaymentGateway;
 import com.binaydungdung.quickcommerce.payment.gateways.RefundReference;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEvent;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
@@ -46,6 +48,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -272,6 +275,12 @@ class RefundServiceDatabaseTest {
         refundSender.sendDue();
         assertThat(find(refund.id()).gatewayRefundId()).isEqualTo("rfnd_2");
         verify(gateway).refund(anyString(), any(), eq(new RefundReference(refund.id(), 2)));
+        assertThat(published(AuditRecorded.class)).singleElement().satisfies(record -> {
+            assertThat(record.action()).isEqualTo("refund.retry-requested");
+            assertThat(record.target()).isEqualTo(AuditTarget.of("refund", refund.id().value()));
+            assertThat(record.details())
+                    .isEqualTo(Map.of("paymentId", refund.paymentId().value().toString(), "round", "2"));
+        });
     }
 
     @Test
@@ -410,9 +419,12 @@ class RefundServiceDatabaseTest {
 
     /** The RefundCompleted events published so far in this test, in order. */
     private List<RefundCompleted> refundsCompleted() {
+        return published(RefundCompleted.class);
+    }
+
+    private <T extends DomainEvent> List<T> published(Class<T> type) {
         ArgumentCaptor<DomainEvent> published = ArgumentCaptor.forClass(DomainEvent.class);
         verify(events, atLeast(0)).publish(published.capture());
-        return published.getAllValues().stream().filter(RefundCompleted.class::isInstance)
-                .map(RefundCompleted.class::cast).toList();
+        return published.getAllValues().stream().filter(type::isInstance).map(type::cast).toList();
     }
 }

@@ -1,5 +1,8 @@
 package com.binaydungdung.quickcommerce.storenetwork.services;
 
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.AddDarkStoreCommand;
@@ -19,6 +22,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -35,10 +39,12 @@ public class DefaultStoreNetworkService implements StoreNetworkService {
     private static final Logger log = LoggerFactory.getLogger(DefaultStoreNetworkService.class);
 
     private final DarkStoreRepository darkStores;
+    private final DomainEventPublisher events;
     private final Clock clock;
 
-    public DefaultStoreNetworkService(DarkStoreRepository darkStores, Clock clock) {
+    public DefaultStoreNetworkService(DarkStoreRepository darkStores, DomainEventPublisher events, Clock clock) {
         this.darkStores = darkStores;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -49,6 +55,8 @@ public class DefaultStoreNetworkService implements StoreNetworkService {
                 command.serviceRadiusMeters(), command.timeZone(), command.openingHours(), clock.instant());
         darkStores.save(store);
         log.info("Added dark store {} with a service radius of {} m", store.getId(), store.getServiceRadiusMeters());
+        events.publish(AuditRecorded.of("store.added", AuditTarget.of("store", store.getId()),
+                Map.of("name", store.getName()), store.getCreatedAt()));
         return details(store);
     }
 

@@ -9,12 +9,17 @@ import com.binaydungdung.quickcommerce.delivery.api.RiderDetails;
 import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
 import com.binaydungdung.quickcommerce.delivery.configs.DeliveryConfiguration;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountDeletionBlocker;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountService;
 import com.binaydungdung.quickcommerce.identity.api.account.Role;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
+import com.binaydungdung.quickcommerce.shared.audit.AuditActor;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
@@ -25,6 +30,7 @@ import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -41,22 +47,29 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * The rider service and the role listener on a real database, each call in its own transaction as in the app, with
+ * The rider service, the role listener and the account deletion listener on a real database, each call in its own transaction as in the app, with
  * the identity, store and ordering modules' services mocked.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({DefaultRiderService.class, DefaultDeliveryService.class, DefaultDeliveryEstimator.class,
-        RiderRoleListener.class, DeliveryOrderListener.class, DeliveryConfiguration.class})
+        RiderRoleListener.class, RiderAccountDeletionListener.class, DeliveryOrderListener.class,
+        DeliveryConfiguration.class})
 class RiderServiceDatabaseTest {
 
     private static final AccountId OPERATOR = new AccountId(UUID.fromString("4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01"));
@@ -67,6 +80,8 @@ class RiderServiceDatabaseTest {
     private DeliveryService deliveries;
     @Autowired
     private RiderRoleListener roleListener;
+    @Autowired
+    private RiderAccountDeletionListener deletionListener;
     @Autowired
     private DeliveryOrderListener orderListener;
     @Autowired
@@ -81,6 +96,8 @@ class RiderServiceDatabaseTest {
     private AccountService accountService;
     @MockitoBean
     private OrderService orders;
+    @MockitoBean
+    private DomainEventPublisher events;
 
     private final AccountId binay = AccountId.newId();
     private final StoreId koramangala = new StoreId(UUID.randomUUID());
@@ -253,6 +270,64 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
+    void addRiderAndRemoveRiderShouldWriteToAuditLog() {
+        success(service.addRider(koramangala, binay, OPERATOR));
+        success(service.addRider(koramangala, binay, OPERATOR));
+        service.removeRider(koramangala, binay);
+        service.removeRider(koramangala, binay);
+
+        ArgumentCaptor<AuditRecorded> audited = ArgumentCaptor.forClass(AuditRecorded.class);
+        verify(events, atLeastOnce()).publish(audited.capture());
+        assertThat(audited.getAllValues()).hasSize(2);
+        assertThat(audited.getAllValues().get(0)).satisfies(record -> {
+            assertThat(record.action()).isEqualTo("rider.added");
+            assertThat(record.actor()).isEqualTo(AuditActor.account(OPERATOR.value()));
+            assertThat(record.target()).isEqualTo(AuditTarget.of("account", binay.value()));
+            assertThat(record.details()).isEqualTo(Map.of("storeId", koramangala.value().toString()));
+        });
+        assertThat(audited.getAllValues().get(1)).satisfies(record -> {
+            assertThat(record.action()).isEqualTo("rider.removed");
+            assertThat(record.actor()).isEqualTo(AuditActor.system());
+            assertThat(record.target()).isEqualTo(AuditTarget.of("account", binay.value()));
+        });
+    }
+
+    @Test
+    void addRiderWhenRefusedShouldNotWriteToAuditLog() {
+        failure(service.addRider(koramangala, AccountId.newId(), OPERATOR));
+
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void checkDeletionWhenAccountIsNotRiderShouldAllowDeletion() {
+        assertThat(inTransaction(() -> deletionListener.checkDeletion(binay))).isEmpty();
+    }
+
+    @Test
+    void checkDeletionWhenOrderIsOnlyAssignedShouldAllowDeletion() {
+        success(service.addRider(koramangala, binay, OPERATOR));
+        service.startShift(binay);
+        pack(koramangala);
+
+        assertThat(inTransaction(() -> deletionListener.checkDeletion(binay))).isEmpty();
+    }
+
+    @Test
+    void checkDeletionWhenRiderPickedUpOrderShouldRefuse() {
+        success(service.addRider(koramangala, binay, OPERATOR));
+        service.startShift(binay);
+        OrderId order = pack(koramangala);
+        success(deliveries.pickUp(binay, order));
+        clearInvocations(events);
+
+        assertThat(inTransaction(() -> deletionListener.checkDeletion(binay)))
+                .map(AccountDeletionBlocker::code)
+                .contains("RIDER_ON_DELIVERY");
+        verifyNoInteractions(events);
+    }
+
+    @Test
     void listRidersShouldReturnEarliestAddedFirst() {
         AccountId second = AccountId.newId();
         when(accountService.holdsRole(second, Role.RIDER)).thenReturn(true);
@@ -304,6 +379,10 @@ class RiderServiceDatabaseTest {
 
     private void inTransaction(Runnable work) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> work.run());
+    }
+
+    private <T> T inTransaction(Supplier<T> work) {
+        return new TransactionTemplate(transactionManager).execute(status -> work.get());
     }
 
     private static DarkStoreDetails store(StoreId id) {

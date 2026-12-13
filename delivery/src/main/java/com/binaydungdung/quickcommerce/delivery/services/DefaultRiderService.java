@@ -10,6 +10,9 @@ import com.binaydungdung.quickcommerce.delivery.repositories.RiderRepository;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountService;
 import com.binaydungdung.quickcommerce.identity.api.account.Role;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
@@ -22,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -41,14 +45,16 @@ public class DefaultRiderService implements RiderService {
     private final RiderAssigner riderAssigner;
     private final StoreNetworkService stores;
     private final AccountService accountService;
+    private final DomainEventPublisher events;
     private final Clock clock;
 
     public DefaultRiderService(RiderRepository riders, RiderAssigner riderAssigner, StoreNetworkService stores,
-                               AccountService accountService, Clock clock) {
+                               AccountService accountService, DomainEventPublisher events, Clock clock) {
         this.riders = riders;
         this.riderAssigner = riderAssigner;
         this.stores = stores;
         this.accountService = accountService;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -61,9 +67,12 @@ public class DefaultRiderService implements RiderService {
         if (!accountService.holdsRole(accountId, Role.RIDER)) {
             return Result.failure(new AddRiderFailure.NotARider(accountId));
         }
-        if (riders.insertIfAbsent(accountId.value(), storeId.value(), addedBy.value(), clock.instant()) == 1) {
+        Instant now = clock.instant();
+        if (riders.insertIfAbsent(accountId.value(), storeId.value(), addedBy.value(), now) == 1) {
             log.info("Account {} is now a rider at store {}, added by {}", accountId.value(), storeId.value(),
                     addedBy.value());
+            events.publish(AuditRecorded.byAccount(addedBy.value(), "rider.added",
+                    AuditTarget.of("account", accountId.value()), Map.of("storeId", storeId.value().toString()), now));
         }
         Rider rider = riders.findById(accountId.value()).orElseThrow();
         if (!rider.getStoreId().equals(storeId.value())) {
@@ -79,6 +88,8 @@ public class DefaultRiderService implements RiderService {
             return false;
         }
         log.info("Account {} is no longer a rider at store {}", accountId.value(), storeId.value());
+        events.publish(AuditRecorded.of("rider.removed", AuditTarget.of("account", accountId.value()),
+                Map.of("storeId", storeId.value().toString()), clock.instant()));
         riderAssigner.giveBackOrder(accountId.value(), storeId.value());
         return true;
     }

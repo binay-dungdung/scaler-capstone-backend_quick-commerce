@@ -75,4 +75,9 @@ public interface SessionRepository extends JpaRepository<Session, UUID> {
                                 WHERE t.session_id = s.id AND t.expires_at >= :cutoff)
             LIMIT :limit FOR UPDATE OF s SKIP LOCKED)""")
     int deleteExpiredBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
+
+    /** Deletes every session of the account, and with them their refresh tokens, which cascade. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(nativeQuery = true, value = "DELETE FROM identity.sessions WHERE account_id = :accountId")
+    int deleteByAccountId(@Param("accountId") UUID accountId);
 }

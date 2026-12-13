@@ -83,7 +83,7 @@ class AccountRepositoryTest extends PostgresTestBase {
     @Test
     void flywayShouldKeepMigrationHistoryInIdentitySchema() {
         assertThat(count("select count(*) from identity.flyway_schema_history where version is not null and success"))
-                .isEqualTo(9);
+                .isEqualTo(10);
     }
 
     private Account newAccount(String email) {

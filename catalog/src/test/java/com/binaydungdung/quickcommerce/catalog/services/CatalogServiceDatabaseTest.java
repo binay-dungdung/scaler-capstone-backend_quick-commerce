@@ -16,6 +16,9 @@ import com.binaydungdung.quickcommerce.catalog.api.ProductSummary;
 import com.binaydungdung.quickcommerce.catalog.api.TopCategory;
 import com.binaydungdung.quickcommerce.catalog.repositories.CategoryRepository;
 import com.binaydungdung.quickcommerce.catalog.repositories.ProductRepository;
+import com.binaydungdung.quickcommerce.shared.audit.AuditActor;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.shared.testing.RecordingEventPublisher;
 import com.binaydungdung.quickcommerce.shared.testing.TestPostgres;
@@ -37,6 +40,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -169,12 +173,33 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
+    void addCategoryAndAddProductShouldWriteToAuditLog() {
+        CategoryDetails dairy = addCategory("Dairy, Bread and Eggs", null);
+        CategoryDetails milk = addCategory("Milk", dairy.id());
+        ProductDetails added = addProduct("Taaza Toned Milk", "Amul", milk.id());
+
+        List<AuditRecorded> audited = events.published(AuditRecorded.class);
+        assertThat(audited).extracting(AuditRecorded::action)
+                .containsExactly("category.added", "category.added", "product.added");
+        assertThat(audited).extracting(AuditRecorded::actor).containsOnly(AuditActor.system());
+        assertThat(audited).extracting(AuditRecorded::target).containsExactly(
+                AuditTarget.of("category", dairy.id().value()), AuditTarget.of("category", milk.id().value()),
+                AuditTarget.of("product", added.id().value()));
+        assertThat(audited).extracting(AuditRecorded::details).containsExactly(
+                Map.of("name", "Dairy, Bread and Eggs"),
+                Map.of("name", "Milk", "parentId", dairy.id().value().toString()),
+                Map.of("name", "Taaza Toned Milk", "categoryId", milk.id().value().toString()));
+    }
+
+    @Test
     void addProductWhenRefusedShouldPublishNothing() {
         CategoryDetails milk = addCategory("Milk", null);
 
         service.addProduct(product("Toned Milk", null, milk.id(), "29", "30"));
 
         assertThat(events.published(ProductChanged.class)).isEmpty();
+        assertThat(events.published(AuditRecorded.class)).extracting(AuditRecorded::action)
+                .containsExactly("category.added");
     }
 
     @Test

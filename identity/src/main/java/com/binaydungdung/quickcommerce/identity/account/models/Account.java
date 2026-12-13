@@ -36,6 +36,7 @@ public class Account extends NewEntityTracking {
 
     public static final int MAX_EMAIL_LENGTH = 254;
     public static final int MAX_DISPLAY_NAME_LENGTH = 100;
+    public static final String DELETED_DISPLAY_NAME = "Deleted account";
 
     @Id
     private UUID id;
@@ -70,6 +71,9 @@ public class Account extends NewEntityTracking {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
 
     private Account(UUID id, String email, PasswordHash passwordHash, String displayName,
                     Set<Role> roles, AccountStatus status, Instant createdAt) {
@@ -147,6 +151,28 @@ public class Account extends NewEntityTracking {
 
     public boolean isLocked() {
         return status == AccountStatus.LOCKED;
+    }
+
+    public boolean isDeleted() {
+        return status == AccountStatus.DELETED;
+    }
+
+    /**
+     * Removes everything that names the person: email, password, mobile number, name and roles. The id stays, so
+     * orders and the audit log still point at an account, and the email and number are free to sign up again.
+     */
+    public void delete(Instant now) {
+        if (isDeleted()) {
+            throw new IllegalStateException("account " + id + " is already deleted");
+        }
+        this.email = null;
+        this.passwordHash = null;
+        this.mobileNumber = null;
+        this.mobileNumberVerifiedAt = null;
+        this.displayName = DELETED_DISPLAY_NAME;
+        this.roles.clear();
+        this.status = AccountStatus.DELETED;
+        this.deletedAt = Objects.requireNonNull(now, "now must not be null");
     }
 
     /** Returns false when the account already has the role. */

@@ -3,6 +3,10 @@ package com.binaydungdung.quickcommerce.storenetwork.services;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountService;
 import com.binaydungdung.quickcommerce.identity.api.account.Role;
+import com.binaydungdung.quickcommerce.shared.audit.AuditActor;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.shared.testing.TestPostgres;
@@ -17,6 +21,7 @@ import com.binaydungdung.quickcommerce.storenetwork.repositories.StoreOperatorRe
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -27,6 +32,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.binaydungdung.quickcommerce.storenetwork.TestStores.INDIRANAGAR;
@@ -35,6 +42,10 @@ import static com.binaydungdung.quickcommerce.storenetwork.TestStores.KORAMANGAL
 import static com.binaydungdung.quickcommerce.storenetwork.TestStores.everyDay;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** The service and the role listener on a real database, with the identity module's account service mocked. */
@@ -54,6 +65,7 @@ class StoreOperatorServiceDatabaseTest {
     @MockitoBean
     private AccountService accountService;
 
+    private final DomainEventPublisher events = mock(DomainEventPublisher.class);
     private DefaultStoreOperatorService service;
     private StoreOperatorRoleListener roleListener;
     private final AccountId binay = AccountId.newId();
@@ -68,12 +80,13 @@ class StoreOperatorServiceDatabaseTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        DefaultStoreNetworkService stores = new DefaultStoreNetworkService(darkStores, clock);
-        service = new DefaultStoreOperatorService(operators, darkStores, accountService, clock);
+        DefaultStoreNetworkService stores = new DefaultStoreNetworkService(darkStores, events, clock);
+        service = new DefaultStoreOperatorService(operators, darkStores, accountService, events, clock);
         roleListener = new StoreOperatorRoleListener(operators);
         koramangala = add(stores, "Koramangala", KORAMANGALA).id();
         indiranagar = add(stores, "Indiranagar", INDIRANAGAR).id();
         when(accountService.holdsRole(binay, Role.STORE_OPERATOR)).thenReturn(true);
+        clearInvocations(events);
     }
 
     @Test
@@ -85,6 +98,25 @@ class StoreOperatorServiceDatabaseTest {
         assertThat(service.runsStore(new StoreStaff(binay, false), indiranagar)).isFalse();
         assertThat(service.listOperators(koramangala)).containsExactly(assigned);
         assertThat(service.listStoresRunBy(binay)).extracting(DarkStoreDetails::id).containsExactly(koramangala);
+    }
+
+    @Test
+    void assignOperatorAndRemoveOperatorShouldWriteToAuditLogOnce() {
+        success(service.assignOperator(koramangala, binay, ADMIN));
+        success(service.assignOperator(koramangala, binay, ADMIN));
+        service.removeOperator(koramangala, binay);
+        service.removeOperator(koramangala, binay);
+
+        ArgumentCaptor<AuditRecorded> records = ArgumentCaptor.forClass(AuditRecorded.class);
+        verify(events, atLeastOnce()).publish(records.capture());
+        List<AuditRecorded> audited = records.getAllValues();
+        assertThat(audited).extracting(AuditRecorded::action)
+                .containsExactly("store.operator-added", "store.operator-removed");
+        assertThat(audited.get(0).actor()).isEqualTo(AuditActor.account(ADMIN.value()));
+        assertThat(audited).extracting(AuditRecorded::target)
+                .containsOnly(AuditTarget.of("store", koramangala.value()));
+        assertThat(audited).extracting(AuditRecorded::details)
+                .containsOnly(Map.of("accountId", binay.value().toString()));
     }
 
     @Test

@@ -17,6 +17,9 @@ import com.binaydungdung.quickcommerce.identity.registration.services.DefaultReg
 import com.binaydungdung.quickcommerce.identity.token.services.RandomTokens;
 import com.binaydungdung.quickcommerce.notification.api.EmailMessage;
 import com.binaydungdung.quickcommerce.notification.api.EmailOutbox;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,7 +28,9 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Asking for a reset answers the same way for every email, and the difference only reaches the owner's inbox: an
@@ -35,7 +40,7 @@ import java.util.Optional;
  * <p>Setting the new password marks the link as used before anything else, so two requests with one link cannot both
  * change the password. The account row is locked while the password changes, so a login that checked the old
  * password at the same time cannot start a session afterwards. Every session ends, so whoever knew the old password
- * is logged out everywhere.
+ * is logged out everywhere. The change is written to the audit log as done by the account.
  */
 @Service
 @Transactional
@@ -46,6 +51,7 @@ public class DefaultPasswordResetService implements PasswordResetService {
     private final AuthenticationService authenticationService;
     private final PasswordHasher passwordHasher;
     private final EmailOutbox emailOutbox;
+    private final DomainEventPublisher events;
     private final Clock clock;
     private final URI linkUrl;
     private final Duration linkValidFor;
@@ -56,6 +62,7 @@ public class DefaultPasswordResetService implements PasswordResetService {
         AuthenticationService authenticationService,
         PasswordHasher passwordHasher,
         EmailOutbox emailOutbox,
+        DomainEventPublisher events,
         Clock clock,
         PasswordResetProperties properties
     ) {
@@ -64,6 +71,7 @@ public class DefaultPasswordResetService implements PasswordResetService {
         this.authenticationService = authenticationService;
         this.passwordHasher = passwordHasher;
         this.emailOutbox = emailOutbox;
+        this.events = events;
         this.clock = clock;
         this.linkUrl = properties.linkUrl();
         this.linkValidFor = properties.linkValidFor();
@@ -116,6 +124,9 @@ public class DefaultPasswordResetService implements PasswordResetService {
         accounts.save(account.get());
         authenticationService.revokeAllSessions(new AccountId(account.get().getId()));
         emailOutbox.add(passwordChangedEmail(account.get().getEmail()));
+        UUID accountId = account.get().getId();
+        events.publish(AuditRecorded.byAccount(accountId, "account.password-reset", AuditTarget.of("account", accountId),
+                Map.of(), clock.instant()));
         return Result.success(null);
     }
 

@@ -7,6 +7,7 @@ import com.binaydungdung.quickcommerce.inventory.api.InStockChanged;
 import com.binaydungdung.quickcommerce.messaging.configs.MessagingProperties;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChanged;
 import com.binaydungdung.quickcommerce.payment.api.RefundCompleted;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.config.TopicConfig;
 import org.springframework.context.annotation.Bean;
@@ -37,6 +38,7 @@ public class KafkaTopicConfiguration {
                 topic(RefundCompleted.TOPIC, topics, EVENT_RETENTION),
                 topic(ProductChanged.TOPIC, topics, EVENT_RETENTION),
                 topic(InStockChanged.TOPIC, topics, EVENT_RETENTION),
+                topic(AuditRecorded.TOPIC, topics, EVENT_RETENTION),
                 topic(RiderLocationRecorded.TOPIC, topics, LOCATION_RETENTION));
     }
 

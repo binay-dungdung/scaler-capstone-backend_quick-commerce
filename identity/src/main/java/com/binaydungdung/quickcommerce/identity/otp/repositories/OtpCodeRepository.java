@@ -88,4 +88,15 @@ public interface OtpCodeRepository extends JpaRepository<OtpCode, UUID> {
                 WHERE expires_at < :cutoff
                 LIMIT :limit FOR UPDATE SKIP LOCKED)""")
     int deleteExpiredBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
+
+    /** Deletes the account's codes for adding a number. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(nativeQuery = true, value = "DELETE FROM identity.otp_codes WHERE account_id = :accountId")
+    int deleteByAccountId(@Param("accountId") UUID accountId);
+
+    /** Deletes the number's login codes, which name the number but no account. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            DELETE FROM identity.otp_codes WHERE account_id IS NULL AND mobile_number = :number""")
+    int deleteLoginCodes(@Param("number") String number);
 }

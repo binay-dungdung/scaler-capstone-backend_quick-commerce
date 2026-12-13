@@ -1,5 +1,9 @@
 package com.binaydungdung.quickcommerce.storenetwork.services;
 
+import com.binaydungdung.quickcommerce.shared.audit.AuditActor;
+import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
+import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.shared.testing.TestPostgres;
@@ -14,6 +18,7 @@ import com.binaydungdung.quickcommerce.storenetwork.repositories.DarkStoreReposi
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -26,6 +31,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.binaydungdung.quickcommerce.storenetwork.TestStores.INDIRANAGAR;
@@ -35,6 +41,8 @@ import static com.binaydungdung.quickcommerce.storenetwork.TestStores.MYSURU;
 import static com.binaydungdung.quickcommerce.storenetwork.TestStores.everyDay;
 import static com.binaydungdung.quickcommerce.storenetwork.TestStores.north;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /** The service on a real database, at 10:00 on a Wednesday in Bengaluru. */
 @DataJpaTest
@@ -50,6 +58,7 @@ class StoreNetworkServiceDatabaseTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    private final DomainEventPublisher events = mock(DomainEventPublisher.class);
     private DefaultStoreNetworkService service;
 
     @DynamicPropertySource
@@ -59,7 +68,7 @@ class StoreNetworkServiceDatabaseTest {
 
     @BeforeEach
     void setUp() {
-        service = new DefaultStoreNetworkService(repository, Clock.fixed(WEDNESDAY_10_00_IST, ZoneOffset.UTC));
+        service = new DefaultStoreNetworkService(repository, events, Clock.fixed(WEDNESDAY_10_00_IST, ZoneOffset.UTC));
     }
 
     @Test
@@ -72,6 +81,19 @@ class StoreNetworkServiceDatabaseTest {
         assertThat(found.createdAt()).isEqualTo(WEDNESDAY_10_00_IST);
         assertThat(found.openingHours()).isEqualTo(everyDay("06:00", "02:00"));
         assertThat(service.findDarkStore(new StoreId(UUID.randomUUID()))).isEmpty();
+    }
+
+    @Test
+    void addDarkStoreShouldWriteToAuditLog() {
+        DarkStoreDetails added = add("Koramangala", KORAMANGALA, 3000, everyDay("06:00", "02:00"));
+
+        ArgumentCaptor<AuditRecorded> record = ArgumentCaptor.forClass(AuditRecorded.class);
+        verify(events).publish(record.capture());
+        assertThat(record.getValue().action()).isEqualTo("store.added");
+        assertThat(record.getValue().actor()).isEqualTo(AuditActor.system());
+        assertThat(record.getValue().target()).isEqualTo(AuditTarget.of("store", added.id().value()));
+        assertThat(record.getValue().details()).isEqualTo(Map.of("name", "Koramangala"));
+        assertThat(record.getValue().occurredAt()).isEqualTo(WEDNESDAY_10_00_IST);
     }
 
     @Test

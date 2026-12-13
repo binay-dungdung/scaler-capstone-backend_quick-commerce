@@ -59,4 +59,8 @@ public interface PasswordResetRepository extends JpaRepository<PasswordReset, UU
                 WHERE expires_at < :cutoff
                 LIMIT :limit FOR UPDATE SKIP LOCKED)""")
     int deleteExpiredBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(nativeQuery = true, value = "DELETE FROM identity.password_resets WHERE account_id = :accountId")
+    int deleteByAccountId(@Param("accountId") UUID accountId);
 }

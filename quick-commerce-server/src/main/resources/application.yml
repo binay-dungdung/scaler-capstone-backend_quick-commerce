@@ -72,7 +72,7 @@ spring:
       ddl-auto: validate
   # Flyway runs one migration folder per schema, in this order
   flyway:
-    schemas: messaging,notification,identity,storenetwork,catalog,inventory,cart,ordering,payment,delivery
+    schemas: messaging,notification,identity,storenetwork,catalog,inventory,cart,ordering,payment,delivery,audit
 
 # Read the client IP from X-Forwarded-For, but only when the request comes through a trusted proxy
 server:

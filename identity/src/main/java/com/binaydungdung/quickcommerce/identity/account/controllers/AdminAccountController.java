@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce.identity.account.controllers;
 
 import com.binaydungdung.quickcommerce.identity.account.dtos.AccountResponse;
 import com.binaydungdung.quickcommerce.identity.account.dtos.RoleChangeResponse;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountDeletionService;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountService;
 import com.binaydungdung.quickcommerce.identity.api.account.ChangeRoleCommand;
@@ -41,9 +42,11 @@ public class AdminAccountController {
     static final int ROLE_HISTORY_LIMIT = 100;
 
     private final AccountService accountService;
+    private final AccountDeletionService accountDeletionService;
 
-    public AdminAccountController(AccountService accountService) {
+    public AdminAccountController(AccountService accountService, AccountDeletionService accountDeletionService) {
         this.accountService = accountService;
+        this.accountDeletionService = accountDeletionService;
     }
 
     @GetMapping
@@ -101,6 +104,23 @@ public class AdminAccountController {
     public ResponseEntity<?> revokeRole(Principal principal, @PathVariable UUID accountId, @PathVariable Role role) {
         return accountService.revokeRole(new ChangeRoleCommand(new AccountId(accountId), role, caller(principal)))
                 .fold(account -> noStore(AccountResponse.of(account)), AdminAccountController::problem);
+    }
+
+    @DeleteMapping("/{accountId}")
+    @Operation(summary = "Delete an account",
+        description = """
+            For a deletion request that reached support. Works like the account deleting itself, without the fresh \
+            login. Deleting an account that is already deleted changes nothing. Cannot be undone.""")
+    @ApiResponse(responseCode = "200", description = "The account after deletion: no email, number or roles")
+    @ApiResponse(responseCode = "403", description = "The caller is not a platform admin", content = @Content)
+    @ApiResponse(responseCode = "404", description = "ACCOUNT_NOT_FOUND",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    @ApiResponse(responseCode = "409", description = """
+        ACCOUNT_HAS_OPEN_ORDERS, RIDER_ON_DELIVERY, or CANNOT_DELETE_PLATFORM_ADMIN: take the role away first""",
+        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
+    public ResponseEntity<?> deleteAccount(Principal principal, @PathVariable UUID accountId) {
+        return accountDeletionService.deleteAccount(new AccountId(accountId), caller(principal))
+                .fold(account -> noStore(AccountResponse.of(account)), AccountDeletionProblems::of);
     }
 
     @GetMapping("/{accountId}/role-changes")
