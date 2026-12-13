@@ -1,24 +1,32 @@
 package com.binaydungdung.quickcommerce;
 
-import com.binaydungdung.quickcommerce.cart.service.CartCleanup;
-import com.binaydungdung.quickcommerce.event.LoggingDomainEventPublisher;
-import com.binaydungdung.quickcommerce.identity.api.*;
-import com.binaydungdung.quickcommerce.identity.email.EmailOutboxBacklog;
-import com.binaydungdung.quickcommerce.identity.email.EmailOutboxCleanup;
-import com.binaydungdung.quickcommerce.identity.email.EmailOutboxSender;
-import com.binaydungdung.quickcommerce.identity.email.LoggingEmailSender;
-import com.binaydungdung.quickcommerce.identity.passwordreset.PasswordResetCleanup;
-import com.binaydungdung.quickcommerce.identity.registration.PendingRegistrationCleanup;
-import com.binaydungdung.quickcommerce.identity.session.ExpiredSessionCleanup;
-import com.binaydungdung.quickcommerce.delivery.service.RiderAssigner;
-import com.binaydungdung.quickcommerce.inventory.service.EndedReservationCleanup;
-import com.binaydungdung.quickcommerce.inventory.service.ReservationExpiry;
-import com.binaydungdung.quickcommerce.ordering.service.CheckoutCleanup;
-import com.binaydungdung.quickcommerce.ordering.service.ConfirmedOrderBacklog;
-import com.binaydungdung.quickcommerce.payment.service.GatewayEventCleanup;
-import com.binaydungdung.quickcommerce.payment.service.RefundSender;
-import com.binaydungdung.quickcommerce.shareddomain.event.DomainEventPublisher;
-import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.cart.services.CartCleanup;
+import com.binaydungdung.quickcommerce.delivery.services.RiderAssigner;
+import com.binaydungdung.quickcommerce.events.LoggingDomainEventPublisher;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
+import com.binaydungdung.quickcommerce.identity.api.login.AuthenticationFailure;
+import com.binaydungdung.quickcommerce.identity.api.login.AuthenticationService;
+import com.binaydungdung.quickcommerce.identity.api.login.ClientInfo;
+import com.binaydungdung.quickcommerce.identity.api.login.LoginCommand;
+import com.binaydungdung.quickcommerce.identity.api.login.SessionId;
+import com.binaydungdung.quickcommerce.identity.api.login.TokenPair;
+import com.binaydungdung.quickcommerce.identity.api.registration.RegisterAccountCommand;
+import com.binaydungdung.quickcommerce.identity.login.services.ExpiredSessionCleanup;
+import com.binaydungdung.quickcommerce.identity.passwordreset.services.PasswordResetCleanup;
+import com.binaydungdung.quickcommerce.identity.registration.services.PendingRegistrationCleanup;
+import com.binaydungdung.quickcommerce.inventory.services.EndedReservationCleanup;
+import com.binaydungdung.quickcommerce.inventory.services.ReservationExpiry;
+import com.binaydungdung.quickcommerce.notification.email.services.EmailOutboxBacklog;
+import com.binaydungdung.quickcommerce.notification.email.services.EmailOutboxCleanup;
+import com.binaydungdung.quickcommerce.notification.email.services.EmailOutboxSender;
+import com.binaydungdung.quickcommerce.notification.email.services.LoggingEmailSender;
+import com.binaydungdung.quickcommerce.ordering.services.CheckoutCleanup;
+import com.binaydungdung.quickcommerce.ordering.services.ConfirmedOrderBacklog;
+import com.binaydungdung.quickcommerce.payment.services.GatewayEventCleanup;
+import com.binaydungdung.quickcommerce.payment.services.RefundSender;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
+import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
+import com.binaydungdung.quickcommerce.support.ServerTestBase;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.actuate.mail.MailHealthIndicator;
@@ -102,7 +110,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
 
         mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/actuator/metrics/identity.email.outbox.waiting")
+        mockMvc.perform(get("/actuator/metrics/notification.email.outbox.waiting")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/actuator").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
@@ -164,9 +172,14 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void eachSchemaIsMigratedWithItsOwnHistory() {
         assertThat(jdbc.queryForList(
+                "SELECT script FROM notification.flyway_schema_history WHERE version IS NOT NULL AND success",
+                String.class))
+                .containsExactly("V1__create_email_outbox.sql");
+        assertThat(jdbc.queryForList(
                 "SELECT version FROM identity.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+        assertThat(jdbc.queryForObject("SELECT to_regclass('identity.email_outbox')::text", String.class)).isNull();
         assertThat(jdbc.queryForList(
                 "SELECT script FROM storenetwork.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
@@ -297,14 +310,14 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     void theEmailOutboxCountersAndGaugesAreListedInMetrics() throws Exception {
         String accessToken = adminAccessToken("binay+metrics@example.com");
 
-        mockMvc.perform(get("/actuator/metrics/identity.email.outbox.given.up")
+        mockMvc.perform(get("/actuator/metrics/notification.email.outbox.given.up")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.availableTags[0].tag").value("reason"))
                 .andExpect(jsonPath("$.availableTags[0].values",
                         containsInAnyOrder("rejected", "no-attempts-left")));
         for (String meter : List.of("sent", "retries", "pauses", "waiting", "waiting.oldest.age")) {
-            mockMvc.perform(get("/actuator/metrics/identity.email.outbox." + meter)
+            mockMvc.perform(get("/actuator/metrics/notification.email.outbox." + meter)
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                     .andExpect(status().isOk());
         }

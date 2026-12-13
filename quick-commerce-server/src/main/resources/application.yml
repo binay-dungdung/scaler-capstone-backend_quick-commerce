@@ -33,7 +33,7 @@ spring:
     hibernate:
       ddl-auto: validate
   flyway:
-    schemas: identity,storenetwork,catalog,inventory,cart,ordering,payment,delivery
+    schemas: notification,identity,storenetwork,catalog,inventory,cart,ordering,payment,delivery
 
 server:
   forward-headers-strategy: native
@@ -151,6 +151,36 @@ delivery:
     base-orders: 10
     orders-per-rider: 2
 
+notification:
+  email:
+    sender: ${EMAIL_SENDER:log}
+    from: ${EMAIL_FROM:}
+    outbox:
+      interval: PT2S
+      batch-size: 20
+      lease-for: PT5M
+      max-attempts: 8
+      first-retry-after: PT30S
+      max-retry-after: PT30M
+      pause-after-failure: PT30S
+      backlog-check-interval: PT30S
+      cleanup:
+        interval: PT1H
+        keep-for: P7D
+        batch-size: 1000
+  sms:
+    sender: ${SMS_SENDER:log}
+    threads: 4
+    queue-size: 500
+    twilio:
+      base-url: https://api.twilio.com
+      account-sid: ${TWILIO_ACCOUNT_SID:}
+      auth-token: ${TWILIO_AUTH_TOKEN:}
+      messaging-service-sid: ${TWILIO_MESSAGING_SERVICE_SID:}
+      from-number: ${TWILIO_FROM_NUMBER:}
+      connect-timeout: PT2S
+      read-timeout: PT10S
+
 identity:
   jwt:
     issuer: https://auth.binaydungdung.dev
@@ -182,22 +212,6 @@ identity:
       interval: PT1H
       keep-for: P7D
       batch-size: 1000
-  email:
-    sender: ${EMAIL_SENDER:log}
-    from: ${EMAIL_FROM:}
-    outbox:
-      interval: PT2S
-      batch-size: 20
-      lease-for: PT5M
-      max-attempts: 8
-      first-retry-after: PT30S
-      max-retry-after: PT30M
-      pause-after-failure: PT30S
-      backlog-check-interval: PT30S
-      cleanup:
-        interval: PT1H
-        keep-for: P7D
-        batch-size: 1000
   otp:
     secret: ${IDENTITY_OTP_SECRET:}
     valid-for: PT5M
@@ -209,18 +223,6 @@ identity:
       interval: PT1H
       keep-for: P1D
       batch-size: 1000
-  sms:
-    sender: ${SMS_SENDER:log}
-    threads: 4
-    queue-size: 500
-    twilio:
-      base-url: https://api.twilio.com
-      account-sid: ${TWILIO_ACCOUNT_SID:}
-      auth-token: ${TWILIO_AUTH_TOKEN:}
-      messaging-service-sid: ${TWILIO_MESSAGING_SERVICE_SID:}
-      from-number: ${TWILIO_FROM_NUMBER:}
-      connect-timeout: PT2S
-      read-timeout: PT10S
   session-cache:
     active-ttl: PT1M
     pause-after-failure: PT5S

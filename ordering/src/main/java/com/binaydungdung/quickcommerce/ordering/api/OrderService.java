@@ -1,8 +1,8 @@
 package com.binaydungdung.quickcommerce.ordering.api;
 
 import com.binaydungdung.quickcommerce.catalog.api.Paging;
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
+import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
 import java.util.Optional;

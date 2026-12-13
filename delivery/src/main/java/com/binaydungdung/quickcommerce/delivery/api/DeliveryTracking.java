@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.delivery.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
+import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 
 import java.time.Instant;
 

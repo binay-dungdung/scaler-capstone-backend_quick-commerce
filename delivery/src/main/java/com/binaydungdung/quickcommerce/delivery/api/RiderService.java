@@ -1,8 +1,8 @@
 package com.binaydungdung.quickcommerce.delivery.api;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
-import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
+import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
+import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
 import java.util.List;

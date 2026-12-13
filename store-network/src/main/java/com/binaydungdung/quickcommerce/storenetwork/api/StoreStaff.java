@@ -1,7 +1,7 @@
 package com.binaydungdung.quickcommerce.storenetwork.api;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.identity.api.Role;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
+import com.binaydungdung.quickcommerce.identity.api.account.Role;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Objects;

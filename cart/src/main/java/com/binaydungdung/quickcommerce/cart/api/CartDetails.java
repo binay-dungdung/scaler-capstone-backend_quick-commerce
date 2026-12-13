@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.cart.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.money.Money;
+import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
 import java.math.BigDecimal;

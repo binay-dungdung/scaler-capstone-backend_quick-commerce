@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.payment.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.money.Money;
+import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 
 import java.time.Instant;
 import java.util.UUID;

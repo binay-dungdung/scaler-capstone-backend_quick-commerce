@@ -1,7 +1,7 @@
 package com.binaydungdung.quickcommerce.ordering.api;
 
+import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
-import com.binaydungdung.quickcommerce.shareddomain.money.Money;
 
 import java.time.Duration;
 import java.time.Instant;

@@ -16,7 +16,12 @@
     <dependencies>
         <dependency>
             <groupId>com.binaydungdung.quickcommerce</groupId>
-            <artifactId>shared-domain</artifactId>
+            <artifactId>shared</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.binaydungdung.quickcommerce</groupId>
+            <artifactId>notification</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
@@ -90,6 +95,20 @@
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.binaydungdung.quickcommerce</groupId>
+            <artifactId>shared</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.binaydungdung.quickcommerce</groupId>
+            <artifactId>notification</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
             <scope>test</scope>
         </dependency>
     </dependencies>

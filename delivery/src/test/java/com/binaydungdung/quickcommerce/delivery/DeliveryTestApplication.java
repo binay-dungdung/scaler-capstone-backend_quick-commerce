@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.delivery;
 
+import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
 

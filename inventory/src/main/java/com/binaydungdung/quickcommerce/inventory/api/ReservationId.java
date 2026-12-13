@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.inventory.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.id.Identifier;
+import com.binaydungdung.quickcommerce.shared.domain.id.Identifier;
 
 import java.util.Objects;
 import java.util.UUID;

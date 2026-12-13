@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.ordering.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 
 /**
  * Checkout is the step before the order: it takes the customer's cart at today's prices and holds every unit in the

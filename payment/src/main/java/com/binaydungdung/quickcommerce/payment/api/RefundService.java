@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.payment.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 
 import java.util.Optional;
 

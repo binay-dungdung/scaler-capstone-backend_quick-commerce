@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.payment.security;
 
-import com.binaydungdung.quickcommerce.payment.MovableClock;
+import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;

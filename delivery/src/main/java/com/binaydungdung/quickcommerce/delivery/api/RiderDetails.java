@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.delivery.api;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
 import java.time.Instant;

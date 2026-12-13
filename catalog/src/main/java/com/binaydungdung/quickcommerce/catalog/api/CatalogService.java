@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.catalog.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 
 import java.util.Collection;
 import java.util.List;

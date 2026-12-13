@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.ordering.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
+import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;

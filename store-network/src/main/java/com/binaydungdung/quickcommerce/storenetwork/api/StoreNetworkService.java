@@ -1,7 +1,7 @@
 package com.binaydungdung.quickcommerce.storenetwork.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
-import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
+import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 
 import java.util.Optional;
 

@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.ordering.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
+import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
 /**

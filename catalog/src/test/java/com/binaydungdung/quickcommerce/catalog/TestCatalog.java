@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.catalog;
 
-import com.binaydungdung.quickcommerce.shareddomain.money.Money;
+import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 
 import java.math.BigDecimal;
 import java.time.Instant;

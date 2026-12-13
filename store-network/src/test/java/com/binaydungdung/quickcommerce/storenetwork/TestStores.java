@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.storenetwork;
 
-import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
+import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.storenetwork.api.OpeningHours;
 
 import java.time.DayOfWeek;

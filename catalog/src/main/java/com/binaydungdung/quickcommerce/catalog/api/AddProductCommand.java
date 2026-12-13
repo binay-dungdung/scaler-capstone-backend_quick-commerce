@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.catalog.api;
 
-import com.binaydungdung.quickcommerce.shareddomain.money.Money;
+import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 
 /** Brand and description may be null. */
 public record AddProductCommand(

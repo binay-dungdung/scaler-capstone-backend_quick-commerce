@@ -1,6 +1,6 @@
 package com.binaydungdung.quickcommerce.delivery.api;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 
 public sealed interface EndShiftFailure {
 

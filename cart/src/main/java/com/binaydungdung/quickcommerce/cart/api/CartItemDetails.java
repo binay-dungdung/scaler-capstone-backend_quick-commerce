@@ -1,7 +1,7 @@
 package com.binaydungdung.quickcommerce.cart.api;
 
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
-import com.binaydungdung.quickcommerce.shareddomain.money.Money;
+import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 
 /**
  * price is today's price and priceWhenAdded the price when the customer last set this item. price, lineTotal and

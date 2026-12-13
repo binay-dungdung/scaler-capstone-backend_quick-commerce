@@ -1,7 +1,7 @@
 package com.binaydungdung.quickcommerce.delivery;
 
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.ordering.api.DeliveryAddress;
 import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
@@ -10,8 +10,8 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChange;
 import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.ordering.api.StatusChangeSource;
-import com.binaydungdung.quickcommerce.shareddomain.geo.GeoPoint;
-import com.binaydungdung.quickcommerce.shareddomain.money.Money;
+import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
+import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
 import java.math.BigDecimal;

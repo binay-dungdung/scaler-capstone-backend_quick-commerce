@@ -3,8 +3,8 @@ package com.binaydungdung.quickcommerce.cart;
 import com.binaydungdung.quickcommerce.catalog.api.CategoryId;
 import com.binaydungdung.quickcommerce.catalog.api.ProductDetails;
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.shareddomain.money.Money;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
+import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
 import java.math.BigDecimal;

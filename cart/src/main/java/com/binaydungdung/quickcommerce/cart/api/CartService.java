@@ -1,8 +1,8 @@
 package com.binaydungdung.quickcommerce.cart.api;
 
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.shareddomain.outcome.Result;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
+import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 
 /**
  * Each customer has one cart, for the store that delivers to them. The cart keeps which products and how many of

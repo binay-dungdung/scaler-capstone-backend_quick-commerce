@@ -1,7 +1,7 @@
 package com.binaydungdung.quickcommerce.payment.api;
 
-import com.binaydungdung.quickcommerce.identity.api.AccountId;
-import com.binaydungdung.quickcommerce.shareddomain.money.Money;
+import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
+import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 
 import java.util.Objects;
 import java.util.UUID;
