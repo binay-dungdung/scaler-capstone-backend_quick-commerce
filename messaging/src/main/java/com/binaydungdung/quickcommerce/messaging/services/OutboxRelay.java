@@ -41,6 +41,9 @@ import java.util.concurrent.TimeoutException;
  * ones after it may have reached Kafka and are sent again. An event Kafka will never take (too large, bad topic) is
  * given up on, so it does not hold up the rest.
  * <p>
+ * Each event is sent in the trace of the request or job that wrote it (see {@link OutboxTracing}), so its consumers
+ * log the same trace id.
+ * <p>
  * Counters: messaging.outbox.published, messaging.outbox.send.failures (Kafka did not take an event, it will be sent
  * again), messaging.outbox.given.up and messaging.outbox.pauses.
  */
@@ -53,6 +56,7 @@ public class OutboxRelay {
     private final OutboxEventRepository outbox;
     private final JobLease lease;
     private final KafkaTemplate<String, String> kafka;
+    private final OutboxTracing tracing;
     private final MessagingProperties.Outbox properties;
     private final Clock clock;
     private final String holder = "relay-" + UUID.randomUUID();
@@ -64,10 +68,12 @@ public class OutboxRelay {
     private volatile Instant pausedUntil = Instant.MIN;
 
     public OutboxRelay(OutboxEventRepository outbox, JobLease lease, KafkaTemplate<String, String> kafka,
-                       MessagingProperties.Outbox properties, MeterRegistry meters, Clock clock) {
+                       OutboxTracing tracing, MessagingProperties.Outbox properties, MeterRegistry meters,
+                       Clock clock) {
         this.outbox = outbox;
         this.lease = lease;
         this.kafka = kafka;
+        this.tracing = tracing;
         this.properties = properties;
         this.clock = clock;
         this.publishedCounter = Counter.builder("messaging.outbox.published")
@@ -119,7 +125,7 @@ public class OutboxRelay {
         List<CompletableFuture<SendResult<String, String>>> futures = new ArrayList<>(batch.size());
         for (OutboxEvent event : batch) {
             try {
-                futures.add(kafka.send(record(event)));
+                futures.add(tracing.inTrace(event.getTraceParent(), () -> kafka.send(record(event))));
             } catch (RuntimeException e) {
                 futures.add(CompletableFuture.failedFuture(e));
             }

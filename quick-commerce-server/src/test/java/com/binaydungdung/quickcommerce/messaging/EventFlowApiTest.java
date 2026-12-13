@@ -18,6 +18,8 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.internals.RecordHeader;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -36,8 +38,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Events through the whole app and a real broker: from the outbox to a topic, and a message no consumer can read
- * going to the dead letters, where an admin can see it and send it again.
+ * Events through the whole app and a real broker: from the outbox to a topic, in the trace of the request that
+ * caused them, and a message no consumer can read going to the dead letters, where an admin can see it and send it
+ * again.
  */
 class EventFlowApiTest extends ServerTestBase {
 
@@ -47,6 +50,8 @@ class EventFlowApiTest extends ServerTestBase {
     private KafkaAdmin kafkaAdmin;
     @Autowired
     private ObjectMapper json;
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     void appShouldCreateEveryTopicWithConfiguredPartitions() {
@@ -77,6 +82,28 @@ class EventFlowApiTest extends ServerTestBase {
         assertThat(EventHeaders.read(record.headers(), EventHeaders.CORRELATION_ID))
                 .contains(event.get("correlationId").asText());
         assertThat(EventHeaders.read(record.headers(), EventHeaders.OCCURRED_AT)).isPresent();
+    }
+
+    @Test
+    void eventShouldReachKafkaInTraceOfRequestThatCausedIt() throws Exception {
+        String email = "binay+" + UUID.randomUUID() + "@example.com";
+        String traceId = UUID.randomUUID().toString().replace("-", "");
+        String token = registrationToken(email, "correct horse battery staple", "Binay");
+
+        mockMvc.perform(post("/api/v1/auth/register/confirm")
+                        .header("traceparent", "00-" + traceId + "-00f067aa0ba902b7-01")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(confirmRegistrationJson(token)))
+                .andExpect(status().isCreated());
+
+        List<ConsumerRecord<String, String>> found = TestTopics.read(AccountRegistered.TOPIC,
+                record -> record.value().contains(email));
+        assertThat(found).hasSize(1);
+        String eventId = EventHeaders.read(found.get(0).headers(), EventHeaders.EVENT_ID).orElseThrow();
+        assertThat(jdbc.queryForObject("SELECT trace_parent FROM messaging.outbox_events WHERE id = ?",
+                String.class, UUID.fromString(eventId))).startsWith("00-" + traceId + "-");
+        assertThat(EventHeaders.read(found.get(0).headers(), "traceparent")).hasValueSatisfying(traceParent ->
+                assertThat(traceParent).startsWith("00-" + traceId + "-"));
     }
 
     @Test

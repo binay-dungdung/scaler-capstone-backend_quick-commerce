@@ -156,6 +156,17 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
+    void prometheusWhenActuatorSharesApiPortShouldNeedPlatformAdmin() throws Exception {
+        mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/actuator/prometheus").with(user("binay").roles("CUSTOMER")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/actuator/prometheus").with(user("binay").roles("PLATFORM_ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("application=\"quick-commerce-server\"")));
+    }
+
+    @Test
     void apiDocsWhenNotTurnedOnShouldReturn404() throws Exception {
         mockMvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
         mockMvc.perform(get("/swagger-ui.html")).andExpect(status().isNotFound());
@@ -175,9 +186,9 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     @Test
     void flywayShouldMigrateEachSchemaWithOwnHistory() {
         assertThat(jdbc.queryForList(
-                "SELECT script FROM messaging.flyway_schema_history WHERE version IS NOT NULL AND success",
-                String.class))
-                .containsExactly("V1__create_outbox_and_dead_letters.sql");
+                "SELECT script FROM messaging.flyway_schema_history WHERE version IS NOT NULL AND success "
+                        + "ORDER BY installed_rank", String.class))
+                .containsExactly("V1__create_outbox_and_dead_letters.sql", "V2__add_trace_parent_to_outbox_events.sql");
         assertThat(jdbc.queryForList(
                 "SELECT script FROM notification.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))

@@ -12,6 +12,7 @@ import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -188,7 +189,7 @@ class OutboxRelayTest {
 
     private OutboxRelay relay(KafkaTemplate<String, String> template) {
         return new OutboxRelay(outbox, new JobLease(jdbc, clock),
-                template, PROPERTIES, new SimpleMeterRegistry(), clock);
+                template, new OutboxTracing(ObservationRegistry.NOOP), PROPERTIES, new SimpleMeterRegistry(), clock);
     }
 
     private void publishInTransaction(TestEvent event) {

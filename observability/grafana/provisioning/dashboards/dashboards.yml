@@ -1,0 +1,11 @@
+# Loads the dashboards in /var/lib/grafana/dashboards into the Quick Commerce folder. Edits made in Grafana are not
+# saved back; change the JSON files instead.
+apiVersion: 1
+
+providers:
+  - name: quick-commerce
+    folder: Quick Commerce
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

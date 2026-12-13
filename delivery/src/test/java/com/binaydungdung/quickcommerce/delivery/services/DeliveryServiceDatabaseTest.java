@@ -31,6 +31,8 @@ import com.binaydungdung.quickcommerce.storenetwork.api.ServingStore;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreStatus;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +60,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static com.binaydungdung.quickcommerce.delivery.services.RiderServiceDatabaseTest.failure;
 import static com.binaydungdung.quickcommerce.delivery.services.RiderServiceDatabaseTest.success;
@@ -98,6 +101,8 @@ class DeliveryServiceDatabaseTest {
     private JdbcTemplate jdbc;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private MeterRegistry meters;
     @MockitoBean
     private DomainEventPublisher events;
     @MockitoBean
@@ -331,6 +336,27 @@ class DeliveryServiceDatabaseTest {
                 .satisfies(delivery -> assertThat(delivery.riderId()).isEqualTo(rider));
         assertThat(riders.findRider(rider).orElseThrow().status()).isEqualTo(RiderStatus.ON_DELIVERY);
         verify(orders, never()).changeStatusForRider(any(), any(), any());
+    }
+
+    @Test
+    void assignWaitingShouldRecordHowLongOrderWaitedForRider() {
+        Timer riderWait = meters.timer("delivery.rider.wait");
+        long countBefore = riderWait.count();
+        double secondsBefore = riderWait.totalTime(TimeUnit.SECONDS);
+        AccountId rider = AccountId.newId();
+        Timestamp now = Timestamp.from(TestDelivery.NOW);
+        jdbc.update("""
+                INSERT INTO delivery.deliveries (order_id, store_id, status, packed_at)
+                VALUES (?, ?, 'WAITING_FOR_RIDER', ?)""", UUID.randomUUID(), store.value(),
+                Timestamp.from(TestDelivery.NOW.minus(Duration.ofMinutes(3))));
+        jdbc.update("""
+                INSERT INTO delivery.riders (account_id, store_id, status, status_changed_at, added_by, added_at)
+                VALUES (?, ?, 'AVAILABLE', ?, ?, ?)""", rider.value(), store.value(), now, OPERATOR.value(), now);
+
+        assertThat(riderAssigner.assignWaiting()).isEqualTo(1);
+
+        assertThat(riderWait.count()).isEqualTo(countBefore + 1);
+        assertThat(riderWait.totalTime(TimeUnit.SECONDS) - secondsBefore).isEqualTo(180);
     }
 
     @Test

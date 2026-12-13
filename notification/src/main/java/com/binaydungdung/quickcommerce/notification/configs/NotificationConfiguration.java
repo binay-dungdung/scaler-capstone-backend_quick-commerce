@@ -16,6 +16,7 @@ import com.binaydungdung.quickcommerce.notification.sms.services.BackgroundSmsSe
 import com.binaydungdung.quickcommerce.notification.sms.services.LoggingSmsSender;
 import com.binaydungdung.quickcommerce.notification.sms.services.SmsSender;
 import com.binaydungdung.quickcommerce.notification.sms.services.TwilioSmsSender;
+import com.binaydungdung.quickcommerce.shared.logging.LogContextTaskDecorator;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -91,7 +92,8 @@ public class NotificationConfiguration {
     /**
      * The SMS get their own small pool, so slow SMS never hold the threads other background work runs on. The pool is
      * not a bean of its own, because any executor bean would stop Spring Boot from making its default one. On shutdown
-     * the pool stops taking new SMS and waits a few seconds for the ones already queued.
+     * the pool stops taking new SMS and waits a few seconds for the ones already queued. Each SMS is sent with the log
+     * context of the request that asked for it, so its log lines carry that request's trace id.
      */
     @Bean(destroyMethod = "shutdown")
     BackgroundSmsSender backgroundSmsSender(SmsSender smsSender, SmsProperties properties, MeterRegistry meters) {
@@ -102,6 +104,7 @@ public class NotificationConfiguration {
         executor.setQueueCapacity(properties.queueSize());
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(10);
+        executor.setTaskDecorator(new LogContextTaskDecorator());
         executor.initialize();
         return new BackgroundSmsSender(smsSender, executor, meters);
     }

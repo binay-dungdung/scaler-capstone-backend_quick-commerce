@@ -1,0 +1,23 @@
+# Scrapes the Quick Commerce server's management port every 15 seconds and checks the alert rules.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: quick-commerce-server
+    metrics_path: /actuator/prometheus
+    static_configs:
+      # The app on this machine; list each instance here when running more than one
+      - targets: ["host.docker.internal:8081"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

@@ -1,0 +1,20 @@
+# Reads the app's ECS JSON log files and hands each line to Logstash unchanged; Logstash parses and cleans it.
+filebeat.inputs:
+  - type: filestream
+    id: quick-commerce-server
+    paths:
+      - /var/log/quick-commerce/*.log
+    # A line is one event, stack trace included, so lines are never joined. Files not written to for a day are
+    # skipped, so an old log does not flood the index.
+    ignore_older: 24h
+
+# Filebeat's own metadata that Logstash and Kibana do not need
+processors:
+  - drop_fields:
+      fields: ["agent", "ecs", "input", "host"]
+      ignore_missing: true
+
+output.logstash:
+  hosts: ["logstash:5044"]
+
+logging.level: warning

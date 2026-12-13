@@ -1,0 +1,116 @@
+# Logs, metrics and alerts for a Quick Commerce server running on this machine (from IntelliJ or mvn).
+#
+#   Logs:    app -> LOG_FILE (ECS JSON) -> Filebeat -> Logstash -> Elasticsearch -> Kibana    http://localhost:5601
+#   Metrics: Prometheus scrapes the app's management port (8081)  http://localhost:9090
+#            Grafana dashboards over Prometheus and the logs        http://localhost:3001
+#   Alerts:  Prometheus rules -> Alertmanager                       http://localhost:9093
+#
+# Start:  docker compose -f observability/compose.yaml up -d
+# Every port is bound to 127.0.0.1, because this stack runs without passwords or TLS (see docs/local-setup.md for what
+# changes in production). Elasticsearch here holds logs only and is not the search cluster on port 9200.
+name: quick-commerce-observability
+
+services:
+  elasticsearch:
+    image: elasticsearch:8.18.8
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    volumes:
+      - logs-data:/usr/share/elasticsearch/data
+    ports:
+      - 127.0.0.1:9201:9200
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  # One-off: log retention policy and the Kibana data view; safe to run again
+  setup:
+    image: curlimages/curl:8.17.0
+    entrypoint: ["/bin/sh", "/setup/setup.sh"]
+    volumes:
+      - ./elasticsearch:/setup:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: "no"
+
+  logstash:
+    image: logstash:8.18.8
+    environment:
+      LS_JAVA_OPTS: -Xms512m -Xmx512m
+      XPACK_MONITORING_ENABLED: "false"
+      CONFIG_RELOAD_AUTOMATIC: "true"
+    volumes:
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  filebeat:
+    image: elastic/filebeat:8.18.8
+    user: root
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - ${APP_LOG_DIR:-../logs}:/var/log/quick-commerce:ro
+      - filebeat-data:/usr/share/filebeat/data
+    depends_on:
+      - logstash
+
+  kibana:
+    image: kibana:8.18.8
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    ports:
+      - 127.0.0.1:5601:5601
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.9.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - 127.0.0.1:9090:9090
+    # The app runs on this machine, outside Docker
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+    ports:
+      - 127.0.0.1:9093:9093
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - 127.0.0.1:3001:3000
+    depends_on:
+      - prometheus
+      - elasticsearch
+
+volumes:
+  logs-data:
+  filebeat-data:
+  prometheus-data:
+  grafana-data:

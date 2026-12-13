@@ -34,11 +34,15 @@ spring:
         "[request.timeout.ms]": 5000
         "[delivery.timeout.ms]": 10000
         "[max.block.ms]": 5000
+    # Sends and receives are observed, so a message carries the sender's trace id and the consumer logs it
+    template:
+      observation-enabled: true
     # A new consumer group starts from the oldest kept message; offsets are committed after each message is handled
     consumer:
       auto-offset-reset: earliest
     listener:
       ack-mode: record
+      observation-enabled: true
   # Elasticsearch for product search; short timeouts so a slow cluster falls back to the database quickly
   elasticsearch:
     uris: ${ELASTICSEARCH_URIS:http://localhost:9200}
@@ -80,6 +84,32 @@ server:
   tomcat:
     remoteip:
       internal-proxies: ${TRUSTED_PROXIES:127\.0\.0\.1|0:0:0:0:0:0:0:1}
+    # Tomcat thread and connection metrics
+    mbeanregistry:
+      enabled: true
+
+# Logs: plain text on the console unless LOG_FORMAT=ecs (Elastic Common Schema JSON, one line per event); with
+# LOG_FILE set, also ECS JSON to that file for Filebeat, rolled at 50 MB
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:}
+      file: ecs
+    ecs:
+      service:
+        environment: ${APP_ENVIRONMENT:local}
+    # Trace ids under the ECS field names, so Kibana links log lines of one trace
+    json:
+      rename:
+        traceId: trace.id
+        spanId: span.id
+  file:
+    name: ${LOG_FILE:}
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 7
+      total-size-cap: 1GB
 
 # OpenAPI docs and Swagger UI, off unless API_DOCS_ENABLED=true
 springdoc:
@@ -94,12 +124,15 @@ springdoc:
   default-flat-param-object: true
   writer-with-order-by-keys: true
 
-# Actuator: health and info are public, metrics are for platform admins
+# Actuator on its own port, which only the internal network reaches: health, info and the Prometheus scrape are
+# open there, other endpoints are for platform admins
 management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       probes:
@@ -110,6 +143,27 @@ management:
       enabled: false
     elasticsearch:
       enabled: false
+  # Tags on every metric, so dashboards can tell apps and environments apart
+  metrics:
+    tags:
+      application: ${spring.application.name}
+      environment: ${APP_ENVIRONMENT:local}
+    # Latency buckets for HTTP requests, so Prometheus can work out percentiles across instances
+    distribution:
+      percentiles-histogram:
+        "[http.server.requests]": true
+      minimum-expected-value:
+        "[http.server.requests]": 5ms
+      maximum-expected-value:
+        "[http.server.requests]": 10s
+  # A trace id for every request and job, in logs and Kafka headers; spans are not sent anywhere yet
+  tracing:
+    sampling:
+      probability: 1.0
+  # Spring Security's own observations are off: a timer and a span per filter would drown the useful ones
+  observations:
+    enable:
+      "[spring.security]": false
 
 # Inventory: availability bands, expiry of stock holds and cleanup of ended holds
 inventory:

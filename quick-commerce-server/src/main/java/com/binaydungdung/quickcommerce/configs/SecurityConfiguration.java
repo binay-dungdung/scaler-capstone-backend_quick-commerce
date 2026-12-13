@@ -22,16 +22,23 @@ import com.binaydungdung.quickcommerce.storenetwork.controllers.MyStoresControll
 import com.binaydungdung.quickcommerce.storenetwork.controllers.StoreController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
+import org.springframework.boot.actuate.autoconfigure.web.server.ManagementPortType;
 import org.springframework.boot.actuate.health.HealthEndpoint;
 import org.springframework.boot.actuate.info.InfoEndpoint;
+import org.springframework.boot.actuate.metrics.export.prometheus.PrometheusScrapeEndpoint;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.authorization.SingleResultAuthorizationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 /**
  * Who may call which HTTP path. The API is stateless: callers send a bearer access token, so there are no server
@@ -72,7 +79,7 @@ public class SecurityConfiguration {
     };
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, Environment environment) throws Exception {
         return http
                 // No cookies or server sessions, so CSRF, basic auth, form login and logout pages are off
                 .csrf(AbstractHttpConfigurer::disable)
@@ -85,6 +92,8 @@ public class SecurityConfiguration {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // Health and info for load balancers and probes; other actuator endpoints for platform admins
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class, InfoEndpoint.class)).permitAll()
+                        .requestMatchers(EndpointRequest.to(PrometheusScrapeEndpoint.class))
+                        .access(prometheusScrapeAccess(environment))
                         .requestMatchers(EndpointRequest.toAnyEndpoint()).hasRole(Role.PLATFORM_ADMIN.name())
                         // Register, login, refresh and password reset: the caller has no access token yet
                         .requestMatchers(HttpMethod.POST, PUBLIC_AUTH_PATHS).permitAll()
@@ -124,5 +133,16 @@ public class SecurityConfiguration {
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
                 .build();
+    }
+
+    /**
+     * Prometheus has no access token, so the scrape is open, but only when actuator has its own port, which the
+     * internal network reaches and the internet does not. On the API port it needs a platform admin like any other
+     * actuator endpoint.
+     */
+    static AuthorizationManager<RequestAuthorizationContext> prometheusScrapeAccess(Environment environment) {
+        return ManagementPortType.get(environment) == ManagementPortType.DIFFERENT
+                ? SingleResultAuthorizationManager.permitAll()
+                : AuthorityAuthorizationManager.hasRole(Role.PLATFORM_ADMIN.name());
     }
 }

@@ -8,6 +8,7 @@ import com.binaydungdung.quickcommerce.notification.testing.RecordingEmailSender
 import com.binaydungdung.quickcommerce.notification.testing.RecordingSmsSender;
 import com.binaydungdung.quickcommerce.search.testing.TestElasticsearch;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -39,26 +40,29 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Starts one Postgres container, one Redis container, one Kafka container, one Elasticsearch container and one app
- * context, shared by every server test class. The search index is on, so searches go through Elasticsearch. The
- * event relay runs every 100 ms and consumers retry quickly, so a test waits for what consumers do with
- * {@link com.binaydungdung.quickcommerce.messaging.testing.Eventually}. Every
- * MockMvc request comes from 127.0.0.1, so the per-IP limits for register, confirming a registration and login are
- * raised here; per-email limits and the refresh limit keep their real values. Emails are kept by
- * {@link RecordingEmailSender} instead of being sent, so a test registers the way a person does: it registers, reads
- * the token from the emailed link and confirms the registration with it. SMS are kept by {@link RecordingSmsSender}
- * in the same way, so a test reads the OTP code from it. The outbox and the refund job run only when
- * a test calls them, so a scheduled run never races a test; their schedules are pushed to an hour here. The app runs
- * mid-rotation: {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is published but starts signing only in 2100.
- * New payments go to the simulated gateway, whose webhooks are signed with {@link #WEBHOOK_SECRET}. Razorpay and
- * Stripe are turned on too, so that their webhooks are there, with {@link #RAZORPAY_WEBHOOK_SECRET} and
- * {@link #STRIPE_WEBHOOK_SECRET}; their API addresses go nowhere, since no test opens a payment there. A caller made
- * with {@code user(...)} for a store endpoint is named by an account id, as the access token's subject would name it,
- * because store endpoints read the account from the name.
+ * context, shared by every server test class. The search index is on, so searches go through Elasticsearch. The event
+ * relay runs every 100 ms and consumers retry quickly, so a test waits for what consumers do with {@link
+ * com.binaydungdung.quickcommerce.messaging.testing.Eventually}. Every MockMvc request comes from 127.0.0.1, so the
+ * per-IP limits for register, confirming a registration and login are raised here; per-email limits and the refresh
+ * limit keep their real values. Emails are kept by {@link RecordingEmailSender} instead of being sent, so a test
+ * registers the way a person does: it registers, reads the token from the emailed link and confirms the registration
+ * with it. SMS are kept by {@link RecordingSmsSender} in the same way, so a test reads the OTP code from it. The
+ * outbox and the refund job run only when a test calls them, so a scheduled run never races a test; their schedules
+ * are pushed to an hour here. The app runs mid-rotation: {@link #SIGNING_KEY_ID} signs, and {@link #NEXT_KEY_ID} is
+ * published but starts signing only in 2100. New payments go to the simulated gateway, whose webhooks are signed with
+ * {@link #WEBHOOK_SECRET}. Razorpay and Stripe are turned on too, so that their webhooks are there, with {@link
+ * #RAZORPAY_WEBHOOK_SECRET} and {@link #STRIPE_WEBHOOK_SECRET}; their API addresses go nowhere, since no test opens a
+ * payment there. Metrics export and tracing are on, as in the app, which Spring Boot tests leave off unless asked.
+ * Actuator stays on the API port here, because MockMvc has no second port to reach; ManagementPortApiTest checks the
+ * real setup. A caller made with {@code user(...)} for a store endpoint is named by an account id, as the access
+ * token's subject would name it, because store endpoints read the account from the name.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@AutoConfigureObservability
 @TestPropertySource(properties = {
         "identity.password.bcrypt-strength=10",
+        "management.server.port=",
         "identity.rate-limit.register-per-ip.requests=1000",
         "identity.rate-limit.confirm-registration-per-ip.requests=1000",
         "identity.rate-limit.login-per-ip.requests=1000",

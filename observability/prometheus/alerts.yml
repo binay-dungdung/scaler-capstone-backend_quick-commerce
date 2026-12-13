@@ -1,0 +1,141 @@
+# Alerts for the Quick Commerce server. "critical" means customers are affected now; "warning" means something needs a
+# look today. Each alert says what to check first.
+groups:
+  - name: quick-commerce-availability
+    rules:
+      - alert: QuickCommerceInstanceDown
+        expr: up{job="quick-commerce-server"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Instance {{ $labels.instance }} cannot be scraped"
+          description: "Prometheus has not reached the management port for a minute. Check the process and /actuator/health."
+
+      - alert: QuickCommerceHighErrorRate
+        expr: |
+          sum by (application) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            / sum by (application) (rate(http_server_requests_seconds_count[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of API requests fail with 5xx"
+          description: "{{ $value | humanizePercentage }} of requests failed. Search Kibana for log.level:ERROR in the same minutes."
+
+      - alert: QuickCommerceSlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le, application) (
+            rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[5m]))) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "95th percentile API latency above 1 second"
+          description: "p95 is {{ $value | humanizeDuration }}. The Overview dashboard shows the slowest endpoints; Kibana tag slow_request lists the requests."
+
+      - alert: QuickCommerceDatabasePoolExhausted
+        expr: max by (instance) (hikaricp_connections_pending) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Requests wait for a database connection on {{ $labels.instance }}"
+          description: "{{ $value }} threads wait for a connection. Look for slow queries or long transactions."
+
+      - alert: QuickCommerceHeapNearlyFull
+        expr: |
+          sum by (instance) (jvm_memory_used_bytes{area="heap"})
+            / sum by (instance) (jvm_memory_max_bytes{area="heap"} > 0) > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Heap above 90% on {{ $labels.instance }}"
+          description: "Heap has stayed above 90% for 10 minutes; GC pauses will grow."
+
+  - name: quick-commerce-background-work
+    rules:
+      - alert: QuickCommerceOutboxStuck
+        expr: max(messaging_outbox_waiting_oldest_age_seconds) > 60
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Events wait more than a minute to reach Kafka"
+          description: "The oldest event has waited {{ $value | humanizeDuration }}. Check Kafka and the outbox relay's warnings."
+
+      - alert: QuickCommerceConsumerLag
+        expr: max by (client_id, topic) (kafka_consumer_fetch_manager_records_lag_max) > 1000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer {{ $labels.client_id }} is {{ $value }} messages behind on {{ $labels.topic }}"
+          description: "The consumer cannot keep up. Check its errors in Kibana and the dead letters."
+
+      - alert: QuickCommerceDeadLetters
+        expr: sum by (consumer) (increase(messaging_dead_letters_total[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer {{ $labels.consumer }} gave up on messages"
+          description: "Messages went to the dead-letter table. Look at GET /api/v1/admin/dead-letters and replay once fixed."
+
+      - alert: QuickCommerceEmailBacklog
+        expr: max(notification_email_outbox_waiting_oldest_age_seconds) > 600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Emails wait more than 10 minutes to be sent"
+          description: "The SMTP provider may be down; the outbox pauses and retries on its own."
+
+      - alert: QuickCommercePaymentGatewayDown
+        expr: max by (gateway) (payment_gateway_circuit_open) == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Calls to {{ $labels.gateway }} are refused after repeated failures"
+          description: "New payments go to the fallback gateways, if any are set. Check the gateway's status page."
+
+      - alert: QuickCommerceRefundsFailed
+        expr: sum(increase(payment_refunds_failed_total[1h])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Refunds failed at the gateway"
+          description: "A person has to look at them: GET /api/v1/admin/refunds lists the failed ones."
+
+  - name: quick-commerce-business
+    rules:
+      - alert: QuickCommerceOrdersStuckConfirmed
+        expr: max(ordering_orders_confirmed_stuck) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} confirmed orders have not been started by their store"
+          description: "The server logs a warning naming the stuck orders. Call the store."
+
+      - alert: QuickCommerceLateDeliveries
+        expr: |
+          sum(increase(ordering_orders_delivered_total{on_time="false"}[1h]))
+            / sum(increase(ordering_orders_delivered_total[1h])) > 0.2
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 20% of deliveries in the last hour came after the promised time"
+          description: "Check rider wait on the Business dashboard; stores may need more riders on shift."
+
+      - alert: QuickCommerceRidersScarce
+        expr: |
+          histogram_quantile(0.9, sum by (le) (rate(delivery_rider_wait_seconds_bucket[15m]))) > 300
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Packed orders wait more than 5 minutes for a rider"
+          description: "90% of packed orders get a rider within {{ $value | humanizeDuration }}."

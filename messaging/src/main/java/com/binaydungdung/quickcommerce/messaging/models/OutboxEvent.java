@@ -21,7 +21,8 @@ import java.util.UUID;
  * if and only if that change is committed. The id is the event's id. position is given by the database when the row
  * is inserted and is only read by the relay's queries. The row stays after it is sent, with publishedAt set, until the
  * cleanup deletes it, so a sent event can still be looked up for a while. failedAt is set when Kafka refused the event
- * for good, such as for being too large.
+ * for good, such as for being too large. traceParent is the W3C traceparent of the request or job that wrote the
+ * event, so the relay can send it in that trace; it is null when tracing is off.
  */
 @Entity
 @Table(schema = "messaging", name = "outbox_events")
@@ -33,6 +34,7 @@ public class OutboxEvent extends NewEntityTracking {
     public static final int MAX_KEY_LENGTH = 200;
     public static final int MAX_TYPE_LENGTH = 100;
     public static final int MAX_ERROR_LENGTH = 500;
+    public static final int TRACE_PARENT_LENGTH = 55;
 
     @Id
     private UUID id;
@@ -77,7 +79,11 @@ public class OutboxEvent extends NewEntityTracking {
     @Column(name = "failed_at")
     private Instant failedAt;
 
-    public static OutboxEvent of(DomainEvent event, String payload, Instant now) {
+    @Column(name = "trace_parent", updatable = false, length = TRACE_PARENT_LENGTH)
+    private String traceParent;
+
+    /** traceParent may be null; one of any other length than a W3C traceparent is dropped rather than stored. */
+    public static OutboxEvent of(DomainEvent event, String payload, String traceParent, Instant now) {
         Objects.requireNonNull(event, "event must not be null");
         OutboxEvent outboxEvent = new OutboxEvent();
         outboxEvent.id = Objects.requireNonNull(event.eventId(), "eventId must not be null");
@@ -89,6 +95,8 @@ public class OutboxEvent extends NewEntityTracking {
         outboxEvent.causationId = event.causationId().orElse(null);
         outboxEvent.occurredAt = Objects.requireNonNull(event.occurredAt(), "occurredAt must not be null");
         outboxEvent.createdAt = now;
+        outboxEvent.traceParent =
+                traceParent != null && traceParent.length() == TRACE_PARENT_LENGTH ? traceParent : null;
         return outboxEvent;
     }
 

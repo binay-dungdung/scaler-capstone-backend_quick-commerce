@@ -40,3 +40,5 @@ build/
 
 *.pem
 *.key
+### App logs ###
+logs/

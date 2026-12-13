@@ -5,15 +5,20 @@ import com.binaydungdung.quickcommerce.delivery.models.Delivery;
 import com.binaydungdung.quickcommerce.delivery.models.Rider;
 import com.binaydungdung.quickcommerce.delivery.repositories.DeliveryRepository;
 import com.binaydungdung.quickcommerce.delivery.repositories.RiderRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +31,9 @@ import java.util.UUID;
  *
  * <p>Two of those transactions can still miss each other: an order packed while a rider's shift starts, each not yet
  * seeing the other's row. The scheduled run catches those on every instance, every interval.
+ *
+ * <p>delivery.rider.wait times how long a packed order waited for a rider, recorded once the assignment commits. A
+ * growing wait means the store needs more riders on shift.
  */
 public class RiderAssigner {
 
@@ -34,13 +42,21 @@ public class RiderAssigner {
     private final DeliveryRepository deliveries;
     private final RiderRepository riders;
     private final TransactionTemplate transactions;
+    private final Timer riderWait;
     private final Clock clock;
 
     public RiderAssigner(DeliveryRepository deliveries, RiderRepository riders,
-                         PlatformTransactionManager transactionManager, Clock clock) {
+                         PlatformTransactionManager transactionManager, MeterRegistry meters, Clock clock) {
         this.deliveries = deliveries;
         this.riders = riders;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.riderWait = Timer.builder("delivery.rider.wait")
+                .description("Time a packed order waited until a rider was given it")
+                .serviceLevelObjectives(Duration.ofMinutes(1), Duration.ofMinutes(2), Duration.ofMinutes(5),
+                        Duration.ofMinutes(10), Duration.ofMinutes(20))
+                .minimumExpectedValue(Duration.ofSeconds(1))
+                .maximumExpectedValue(Duration.ofHours(1))
+                .register(meters);
         this.clock = clock;
     }
 
@@ -84,8 +100,18 @@ public class RiderAssigner {
         Instant now = clock.instant();
         delivery.assignTo(riderId, now);
         riders.changeStatus(riderId, RiderStatus.AVAILABLE, RiderStatus.ON_DELIVERY, now);
+        recordWaitAfterCommit(Duration.between(delivery.getPackedAt(), now));
         log.info("Order {} at store {} was given to rider {}", delivery.getOrderId(), storeId, riderId);
         return true;
+    }
+
+    private void recordWaitAfterCommit(Duration wait) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                riderWait.record(wait);
+            }
+        });
     }
 
     @Scheduled(fixedDelayString = "${delivery.rider-assignment.interval:PT15S}",

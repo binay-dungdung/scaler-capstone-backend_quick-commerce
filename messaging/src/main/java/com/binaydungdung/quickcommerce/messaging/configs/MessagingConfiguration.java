@@ -15,9 +15,12 @@ import com.binaydungdung.quickcommerce.messaging.services.OutboxBacklog;
 import com.binaydungdung.quickcommerce.messaging.services.OutboxCleanup;
 import com.binaydungdung.quickcommerce.messaging.services.OutboxEventPublisher;
 import com.binaydungdung.quickcommerce.messaging.services.OutboxRelay;
+import com.binaydungdung.quickcommerce.messaging.services.OutboxTracing;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -44,9 +47,16 @@ public class MessagingConfiguration {
         return new EventReader(eventJson.mapper());
     }
 
+    /** The server gets its observation registry, with tracing, from actuator; without one, events carry no trace. */
     @Bean
-    DomainEventPublisher domainEventPublisher(OutboxEventRepository outbox, EventJson eventJson, Clock clock) {
-        return new OutboxEventPublisher(outbox, eventJson, clock);
+    OutboxTracing outboxTracing(ObjectProvider<ObservationRegistry> observations) {
+        return new OutboxTracing(observations.getIfAvailable(() -> ObservationRegistry.NOOP));
+    }
+
+    @Bean
+    DomainEventPublisher domainEventPublisher(OutboxEventRepository outbox, EventJson eventJson,
+                                              OutboxTracing outboxTracing, Clock clock) {
+        return new OutboxEventPublisher(outbox, eventJson, outboxTracing, clock);
     }
 
     @Bean
@@ -74,8 +84,9 @@ public class MessagingConfiguration {
     /** Runs on a schedule only where scheduling is turned on, which is the server. */
     @Bean(destroyMethod = "stop")
     OutboxRelay outboxRelay(OutboxEventRepository outbox, JobLease jobLease, KafkaTemplate<String, String> kafka,
-                            MessagingProperties properties, MeterRegistry meters, Clock clock) {
-        return new OutboxRelay(outbox, jobLease, kafka, properties.outbox(), meters, clock);
+                            OutboxTracing outboxTracing, MessagingProperties properties, MeterRegistry meters,
+                            Clock clock) {
+        return new OutboxRelay(outbox, jobLease, kafka, outboxTracing, properties.outbox(), meters, clock);
     }
 
     /** Checks on a schedule only where scheduling is turned on, which is the server. */

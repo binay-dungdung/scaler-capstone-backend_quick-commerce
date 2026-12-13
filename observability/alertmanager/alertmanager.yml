@@ -1,0 +1,28 @@
+# Where alerts go. Locally they only show at http://localhost:9093. In production, set a receiver below (email,
+# Slack or PagerDuty) and point the routes at it.
+route:
+  receiver: dashboard-only
+  group_by: ["alertname"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: dashboard-only
+      repeat_interval: 1h
+
+receivers:
+  - name: dashboard-only
+  # - name: on-call
+  #   email_configs:
+  #     - to: oncall@binaydungdung.example
+  #       from: alerts@binaydungdung.example
+  #       smarthost: smtp.example.com:587
+  #       auth_username: alerts@binaydungdung.example
+  #       auth_password_file: /etc/alertmanager/smtp-password
+
+# A critical alert hides the warnings of the same name while it fires
+inhibit_rules:
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="warning"']
+    equal: ["alertname"]
