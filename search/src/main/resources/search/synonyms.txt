@@ -1,0 +1,53 @@
+# Words customers use for the same thing, in Hindi, Indian English and British or American English. One group per
+# line; every word of a group finds the others. Changing this file needs a new index version (ProductIndex.VERSION).
+curd, dahi, yogurt, yoghurt
+milk, doodh
+paneer, cottage cheese
+ghee, clarified butter
+atta, wheat flour, gehun atta
+maida, refined flour, all purpose flour
+besan, gram flour, chickpea flour
+sooji, suji, rava, semolina
+rice, chawal
+dal, daal, lentils
+chana, chickpeas, chole
+rajma, kidney beans
+sugar, cheeni, shakkar
+salt, namak
+jaggery, gur
+oil, tel
+potato, aloo
+onion, pyaz, pyaaz, kanda
+tomato, tamatar
+ladies finger, ladyfinger, okra, bhindi
+brinjal, eggplant, aubergine, baingan
+capsicum, bell pepper, shimla mirch
+coriander, cilantro, dhania
+mint, pudina
+chilli, chili, mirchi
+ginger, adrak
+garlic, lehsun, lahsun
+cauliflower, gobi, phool gobi
+cabbage, patta gobi
+spinach, palak
+peas, matar
+cucumber, kheera
+bottle gourd, lauki, doodhi
+bitter gourd, karela
+banana, kela
+mango, aam
+apple, seb
+biscuits, biscuit, cookies, cookie
+chips, crisps, wafers
+soft drink, cold drink, soda, fizzy drink
+juice, sharbat
+tea, chai
+coffee, kaapi
+bread, pav
+eggs, egg, anda, ande
+chicken, murgi
+detergent, washing powder
+dishwash, dish wash, utensil cleaner
+toilet paper, tissue roll
+diapers, diaper, nappies, nappy
+sanitary pads, sanitary napkins

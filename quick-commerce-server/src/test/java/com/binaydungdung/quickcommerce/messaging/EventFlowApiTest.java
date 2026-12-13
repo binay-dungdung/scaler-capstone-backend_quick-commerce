@@ -1,7 +1,9 @@
 package com.binaydungdung.quickcommerce.messaging;
 
+import com.binaydungdung.quickcommerce.catalog.api.ProductChanged;
 import com.binaydungdung.quickcommerce.delivery.api.RiderLocationRecorded;
 import com.binaydungdung.quickcommerce.identity.api.registration.AccountRegistered;
+import com.binaydungdung.quickcommerce.inventory.api.InStockChanged;
 import com.binaydungdung.quickcommerce.messaging.api.EventHeaders;
 import com.binaydungdung.quickcommerce.messaging.testing.TestTopics;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChanged;
@@ -48,9 +50,10 @@ class EventFlowApiTest extends ServerTestBase {
     @Test
     void appShouldCreateEveryTopicWithConfiguredPartitions() {
         Map<String, TopicDescription> topics = kafkaAdmin.describeTopics(AccountRegistered.TOPIC,
-                OrderStatusChanged.TOPIC, RefundCompleted.TOPIC, RiderLocationRecorded.TOPIC);
+                OrderStatusChanged.TOPIC, RefundCompleted.TOPIC, RiderLocationRecorded.TOPIC, ProductChanged.TOPIC,
+                InStockChanged.TOPIC);
 
-        assertThat(topics).hasSize(4);
+        assertThat(topics).hasSize(6);
         assertThat(topics.values()).allSatisfy(topic -> assertThat(topic.partitions()).hasSize(3));
     }
 

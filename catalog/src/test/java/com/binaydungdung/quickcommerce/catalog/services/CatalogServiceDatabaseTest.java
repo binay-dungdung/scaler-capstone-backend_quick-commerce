@@ -8,6 +8,7 @@ import com.binaydungdung.quickcommerce.catalog.api.CatalogService;
 import com.binaydungdung.quickcommerce.catalog.api.CategoryDetails;
 import com.binaydungdung.quickcommerce.catalog.api.CategoryId;
 import com.binaydungdung.quickcommerce.catalog.api.Paging;
+import com.binaydungdung.quickcommerce.catalog.api.ProductChanged;
 import com.binaydungdung.quickcommerce.catalog.api.ProductDetails;
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
 import com.binaydungdung.quickcommerce.catalog.api.ProductPage;
@@ -16,6 +17,7 @@ import com.binaydungdung.quickcommerce.catalog.api.TopCategory;
 import com.binaydungdung.quickcommerce.catalog.repositories.CategoryRepository;
 import com.binaydungdung.quickcommerce.catalog.repositories.ProductRepository;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
+import com.binaydungdung.quickcommerce.shared.testing.RecordingEventPublisher;
 import com.binaydungdung.quickcommerce.shared.testing.TestPostgres;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,8 +32,12 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.time.Clock;
+import java.math.BigDecimal;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static com.binaydungdung.quickcommerce.catalog.TestCatalog.NOW;
@@ -60,6 +66,7 @@ class CatalogServiceDatabaseTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    private final RecordingEventPublisher events = new RecordingEventPublisher();
     private DefaultCatalogService service;
 
     @DynamicPropertySource
@@ -69,7 +76,7 @@ class CatalogServiceDatabaseTest {
 
     @BeforeEach
     void setUp() {
-        service = new DefaultCatalogService(categories, products, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new DefaultCatalogService(categories, products, events, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -130,6 +137,84 @@ class CatalogServiceDatabaseTest {
         assertThat(added.createdAt()).isEqualTo(NOW);
         entityManager.clear();
         assertThat(service.findProduct(added.id())).contains(added);
+    }
+
+    @Test
+    void addProductShouldPublishProductChangedWithCategoryNames() {
+        CategoryDetails dairy = addCategory("Dairy, Bread and Eggs", null);
+        CategoryDetails milk = addCategory("Milk", dairy.id());
+
+        ProductDetails added = addProduct("Taaza Toned Milk", "Amul", milk.id());
+
+        assertThat(events.published(ProductChanged.class)).singleElement().satisfies(event -> {
+            assertThat(event.productId()).isEqualTo(added.id().value());
+            assertThat(event.correlationId()).isEqualTo(added.id().value());
+            assertThat(event.occurredAt()).isEqualTo(NOW);
+            assertThat(event.version()).isZero();
+            assertThat(event.name()).isEqualTo("Taaza Toned Milk");
+            assertThat(event.brand()).isEqualTo("Amul");
+            assertThat(event.packSize()).isEqualTo("500 ml");
+            assertThat(event.categoryId()).isEqualTo(milk.id().value());
+            assertThat(event.categoryName()).isEqualTo("Milk");
+            assertThat(event.parentCategoryId()).isEqualTo(dairy.id().value());
+            assertThat(event.parentCategoryName()).isEqualTo("Dairy, Bread and Eggs");
+            assertThat(event.mrp()).isEqualByComparingTo(new BigDecimal("29"));
+            assertThat(event.price()).isEqualByComparingTo(new BigDecimal("27.50"));
+            assertThat(event.currency()).isEqualTo("INR");
+            assertThat(event.maxPerOrder()).isEqualTo(5);
+            assertThat(event.active()).isTrue();
+            assertThat(event.topic()).isEqualTo(ProductChanged.TOPIC);
+            assertThat(event.key()).isEqualTo(added.id().value().toString());
+        });
+    }
+
+    @Test
+    void addProductWhenRefusedShouldPublishNothing() {
+        CategoryDetails milk = addCategory("Milk", null);
+
+        service.addProduct(product("Toned Milk", null, milk.id(), "29", "30"));
+
+        assertThat(events.published(ProductChanged.class)).isEmpty();
+    }
+
+    @Test
+    void currentProductsShouldReadEveryProductInIdOrderIncludingInactive() {
+        CategoryDetails dairy = addCategory("Dairy, Bread and Eggs", null);
+        CategoryDetails milk = addCategory("Milk", dairy.id());
+        ProductDetails toned = addProduct("Toned Milk", null, milk.id());
+        ProductDetails curd = addProduct("Fresh Curd", null, dairy.id());
+        ProductDetails old = addProduct("Old Milk", null, milk.id());
+        jdbc.update("UPDATE catalog.products SET active = false WHERE id = ?", old.id().value());
+        entityManager.clear();
+        Set<UUID> ours = Set.of(toned.id().value(), curd.id().value(), old.id().value());
+
+        List<ProductChanged> read = new ArrayList<>();
+        ProductId after = null;
+        while (true) {
+            List<ProductChanged> page = service.currentProducts(after, 2);
+            read.addAll(page);
+            if (page.size() < 2) {
+                break;
+            }
+            after = new ProductId(page.get(page.size() - 1).productId());
+        }
+
+        // Postgres orders UUIDs byte by byte, like their text; UUID.compareTo compares signed numbers instead.
+        assertThat(read).extracting(event -> event.productId().toString())
+                .isSortedAccordingTo(Comparator.naturalOrder());
+        List<ProductChanged> found = read.stream().filter(event -> ours.contains(event.productId())).toList();
+        assertThat(found).hasSize(3);
+        assertThat(found).filteredOn(event -> event.productId().equals(old.id().value()))
+                .singleElement().satisfies(event -> assertThat(event.active()).isFalse());
+        assertThat(found).filteredOn(event -> event.productId().equals(curd.id().value()))
+                .singleElement().satisfies(event -> {
+                    assertThat(event.categoryName()).isEqualTo("Dairy, Bread and Eggs");
+                    assertThat(event.parentCategoryId()).isNull();
+                    assertThat(event.parentCategoryName()).isNull();
+                });
+        assertThat(found).filteredOn(event -> event.productId().equals(toned.id().value()))
+                .singleElement().satisfies(event -> assertThat(event.parentCategoryName())
+                        .isEqualTo("Dairy, Bread and Eggs"));
     }
 
     @Test

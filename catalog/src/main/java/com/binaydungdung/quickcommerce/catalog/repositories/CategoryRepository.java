@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,6 +22,8 @@ public interface CategoryRepository extends JpaRepository<Category, UUID> {
     Optional<Category> findByIdAndActiveTrue(UUID id);
 
     List<Category> findByActiveTrue();
+
+    List<Category> findByIdIn(Collection<UUID> ids);
 
     /** The category and its subcategories, if they are active. Empty when the category itself is not active. */
     @Query("""

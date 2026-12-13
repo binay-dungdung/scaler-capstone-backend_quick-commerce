@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.catalog.api.Paging;
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.inventory.api.Availability;
+import com.binaydungdung.quickcommerce.inventory.api.InStockChanged;
 import com.binaydungdung.quickcommerce.inventory.api.InventoryService;
 import com.binaydungdung.quickcommerce.inventory.api.MovementKind;
 import com.binaydungdung.quickcommerce.inventory.api.ProductAvailability;
@@ -30,6 +31,7 @@ import com.binaydungdung.quickcommerce.inventory.models.StockMovement;
 import com.binaydungdung.quickcommerce.inventory.repositories.ReservationRepository;
 import com.binaydungdung.quickcommerce.inventory.repositories.StockMovementRepository;
 import com.binaydungdung.quickcommerce.inventory.repositories.StockRepository;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
@@ -59,7 +61,9 @@ import java.util.stream.Collectors;
 /**
  * Stock counts change only through StockRepository's guarded statements, and every change is written to the stock
  * movements in the same transaction. Rows are changed in order of store id and then product id, so two transactions
- * never wait on each other. A product is FEW_LEFT when at most fewLeftAt units are available.
+ * never wait on each other. A product is FEW_LEFT when at most fewLeftAt units are available. A change that takes a
+ * store's available units of a product to zero, or up from zero, publishes {@link InStockChanged} in the same
+ * transaction; picking never does, because it takes units that were already held.
  */
 @Service
 @Transactional(readOnly = true)
@@ -74,17 +78,20 @@ public class DefaultInventoryService implements InventoryService {
     private final ReservationRepository reservations;
     private final StoreNetworkService stores;
     private final CatalogService catalog;
+    private final DomainEventPublisher events;
     private final int fewLeftAt;
     private final Clock clock;
 
     public DefaultInventoryService(StockRepository stock, StockMovementRepository movements,
                                    ReservationRepository reservations, StoreNetworkService stores,
-                                   CatalogService catalog, InventoryProperties properties, Clock clock) {
+                                   CatalogService catalog, DomainEventPublisher events,
+                                   InventoryProperties properties, Clock clock) {
         this.stock = stock;
         this.movements = movements;
         this.reservations = reservations;
         this.stores = stores;
         this.catalog = catalog;
+        this.events = events;
         this.fewLeftAt = properties.fewLeftAt();
         this.clock = clock;
     }
@@ -106,7 +113,7 @@ public class DefaultInventoryService implements InventoryService {
                 command.recordedBy().value(), now));
         log.info("Received {} units of product {} at store {}, recorded by {}", command.quantity(), productId,
                 storeId, command.recordedBy().value());
-        return Result.success(currentLevel(storeId, productId));
+        return Result.success(level(afterChange(storeId, productId, command.quantity(), now)));
     }
 
     @Override
@@ -122,7 +129,7 @@ public class DefaultInventoryService implements InventoryService {
                 command.recordedBy().value(), now));
         log.info("Wrote off {} units of product {} at store {} as {}, recorded by {}", command.quantity(), productId,
                 storeId, command.reason(), command.recordedBy().value());
-        return Result.success(currentLevel(storeId, productId));
+        return Result.success(level(afterChange(storeId, productId, -command.quantity(), now)));
     }
 
     @Override
@@ -157,6 +164,19 @@ public class DefaultInventoryService implements InventoryService {
                 .toList();
     }
 
+    @Override
+    public List<InStockChanged> currentStockOf(Collection<ProductId> productIds) {
+        if (productIds.isEmpty()) {
+            return List.of();
+        }
+        Instant now = clock.instant();
+        return stock.findByProductIdInOrderByProductIdAscStoreIdAsc(
+                        productIds.stream().map(ProductId::value).distinct().toList()).stream()
+                .map(row -> InStockChanged.of(row.getStoreId(), row.getProductId(), row.available() > 0,
+                        row.getVersion(), now))
+                .toList();
+    }
+
     /**
      * Tries every item, even after one fails, so that the answer lists every item the store has too few of. If any
      * item fails, the transaction is rolled back and the items that did succeed are not held either.
@@ -173,6 +193,8 @@ public class DefaultInventoryService implements InventoryService {
             if (stock.reserve(storeId, productId, item.quantity(), now) == 0) {
                 shortages.put(item.productId(), new ReserveStockFailure.Shortage(item.productId(), item.quantity(),
                         availableNow(storeId, productId)));
+            } else {
+                afterChange(storeId, productId, -item.quantity(), now);
             }
         });
         if (!shortages.isEmpty()) {
@@ -277,8 +299,25 @@ public class DefaultInventoryService implements InventoryService {
     }
 
     private void giveBack(List<Reservation> ended, Instant now) {
-        forEachInLockOrder(ended, (storeId, productId, quantity) ->
-                requireChanged(stock.release(storeId, productId, quantity, now), "release", storeId, productId));
+        forEachInLockOrder(ended, (storeId, productId, quantity) -> {
+            requireChanged(stock.release(storeId, productId, quantity, now), "release", storeId, productId);
+            afterChange(storeId, productId, quantity, now);
+        });
+    }
+
+    /**
+     * Reads the row a statement just changed and publishes InStockChanged if the change, which moved the available
+     * units by availableChange, took them to zero or up from zero. The statement holds the row's lock until commit,
+     * so no other change can come between the statement and this read.
+     */
+    private Stock afterChange(UUID storeId, UUID productId, int availableChange, Instant now) {
+        Stock row = stock.findByStoreIdAndProductId(storeId, productId).orElseThrow();
+        boolean inStockNow = row.available() > 0;
+        boolean inStockBefore = row.available() - availableChange > 0;
+        if (inStockNow != inStockBefore) {
+            events.publish(InStockChanged.of(storeId, productId, inStockNow, row.getVersion(), now));
+        }
+        return row;
     }
 
     /** Adds up the units per store and product, so each row is changed once, in lock order. */
@@ -314,10 +353,6 @@ public class DefaultInventoryService implements InventoryService {
 
     private int availableNow(UUID storeId, UUID productId) {
         return stock.findByStoreIdAndProductId(storeId, productId).map(Stock::available).orElse(0);
-    }
-
-    private StockLevel currentLevel(UUID storeId, UUID productId) {
-        return stock.findByStoreIdAndProductId(storeId, productId).map(DefaultInventoryService::level).orElseThrow();
     }
 
     private Availability availability(Stock row) {

@@ -37,6 +37,7 @@
         <module>ordering</module>
         <module>payment</module>
         <module>delivery</module>
+        <module>search</module>
     </modules>
 
     <dependencyManagement>

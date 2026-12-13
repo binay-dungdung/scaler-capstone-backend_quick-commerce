@@ -1,4 +1,4 @@
-# Spring settings: database, Redis, Kafka, SMTP, JPA, Flyway and the job scheduler
+# Spring settings: database, Redis, Kafka, Elasticsearch, SMTP, JPA, Flyway and the job scheduler
 spring:
   application:
     name: quick-commerce-server
@@ -39,6 +39,13 @@ spring:
       auto-offset-reset: earliest
     listener:
       ack-mode: record
+  # Elasticsearch for product search; short timeouts so a slow cluster falls back to the database quickly
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URIS:http://localhost:9200}
+    username: ${ELASTICSEARCH_USERNAME:}
+    password: ${ELASTICSEARCH_PASSWORD:}
+    connection-timeout: 1s
+    socket-timeout: 5s
   # Threads for @Scheduled jobs, so a slow job (such as SMTP) can't hold up the event relay
   task:
     scheduling:
@@ -97,9 +104,11 @@ management:
     health:
       probes:
         enabled: true
-  # Mail health is off so an SMTP outage doesn't mark the app as down
+  # Mail and Elasticsearch health are off so an SMTP or search outage doesn't mark the app as down
   health:
     mail:
+      enabled: false
+    elasticsearch:
       enabled: false
 
 # Inventory: availability bands, expiry of stock holds and cleanup of ended holds
@@ -210,6 +219,23 @@ delivery:
   capacity:
     base-orders: 10
     orders-per-rider: 2
+
+# Search: the Elasticsearch product index, its rebuild, and the database fallback
+search:
+  # Off until Elasticsearch is set up; while off, search uses the database
+  index:
+    enabled: ${SEARCH_INDEX_ENABLED:false}
+    name: products
+    shards: 1
+    replicas: ${SEARCH_INDEX_REPLICAS:1}
+    # How often an instance checks that the index exists and is built
+    check-interval: PT30S
+  # Rebuild reads this many products at a time; one instance at a time, by lease
+  rebuild:
+    batch-size: 500
+    lease-for: PT2M
+  # After the index fails, searches use the database for this long
+  pause-after-failure: PT10S
 
 # Messaging: the event outbox relay to Kafka, consumer retries and topic sizes
 messaging:

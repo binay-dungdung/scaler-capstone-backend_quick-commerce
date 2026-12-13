@@ -35,6 +35,13 @@ public interface InventoryService {
     List<ProductAvailability> checkAvailability(StoreId storeId, Collection<ProductId> productIds);
 
     /**
+     * Every store's stock of the products, ordered by product and then store, each as the {@link InStockChanged} event
+     * would describe it now. Stores that never had a product are left out. For rebuilding read copies such as the
+     * search index.
+     */
+    List<InStockChanged> currentStockOf(Collection<ProductId> productIds);
+
+    /**
      * Holds units of every item for one order until it is picked, released or the hold runs out. Either every item is
      * held or none is; a failure lists every item the store has too few of.
      */

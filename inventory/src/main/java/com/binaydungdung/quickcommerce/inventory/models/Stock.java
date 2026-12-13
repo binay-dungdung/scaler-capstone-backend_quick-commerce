@@ -41,6 +41,10 @@ public class Stock {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** Goes up by one with every change; set by StockRepository's statements, not by JPA. */
+    @Column(nullable = false)
+    private long version;
+
     public int available() {
         return onHand - reserved;
     }

@@ -7,7 +7,6 @@ import com.binaydungdung.quickcommerce.catalog.dtos.CategoriesResponse;
 import com.binaydungdung.quickcommerce.catalog.dtos.PageQuery;
 import com.binaydungdung.quickcommerce.catalog.dtos.ProductPageResponse;
 import com.binaydungdung.quickcommerce.catalog.dtos.ProductResponse;
-import com.binaydungdung.quickcommerce.catalog.dtos.SearchQuery;
 import com.binaydungdung.quickcommerce.shared.web.ApiDocs;
 import com.binaydungdung.quickcommerce.shared.web.Problems;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,7 +27,7 @@ import java.time.Duration;
 import java.util.UUID;
 
 /**
- * Open to everyone, because customers browse before they log in. The answers are the same for every caller, so
+ * Open to everyone, because customers browse before they log in. Product search is in the search module. The answers are the same for every caller, so
  * browsers and CDNs may keep them for a minute; a new product or category shows up within that minute.
  */
 @RestController
@@ -37,10 +36,9 @@ public class CatalogController {
 
     public static final String CATEGORIES_PATH = "/api/v1/categories";
     public static final String CATEGORY_PRODUCTS_PATH = "/api/v1/categories/{id}/products";
-    public static final String SEARCH_PATH = "/api/v1/products/search";
     public static final String PRODUCT_PATH = "/api/v1/products/{id}";
 
-    /** Every public catalog path, for the server's security rules. */
+    /** Every public catalog path, for the server's security rules; the last also covers the search module's. */
     public static final String[] PUBLIC_PATHS = {
             CATEGORIES_PATH,
             "/api/v1/categories/*/products",
@@ -82,21 +80,6 @@ public class CatalogController {
                         .body(ProductPageResponse.of(page)))
                 .orElseGet(() -> Problems.of(HttpStatus.NOT_FOUND, "CATEGORY_NOT_FOUND",
                         "There is no category with this id"));
-    }
-
-    @GetMapping(SEARCH_PATH)
-    @Operation(summary = "Search products",
-        description = """
-            Active products whose name or brand has a word starting with each word of q, best matches first. \
-            "amu mil" finds "Amul Taaza Toned Milk". Only letters and digits in q count.""")
-    @SecurityRequirements
-    @ApiResponse(responseCode = "200", description = "One page of products; empty when nothing matches")
-    @ApiResponse(responseCode = "400",
-        description = "VALIDATION_FAILED: q missing or too long, or page or size invalid",
-        content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
-    public ResponseEntity<ProductPageResponse> searchProducts(@Valid SearchQuery query) {
-        return ResponseEntity.ok().cacheControl(CACHE_FOR_A_MINUTE)
-                .body(ProductPageResponse.of(catalogService.searchProducts(query.q(), query.toPaging())));
     }
 
     @GetMapping(PRODUCT_PATH)

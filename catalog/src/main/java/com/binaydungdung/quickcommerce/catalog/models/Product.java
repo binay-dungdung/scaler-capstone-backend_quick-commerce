@@ -6,6 +6,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -69,6 +70,11 @@ public class Product extends NewEntityTracking {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    /** Starts at 0 and goes up by one with every change, so read copies can tell a newer state from an older one. */
+    @Version
+    @Column(nullable = false)
+    private long version;
 
     private Product(UUID id, String name, String brand, String description, String packSize, UUID categoryId,
                     Money mrp, Money price, int maxPerOrder, Instant createdAt) {

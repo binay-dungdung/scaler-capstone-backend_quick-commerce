@@ -1,4 +1,4 @@
-package com.binaydungdung.quickcommerce.messaging.services;
+package com.binaydungdung.quickcommerce.messaging.api;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -27,9 +27,10 @@ public class JobLease {
     public boolean tryHold(String name, String holder, Duration leaseFor) {
         Instant now = clock.instant();
         return jdbc.update("""
-                UPDATE messaging.job_leases SET holder = ?, held_until = ?
-                WHERE name = ? AND (holder = ? OR held_until < ?)""",
-                holder, Timestamp.from(now.plus(leaseFor)), name, holder, Timestamp.from(now)) == 1;
+                INSERT INTO messaging.job_leases AS lease (name, holder, held_until) VALUES (?, ?, ?)
+                ON CONFLICT (name) DO UPDATE SET holder = EXCLUDED.holder, held_until = EXCLUDED.held_until
+                WHERE lease.holder = EXCLUDED.holder OR lease.held_until < ?""",
+                name, holder, Timestamp.from(now.plus(leaseFor)), Timestamp.from(now)) == 1;
     }
 
     /** Gives the lease up at once, so another instance does not wait for it to run out. */

@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.inventory;
 
 import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
+import com.binaydungdung.quickcommerce.shared.testing.RecordingEventPublisher;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -18,5 +19,11 @@ class InventoryTestApplication {
     @Bean
     MeterRegistry meterRegistry() {
         return new SimpleMeterRegistry();
+    }
+
+    /** The server's publisher writes to the messaging outbox, which the inventory module does not have. */
+    @Bean
+    RecordingEventPublisher domainEventPublisher() {
+        return new RecordingEventPublisher();
     }
 }

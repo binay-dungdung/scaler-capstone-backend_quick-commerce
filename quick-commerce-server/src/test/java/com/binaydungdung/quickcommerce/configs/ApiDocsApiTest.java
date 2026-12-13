@@ -50,6 +50,7 @@ class ApiDocsApiTest extends ServerTestBase {
             "GET /api/v1/categories",
             "GET /api/v1/categories/{id}/products",
             "GET /api/v1/products/search",
+            "GET /api/v1/products/suggest",
             "GET /api/v1/products/{id}",
             "GET /api/v1/stores/{storeId}/availability",
             "POST /api/v1/payments/webhooks/simulated",
@@ -136,8 +137,16 @@ class ApiDocsApiTest extends ServerTestBase {
                 "POST /api/v1/admin/products",
                 "GET /api/v1/categories",
                 "GET /api/v1/categories/{id}/products",
-                "GET /api/v1/products/search",
                 "GET /api/v1/products/{id}");
+    }
+
+    @Test
+    void apiDocsShouldListSearchEndpoints() {
+        assertThat(operations()).containsKeys(
+                "GET /api/v1/products/search",
+                "GET /api/v1/products/suggest",
+                "GET /api/v1/admin/search/index",
+                "POST /api/v1/admin/search/index/rebuild");
     }
 
     @Test
@@ -147,7 +156,8 @@ class ApiDocsApiTest extends ServerTestBase {
 
         assertThat(search).extracting(parameter -> parameter.path("name").asText() + ":"
                         + parameter.path("in").asText() + ":" + parameter.path("required").asBoolean())
-                .containsExactlyInAnyOrder("q:query:true", "page:query:false", "size:query:false");
+                .containsExactlyInAnyOrder("q:query:true", "storeId:query:false", "page:query:false",
+                        "size:query:false");
         assertThat(list).extracting(parameter -> parameter.path("name").asText() + ":"
                         + parameter.path("in").asText() + ":" + parameter.path("required").asBoolean())
                 .containsExactlyInAnyOrder("id:path:true", "page:query:false", "size:query:false");

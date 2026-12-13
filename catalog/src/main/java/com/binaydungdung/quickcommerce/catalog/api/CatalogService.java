@@ -36,4 +36,10 @@ public interface CatalogService {
 
     /** The active products among the ids, in no particular order. Ids with no active product are left out. */
     List<ProductDetails> findProducts(Collection<ProductId> ids);
+
+    /**
+     * Every product, active or not, in id order after {@code after} (from the first when null), each as the
+     * {@link ProductChanged} event its last change published. For rebuilding read copies such as the search index.
+     */
+    List<ProductChanged> currentProducts(ProductId after, int limit);
 }

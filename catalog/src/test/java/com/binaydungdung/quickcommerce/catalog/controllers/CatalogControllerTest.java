@@ -121,29 +121,6 @@ class CatalogControllerTest {
     }
 
     @Test
-    void searchShouldPassTextAndPage() throws Exception {
-        when(catalogService.searchProducts(any(), any()))
-                .thenReturn(new ProductPage(List.of(TONED_MILK), 0, 5, false));
-
-        mockMvc.perform(get("/api/v1/products/search").param("q", "amul milk").param("size", "5"))
-                .andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, CACHE_FOR_A_MINUTE))
-                .andExpect(jsonPath("$.products[0].name").value("Taaza Toned Milk"))
-                .andExpect(jsonPath("$.hasMore").value(false));
-
-        verify(catalogService).searchProducts("amul milk", new Paging(0, 5));
-    }
-
-    @Test
-    void searchWhenTextIsBlankOrTooLongShouldReturn400() throws Exception {
-        mockMvc.perform(get("/api/v1/products/search")).andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/products/search").param("q", " ")).andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/v1/products/search").param("q", "x".repeat(101))).andExpect(status().isBadRequest());
-
-        verifyNoInteractions(catalogService);
-    }
-
-    @Test
     void getProductShouldReturnProduct() throws Exception {
         when(catalogService.findProduct(PRODUCT_ID)).thenReturn(Optional.of(new ProductDetails(PRODUCT_ID,
                 "Taaza Toned Milk", null, "Keep refrigerated.", "500 ml", MILK, rupees("29"), rupees("27.50"), 5,

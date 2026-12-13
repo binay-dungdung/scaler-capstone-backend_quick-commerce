@@ -10,6 +10,7 @@ import com.binaydungdung.quickcommerce.catalog.api.CategoryId;
 import com.binaydungdung.quickcommerce.catalog.api.Paging;
 import com.binaydungdung.quickcommerce.catalog.api.ProductDetails;
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
+import com.binaydungdung.quickcommerce.catalog.api.ProductChanged;
 import com.binaydungdung.quickcommerce.catalog.api.ProductPage;
 import com.binaydungdung.quickcommerce.catalog.api.ProductSummary;
 import com.binaydungdung.quickcommerce.catalog.api.TopCategory;
@@ -17,6 +18,7 @@ import com.binaydungdung.quickcommerce.catalog.models.Category;
 import com.binaydungdung.quickcommerce.catalog.models.Product;
 import com.binaydungdung.quickcommerce.catalog.repositories.CategoryRepository;
 import com.binaydungdung.quickcommerce.catalog.repositories.ProductRepository;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -36,7 +38,8 @@ import java.util.stream.Collectors;
 /**
  * Category names are checked before saving so the usual duplicate gets a clear answer, and the unique index catches
  * two admins adding the same name at the same moment. Lists are sorted by name ignoring letter case, then by id, so a
- * page never shows a product twice or skips one while nothing changes.
+ * page never shows a product twice or skips one while nothing changes. Every change to a product publishes
+ * {@link ProductChanged} in the same transaction.
  */
 @Service
 @Transactional(readOnly = true)
@@ -49,11 +52,14 @@ public class DefaultCatalogService implements CatalogService {
 
     private final CategoryRepository categories;
     private final ProductRepository products;
+    private final DomainEventPublisher events;
     private final Clock clock;
 
-    public DefaultCatalogService(CategoryRepository categories, ProductRepository products, Clock clock) {
+    public DefaultCatalogService(CategoryRepository categories, ProductRepository products,
+                                 DomainEventPublisher events, Clock clock) {
         this.categories = categories;
         this.products = products;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -106,6 +112,7 @@ public class DefaultCatalogService implements CatalogService {
         Product product = Product.create(command.name(), command.brand(), command.description(), command.packSize(),
                 category.get(), command.mrp(), command.price(), command.maxPerOrder(), clock.instant());
         products.save(product);
+        events.publish(changed(product, category.get(), parentOf(category.get())));
         log.info("Added product {} to category {}", product.getId(), product.getCategoryId());
         return Result.success(details(product));
     }
@@ -160,6 +167,42 @@ public class DefaultCatalogService implements CatalogService {
         return products.findByIdInAndActiveTrue(ids.stream().map(ProductId::value).distinct().toList()).stream()
                 .map(DefaultCatalogService::details)
                 .toList();
+    }
+
+    @Override
+    public List<ProductChanged> currentProducts(ProductId after, int limit) {
+        List<Product> page = products.findAfter(after == null ? null : after.value(), PageRequest.of(0, limit));
+        Set<UUID> categoryIds = page.stream().map(Product::getCategoryId).collect(Collectors.toSet());
+        Map<UUID, Category> byId = new HashMap<>();
+        categories.findByIdIn(categoryIds).forEach(category -> byId.put(category.getId(), category));
+        Set<UUID> parentIds = byId.values().stream()
+                .map(Category::getParentId)
+                .filter(Objects::nonNull)
+                .filter(id -> !byId.containsKey(id))
+                .collect(Collectors.toSet());
+        if (!parentIds.isEmpty()) {
+            categories.findByIdIn(parentIds).forEach(category -> byId.put(category.getId(), category));
+        }
+        return page.stream()
+                .map(product -> {
+                    Category category = byId.get(product.getCategoryId());
+                    return changed(product, category,
+                            category.getParentId() == null ? null : byId.get(category.getParentId()));
+                })
+                .toList();
+    }
+
+    private Category parentOf(Category category) {
+        return category.isTopLevel() ? null : categories.findById(category.getParentId()).orElseThrow();
+    }
+
+    private ProductChanged changed(Product product, Category category, Category parent) {
+        return new ProductChanged(UUID.randomUUID(), clock.instant(), product.getId(), Optional.empty(),
+                product.getId(), product.getVersion(), product.getName(), product.getBrand(),
+                product.getDescription(), product.getPackSize(), category.getId(), category.getName(),
+                parent == null ? null : parent.getId(), parent == null ? null : parent.getName(),
+                product.mrp().amount(), product.price().amount(), product.mrp().currency().getCurrencyCode(),
+                product.getMaxPerOrder(), product.isActive(), product.getCreatedAt());
     }
 
     private static boolean isDuplicateName(DataIntegrityViolationException e) {

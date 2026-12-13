@@ -21,6 +21,13 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
 
     Optional<Product> findByIdAndActiveTrue(UUID id);
 
+    /** Every product, active or not, in id order after {@code afterId}; a null afterId starts at the first. */
+    @Query("""
+            select p from Product p
+            where :afterId is null or p.id > :afterId
+            order by p.id""")
+    List<Product> findAfter(@Param("afterId") UUID afterId, Pageable pageable);
+
     List<Product> findByIdInAndActiveTrue(Collection<UUID> ids);
 
     /** A slice reads one row more than the page size to know whether there is a next page, and never counts. */

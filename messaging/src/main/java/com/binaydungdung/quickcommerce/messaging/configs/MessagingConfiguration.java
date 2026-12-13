@@ -9,7 +9,7 @@ import com.binaydungdung.quickcommerce.messaging.repositories.OutboxEventReposit
 import com.binaydungdung.quickcommerce.messaging.services.DefaultDeadLetterService;
 import com.binaydungdung.quickcommerce.messaging.services.DefaultProcessedEvents;
 import com.binaydungdung.quickcommerce.messaging.services.EventJson;
-import com.binaydungdung.quickcommerce.messaging.services.JobLease;
+import com.binaydungdung.quickcommerce.messaging.api.JobLease;
 import com.binaydungdung.quickcommerce.messaging.services.KafkaDirectEventPublisher;
 import com.binaydungdung.quickcommerce.messaging.services.OutboxBacklog;
 import com.binaydungdung.quickcommerce.messaging.services.OutboxCleanup;

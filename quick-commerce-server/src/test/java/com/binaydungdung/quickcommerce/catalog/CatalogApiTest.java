@@ -34,7 +34,7 @@ class CatalogApiTest extends ServerTestBase {
     private MockMvc mockMvc;
 
     @Test
-    void addProductWhenCatalogAdminShouldBeBrowsableAndSearchable() throws Exception {
+    void addProductWhenCatalogAdminShouldBeBrowsable() throws Exception {
         String word = uniqueWord();
         String dairy = addCategory("Dairy " + word, null, CATALOG_ADMIN);
         String milk = addCategory("Milk " + word, dairy, CATALOG_ADMIN);
@@ -55,10 +55,6 @@ class CatalogApiTest extends ServerTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.products[0].id").value(productId))
                 .andExpect(jsonPath("$.hasMore").value(false));
-        mockMvc.perform(get("/api/v1/products/search").param("q", "toned " + word))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.products.length()").value(1))
-                .andExpect(jsonPath("$.products[0].id").value(productId));
         mockMvc.perform(get(added.getResponse().getHeader(HttpHeaders.LOCATION)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Toned Milk " + word))
@@ -142,18 +138,11 @@ class CatalogApiTest extends ServerTestBase {
     }
 
     @Test
-    void searchWhenNoTextShouldReturn400() throws Exception {
-        mockMvc.perform(get("/api/v1/products/search"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.errors[0].field").value("q"));
-    }
-
-    @Test
     void catalogShouldNeverNeedToken() throws Exception {
-        mockMvc.perform(get("/api/v1/products/search").param("q", uniqueWord()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.products.length()").value(0));
+        mockMvc.perform(get("/api/v1/categories"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/products/{id}", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
     }
 
     private String addCategory(String name, String parentId, RequestPostProcessor admin) throws Exception {
@@ -184,7 +173,7 @@ class CatalogApiTest extends ServerTestBase {
                         }""".formatted(name, categoryId, mrp, price));
     }
 
-    /** Letters only, so search treats it as one word and no other test's product matches it. */
+    /** Letters only, so every test's names differ from every other test's. */
     private static String uniqueWord() {
         StringBuilder word = new StringBuilder("w");
         for (char c : UUID.randomUUID().toString().replace("-", "").substring(0, 12).toCharArray()) {

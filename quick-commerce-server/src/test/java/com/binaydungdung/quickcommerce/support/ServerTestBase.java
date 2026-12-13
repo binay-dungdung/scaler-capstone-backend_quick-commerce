@@ -6,6 +6,7 @@ import com.binaydungdung.quickcommerce.notification.api.EmailMessage;
 import com.binaydungdung.quickcommerce.notification.email.services.EmailOutboxSender;
 import com.binaydungdung.quickcommerce.notification.testing.RecordingEmailSender;
 import com.binaydungdung.quickcommerce.notification.testing.RecordingSmsSender;
+import com.binaydungdung.quickcommerce.search.testing.TestElasticsearch;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,9 +38,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Starts one Postgres container, one Redis container, one Kafka container and one app context, shared by every server
- * test class. The event relay runs every 100 ms and consumers retry quickly, so a test waits for what consumers do
- * with {@link com.binaydungdung.quickcommerce.messaging.testing.Eventually}. Every
+ * Starts one Postgres container, one Redis container, one Kafka container, one Elasticsearch container and one app
+ * context, shared by every server test class. The search index is on, so searches go through Elasticsearch. The
+ * event relay runs every 100 ms and consumers retry quickly, so a test waits for what consumers do with
+ * {@link com.binaydungdung.quickcommerce.messaging.testing.Eventually}. Every
  * MockMvc request comes from 127.0.0.1, so the per-IP limits for register, confirming a registration and login are
  * raised here; per-email limits and the refresh limit keep their real values. Emails are kept by
  * {@link RecordingEmailSender} instead of being sent, so a test registers the way a person does: it registers, reads
@@ -65,6 +67,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "messaging.retry.attempts=2",
         "messaging.retry.first-delay=PT0.2S",
         "messaging.retry.max-delay=PT1S",
+        "search.index.check-interval=PT1S",
         "payment.refunds.interval=PT1H",
         "payment.new-payments-gateway=SIMULATED",
         "payment.simulated.enabled=true",
@@ -118,6 +121,7 @@ public abstract class ServerTestBase {
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         TestKafka.register(registry);
+        TestElasticsearch.register(registry);
         registry.add("identity.jwt.signing-keys[0].key-id", () -> SIGNING_KEY_ID);
         registry.add("identity.jwt.signing-keys[0].private-key", ServerTestBase::newPrivateKeyPem);
         registry.add("identity.jwt.signing-keys[1].key-id", () -> NEXT_KEY_ID);

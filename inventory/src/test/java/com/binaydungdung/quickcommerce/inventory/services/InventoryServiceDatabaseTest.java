@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.catalog.api.Paging;
 import com.binaydungdung.quickcommerce.catalog.api.ProductDetails;
 import com.binaydungdung.quickcommerce.catalog.api.ProductId;
 import com.binaydungdung.quickcommerce.inventory.api.Availability;
+import com.binaydungdung.quickcommerce.inventory.api.InStockChanged;
 import com.binaydungdung.quickcommerce.inventory.api.InventoryService;
 import com.binaydungdung.quickcommerce.inventory.api.MovementKind;
 import com.binaydungdung.quickcommerce.inventory.api.ProductAvailability;
@@ -28,6 +29,7 @@ import com.binaydungdung.quickcommerce.inventory.models.StockMovement;
 import com.binaydungdung.quickcommerce.inventory.repositories.StockMovementRepository;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
+import com.binaydungdung.quickcommerce.shared.testing.RecordingEventPublisher;
 import com.binaydungdung.quickcommerce.shared.testing.TestPostgres;
 import com.binaydungdung.quickcommerce.storenetwork.api.DarkStoreDetails;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
@@ -47,6 +49,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -98,6 +101,8 @@ class InventoryServiceDatabaseTest {
     private MovableClock clock;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private RecordingEventPublisher events;
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
@@ -123,6 +128,88 @@ class InventoryServiceDatabaseTest {
                 .extracting(StockMovement::getKind, StockMovement::getQuantity, StockMovement::getRecordedBy)
                 .containsExactlyInAnyOrder(tuple(MovementKind.RECEIVED, 10, STAFF.value()),
                         tuple(MovementKind.RECEIVED, 5, STAFF.value()));
+    }
+
+    @Test
+    void receiveStockWhenStoreHadNoneShouldPublishInStockOnce() {
+        receive(milk, 10);
+        receive(milk, 5);
+
+        assertThat(stockEvents(milk)).extracting(InStockChanged::storeId, InStockChanged::inStock,
+                        InStockChanged::version, InStockChanged::occurredAt)
+                .containsExactly(tuple(store.value(), true, 0L, NOW));
+        assertThat(stockEvents(milk).get(0).key()).isEqualTo(milk.value().toString());
+    }
+
+    @Test
+    void reserveStockWhenLastUnitsAreHeldShouldPublishOutOfStockThenInStockOnRelease() {
+        receive(milk, 3);
+        ReservationDetails first = reserve(new ReservationItem(milk, 1));
+        ReservationDetails second = reserve(new ReservationItem(milk, 2));
+
+        success(inventory.releaseReservation(first.id()));
+        success(inventory.releaseReservation(second.id()));
+
+        assertThat(stockEvents(milk)).extracting(InStockChanged::inStock, InStockChanged::version)
+                .containsExactly(tuple(true, 0L), tuple(false, 2L), tuple(true, 3L));
+    }
+
+    @Test
+    void writeOffStockWhenLastUnitsGoShouldPublishOutOfStock() {
+        receive(milk, 2);
+        success(inventory.writeOffStock(new WriteOffStockCommand(store, milk, 1, WriteOffReason.DAMAGED, STAFF)));
+        success(inventory.writeOffStock(new WriteOffStockCommand(store, milk, 1, WriteOffReason.DAMAGED, STAFF)));
+
+        assertThat(stockEvents(milk)).extracting(InStockChanged::inStock, InStockChanged::version)
+                .containsExactly(tuple(true, 0L), tuple(false, 2L));
+    }
+
+    @Test
+    void markPickedShouldPublishNothing() {
+        receive(milk, 2);
+        ReservationDetails reservation = reserve(new ReservationItem(milk, 2));
+
+        success(inventory.markPicked(reservation.id()));
+
+        assertThat(stockEvents(milk)).extracting(InStockChanged::inStock).containsExactly(true, false);
+        assertThat(inventory.currentStockOf(List.of(milk))).singleElement()
+                .satisfies(row -> assertThat(row.version()).isEqualTo(2L));
+    }
+
+    @Test
+    void expireRunOutWhenUnitsComeBackShouldPublishInStock() {
+        receive(milk, 1);
+        reserve(new ReservationItem(milk, 1));
+        clock.moveBy(HOLD);
+
+        assertThat(expiry.expireRunOut()).isEqualTo(1);
+
+        assertThat(stockEvents(milk)).extracting(InStockChanged::inStock).containsExactly(true, false, true);
+    }
+
+    @Test
+    void currentStockOfShouldDescribeEveryStoreByProductThenStore() {
+        StoreId otherStore = newStoreId();
+        receive(milk, 2);
+        receive(bread, 1);
+        success(inventory.receiveStock(new ReceiveStockCommand(otherStore, milk, 1, STAFF)));
+        success(inventory.reserveStock(new ReserveStockCommand(otherStore, List.of(new ReservationItem(milk, 1)),
+                HOLD)));
+
+        List<InStockChanged> current = inventory.currentStockOf(List.of(milk, bread, eggs, milk));
+
+        List<InStockChanged> expected = new ArrayList<>(List.of(
+                InStockChanged.of(store.value(), milk.value(), true, 0, NOW),
+                InStockChanged.of(otherStore.value(), milk.value(), false, 1, NOW),
+                InStockChanged.of(store.value(), bread.value(), true, 0, NOW)));
+        // Postgres orders UUIDs byte by byte, like their text; UUID.compareTo compares signed numbers instead.
+        expected.sort(Comparator.comparing((InStockChanged row) -> row.productId().toString())
+                .thenComparing(row -> row.storeId().toString()));
+        assertThat(current).extracting(InStockChanged::productId, InStockChanged::storeId, InStockChanged::inStock,
+                        InStockChanged::version)
+                .containsExactlyElementsOf(expected.stream().map(row -> tuple(row.productId(), row.storeId(),
+                        row.inStock(), row.version())).toList());
+        assertThat(inventory.currentStockOf(List.of())).isEmpty();
     }
 
     @Test
@@ -480,6 +567,12 @@ class InventoryServiceDatabaseTest {
 
     private ReservationDetails reserve(ReservationItem... items) {
         return success(inventory.reserveStock(new ReserveStockCommand(store, List.of(items), HOLD)));
+    }
+
+    private List<InStockChanged> stockEvents(ProductId product) {
+        return events.published(InStockChanged.class).stream()
+                .filter(event -> event.productId().equals(product.value()))
+                .toList();
     }
 
     private StockLevel level(ProductId product) {
