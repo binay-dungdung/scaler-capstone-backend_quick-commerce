@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,4 +42,10 @@ public interface RiderService {
 
     /** Keeps where the rider is now, for customers to follow their order. Returns false when it is not a rider. */
     boolean recordLocation(AccountId accountId, GeoPoint location);
+
+    /**
+     * Keeps where the rider was at the given time, unless a newer point is already kept. Returns false when it is not
+     * a rider or the point is older than the one kept.
+     */
+    boolean recordLocation(AccountId accountId, GeoPoint location, Instant at);
 }

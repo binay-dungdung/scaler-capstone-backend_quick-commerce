@@ -27,6 +27,7 @@
     <modules>
         <module>quick-commerce-server</module>
         <module>shared</module>
+        <module>messaging</module>
         <module>notification</module>
         <module>identity</module>
         <module>store-network</module>

@@ -2,7 +2,6 @@ package com.binaydungdung.quickcommerce;
 
 import com.binaydungdung.quickcommerce.cart.services.CartCleanup;
 import com.binaydungdung.quickcommerce.delivery.services.RiderAssigner;
-import com.binaydungdung.quickcommerce.events.LoggingDomainEventPublisher;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.login.AuthenticationFailure;
 import com.binaydungdung.quickcommerce.identity.api.login.AuthenticationService;
@@ -16,6 +15,10 @@ import com.binaydungdung.quickcommerce.identity.passwordreset.services.PasswordR
 import com.binaydungdung.quickcommerce.identity.registration.services.PendingRegistrationCleanup;
 import com.binaydungdung.quickcommerce.inventory.services.EndedReservationCleanup;
 import com.binaydungdung.quickcommerce.inventory.services.ReservationExpiry;
+import com.binaydungdung.quickcommerce.messaging.services.OutboxBacklog;
+import com.binaydungdung.quickcommerce.messaging.services.OutboxCleanup;
+import com.binaydungdung.quickcommerce.messaging.services.OutboxEventPublisher;
+import com.binaydungdung.quickcommerce.messaging.services.OutboxRelay;
 import com.binaydungdung.quickcommerce.notification.email.services.EmailOutboxBacklog;
 import com.binaydungdung.quickcommerce.notification.email.services.EmailOutboxCleanup;
 import com.binaydungdung.quickcommerce.notification.email.services.EmailOutboxSender;
@@ -171,6 +174,10 @@ class QuickCommerceApplicationTest extends ServerTestBase {
 
     @Test
     void flywayShouldMigrateEachSchemaWithOwnHistory() {
+        assertThat(jdbc.queryForList(
+                "SELECT script FROM messaging.flyway_schema_history WHERE version IS NOT NULL AND success",
+                String.class))
+                .containsExactly("V1__create_outbox_and_dead_letters.sql");
         assertThat(jdbc.queryForList(
                 "SELECT script FROM notification.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))
@@ -334,8 +341,35 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void eventPublisherShouldBeLoggingPublisher() {
-        assertThat(domainEventPublisher).isInstanceOf(LoggingDomainEventPublisher.class);
+    void eventPublisherShouldWriteToOutbox() {
+        assertThat(domainEventPublisher).isInstanceOf(OutboxEventPublisher.class);
+    }
+
+    @Test
+    void outboxRelayShouldRunOnConfiguredSchedule() {
+        assertRunsEvery(OutboxRelay.class.getName() + ".runOnSchedule", Duration.ofMillis(100));
+    }
+
+    @Test
+    void outboxBacklogShouldBeCheckedEveryThirtySeconds() {
+        assertRunsEvery(OutboxBacklog.class.getName() + ".runOnSchedule", Duration.ofSeconds(30));
+    }
+
+    @Test
+    void outboxCleanupShouldRunHourlyStartingAnHourAfterStartup() {
+        assertRunsEveryHourStartingAnHourAfterStartup(OutboxCleanup.class.getName() + ".runOnSchedule");
+    }
+
+    @Test
+    void metricsShouldListOutboxCountersAndGauges() throws Exception {
+        String accessToken = adminAccessToken("binay+outbox-metrics@example.com");
+
+        for (String meter : List.of("published", "send.failures", "given.up", "pauses", "waiting",
+                "waiting.oldest.age")) {
+            mockMvc.perform(get("/actuator/metrics/messaging.outbox." + meter)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                    .andExpect(status().isOk());
+        }
     }
 
     private void assertRunsEveryHourStartingAnHourAfterStartup(String scheduledMethod) {

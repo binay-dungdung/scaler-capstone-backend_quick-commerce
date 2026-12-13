@@ -1,5 +1,7 @@
 package com.binaydungdung.quickcommerce.support;
 
+import com.binaydungdung.quickcommerce.messaging.testing.Eventually;
+import com.binaydungdung.quickcommerce.messaging.testing.TestKafka;
 import com.binaydungdung.quickcommerce.notification.api.EmailMessage;
 import com.binaydungdung.quickcommerce.notification.email.services.EmailOutboxSender;
 import com.binaydungdung.quickcommerce.notification.testing.RecordingEmailSender;
@@ -35,7 +37,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Starts one Postgres container, one Redis container and one app context, shared by every server test class. Every
+ * Starts one Postgres container, one Redis container, one Kafka container and one app context, shared by every server
+ * test class. The event relay runs every 100 ms and consumers retry quickly, so a test waits for what consumers do
+ * with {@link com.binaydungdung.quickcommerce.messaging.testing.Eventually}. Every
  * MockMvc request comes from 127.0.0.1, so the per-IP limits for register, confirming a registration and login are
  * raised here; per-email limits and the refresh limit keep their real values. Emails are kept by
  * {@link RecordingEmailSender} instead of being sent, so a test registers the way a person does: it registers, reads
@@ -57,6 +61,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "identity.rate-limit.confirm-registration-per-ip.requests=1000",
         "identity.rate-limit.login-per-ip.requests=1000",
         "notification.email.outbox.interval=PT1H",
+        "messaging.outbox.interval=PT0.1S",
+        "messaging.retry.attempts=2",
+        "messaging.retry.first-delay=PT0.2S",
+        "messaging.retry.max-delay=PT1S",
         "payment.refunds.interval=PT1H",
         "payment.new-payments-gateway=SIMULATED",
         "payment.simulated.enabled=true",
@@ -109,6 +117,7 @@ public abstract class ServerTestBase {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+        TestKafka.register(registry);
         registry.add("identity.jwt.signing-keys[0].key-id", () -> SIGNING_KEY_ID);
         registry.add("identity.jwt.signing-keys[0].private-key", ServerTestBase::newPrivateKeyPem);
         registry.add("identity.jwt.signing-keys[1].key-id", () -> NEXT_KEY_ID);
@@ -166,6 +175,29 @@ public abstract class ServerTestBase {
     protected List<EmailMessage> emailsSentTo(String email) {
         emailOutboxSender.sendDue();
         return emails.sentTo(email);
+    }
+
+    /**
+     * Waits until at least count emails were sent to the address, sending what is in the outbox each time, and returns
+     * them. For emails a Kafka consumer queues, which happens shortly after the change they are about.
+     */
+    protected List<EmailMessage> emailsSentTo(String email, int count) {
+        long deadline = System.nanoTime() + Eventually.TIMEOUT.toNanos();
+        List<EmailMessage> sent = emailsSentTo(email);
+        while (sent.size() < count && System.nanoTime() < deadline) {
+            sleep();
+            sent = emailsSentTo(email);
+        }
+        return sent;
+    }
+
+    private static void sleep() {
+        try {
+            Thread.sleep(50);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting for emails", e);
+        }
     }
 
     protected ResultActions startRegistration(String email, String password, String displayName) throws Exception {

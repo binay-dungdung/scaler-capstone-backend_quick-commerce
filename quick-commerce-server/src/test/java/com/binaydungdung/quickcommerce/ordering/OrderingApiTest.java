@@ -26,6 +26,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
+import static com.binaydungdung.quickcommerce.messaging.testing.Eventually.eventually;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -184,11 +185,11 @@ public class OrderingApiTest extends ServerTestBase {
                         .content("""
                                 {"latitude": %s, "longitude": %s}""".formatted(place.latitude, place.longitude)))
                 .andExpect(status().isNoContent());
-        mockMvc.perform(get("/api/v1/orders/{orderId}/delivery", order).with(binay))
+        eventually(() -> mockMvc.perform(get("/api/v1/orders/{orderId}/delivery", order).with(binay))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PICKED_UP"))
                 .andExpect(jsonPath("$.riderLocation.latitude").value(place.latitude))
-                .andExpect(jsonPath("$.riderId").doesNotExist());
+                .andExpect(jsonPath("$.riderId").doesNotExist()));
         mockMvc.perform(get("/api/v1/orders/{orderId}", order).with(binay))
                 .andExpect(jsonPath("$.status").value("OUT_FOR_DELIVERY"));
 
@@ -210,7 +211,7 @@ public class OrderingApiTest extends ServerTestBase {
                 .andExpect(jsonPath("$.code").value("NO_CURRENT_DELIVERY"));
 
         String number = order.substring(0, 8).toUpperCase(Locale.ROOT);
-        List<EmailMessage> emails = emailsSentTo(emailOf(customerId));
+        List<EmailMessage> emails = emailsSentTo(emailOf(customerId), 3);
         assertThat(emails).extracting(EmailMessage::subject).containsExactly(
                 "Your order " + number + " is confirmed",
                 "Your order " + number + " is on its way",
@@ -415,13 +416,14 @@ public class OrderingApiTest extends ServerTestBase {
                 .andExpect(status().isForbidden());
 
         String number = order.substring(0, 8).toUpperCase(Locale.ROOT);
-        List<EmailMessage> emails = emailsSentTo(emailOf(customerId));
-        assertThat(emails).extracting(EmailMessage::subject).containsExactly(
+        List<EmailMessage> emails = emailsSentTo(emailOf(customerId), 3);
+        assertThat(emails).extracting(EmailMessage::subject).containsExactlyInAnyOrder(
                 "Your order " + number + " is confirmed",
                 "Your order " + number + " was cancelled",
                 "Your refund for order " + number + " is done");
-        assertThat(emails.get(0).body()).contains("You paid ₹70.00 online.");
-        assertThat(emails.get(1).body()).contains("You cancelled your order", "The ₹70.00 you paid is on its way");
+        assertThat(bodyOf(emails, "Your order " + number + " is confirmed")).contains("You paid ₹70.00 online.");
+        assertThat(bodyOf(emails, "Your order " + number + " was cancelled"))
+                .contains("You cancelled your order", "The ₹70.00 you paid is on its way");
     }
 
     @Test
@@ -790,5 +792,10 @@ public class OrderingApiTest extends ServerTestBase {
 
     private static String id(ResultActions result) throws Exception {
         return JsonPath.read(result.andReturn().getResponse().getContentAsString(), "$.id");
+    }
+
+    /** Order and refund emails come from two topics, so the refund email can be queued before the order's last one. */
+    private static String bodyOf(List<EmailMessage> emails, String subject) {
+        return emails.stream().filter(email -> email.subject().equals(subject)).findFirst().orElseThrow().body();
     }
 }

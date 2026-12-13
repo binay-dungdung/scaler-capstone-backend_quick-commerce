@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.payment;
 
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -18,5 +19,12 @@ class PaymentTestApplication {
     @Bean
     MeterRegistry meterRegistry() {
         return new SimpleMeterRegistry();
+    }
+
+    /** The server's publisher writes to the messaging outbox. Tests that check events replace this with a mock. */
+    @Bean
+    DomainEventPublisher domainEventPublisher() {
+        return event -> {
+        };
     }
 }

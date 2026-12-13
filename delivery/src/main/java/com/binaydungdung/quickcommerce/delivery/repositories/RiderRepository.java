@@ -55,12 +55,13 @@ public interface RiderRepository extends JpaRepository<Rider, UUID> {
             FOR UPDATE SKIP LOCKED""")
     Optional<Rider> lockLongestAvailable(@Param("storeId") UUID storeId);
 
+    /** Keeps the point unless a newer one is already kept, so points that arrive late or twice change nothing. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            update Rider r set r.lastLatitude = :latitude, r.lastLongitude = :longitude, r.locatedAt = :now
-            where r.accountId = :accountId""")
+            update Rider r set r.lastLatitude = :latitude, r.lastLongitude = :longitude, r.locatedAt = :at
+            where r.accountId = :accountId and (r.locatedAt is null or r.locatedAt <= :at)""")
     int recordLocation(@Param("accountId") UUID accountId, @Param("latitude") double latitude,
-                       @Param("longitude") double longitude, @Param("now") Instant now);
+                       @Param("longitude") double longitude, @Param("at") Instant at);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from Rider r where r.storeId = :storeId and r.accountId = :accountId")

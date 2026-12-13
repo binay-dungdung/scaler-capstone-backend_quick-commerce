@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce.delivery.controllers;
 
 import com.binaydungdung.quickcommerce.delivery.api.EndShiftFailure;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDetails;
+import com.binaydungdung.quickcommerce.delivery.api.RiderLocationService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.dtos.RecordLocationRequest;
 import com.binaydungdung.quickcommerce.delivery.dtos.RiderResponse;
@@ -39,9 +40,11 @@ public class RiderController {
     public static final String ALL_PATHS = "/api/v1/riders/**";
 
     private final RiderService riderService;
+    private final RiderLocationService locationService;
 
-    public RiderController(RiderService riderService) {
+    public RiderController(RiderService riderService, RiderLocationService locationService) {
         this.riderService = riderService;
+        this.locationService = locationService;
     }
 
     @GetMapping
@@ -83,16 +86,17 @@ public class RiderController {
 
     @PostMapping("/location")
     @Operation(summary = "Say where the rider is now",
-        description = "The app sends this every few seconds while the rider is on a shift. The customer whose order "
-            + "the rider carries sees the last one.")
-    @ApiResponse(responseCode = "204", description = "Kept", content = @Content)
+        description = "The app sends this every few seconds while the rider is on a shift. The point goes onto the "
+            + "rider location stream, and the customer whose order the rider carries sees the last one, usually "
+            + "within a second.")
+    @ApiResponse(responseCode = "204", description = "Taken", content = @Content)
     @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     @ApiResponse(responseCode = "403", description = "The caller does not have the RIDER role", content = @Content)
     @ApiResponse(responseCode = "404", description = "RIDER_NOT_FOUND: the caller has not been added to a store",
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     public ResponseEntity<?> recordLocation(Principal principal, @Valid @RequestBody RecordLocationRequest request) {
-        if (!riderService.recordLocation(caller(principal), request.toLocation())) {
+        if (!locationService.shareLocation(caller(principal), request.toLocation())) {
             return riderNotFound();
         }
         return ResponseEntity.noContent().build();

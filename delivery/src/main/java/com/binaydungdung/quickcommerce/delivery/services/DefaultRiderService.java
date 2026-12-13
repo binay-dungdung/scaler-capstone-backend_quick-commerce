@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -125,8 +126,13 @@ public class DefaultRiderService implements RiderService {
     @Override
     @Transactional
     public boolean recordLocation(AccountId accountId, GeoPoint location) {
-        return riders.recordLocation(accountId.value(), location.latitude(), location.longitude(),
-                clock.instant()) == 1;
+        return recordLocation(accountId, location, clock.instant());
+    }
+
+    @Override
+    @Transactional
+    public boolean recordLocation(AccountId accountId, GeoPoint location, Instant at) {
+        return riders.recordLocation(accountId.value(), location.latitude(), location.longitude(), at) == 1;
     }
 
     static RiderDetails details(Rider rider) {

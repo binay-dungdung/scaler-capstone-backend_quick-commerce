@@ -7,9 +7,9 @@ import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentDetails;
 import com.binaydungdung.quickcommerce.payment.api.PaymentService;
 import com.binaydungdung.quickcommerce.payment.api.PaymentStatus;
+import com.binaydungdung.quickcommerce.payment.api.RefundCompleted;
 import com.binaydungdung.quickcommerce.payment.api.RefundDetails;
 import com.binaydungdung.quickcommerce.payment.api.RefundId;
-import com.binaydungdung.quickcommerce.payment.api.RefundListener;
 import com.binaydungdung.quickcommerce.payment.api.RefundPaymentFailure;
 import com.binaydungdung.quickcommerce.payment.api.RefundReason;
 import com.binaydungdung.quickcommerce.payment.api.RefundService;
@@ -21,10 +21,13 @@ import com.binaydungdung.quickcommerce.payment.gateways.GatewayRefund;
 import com.binaydungdung.quickcommerce.payment.gateways.GatewayUnavailableException;
 import com.binaydungdung.quickcommerce.payment.gateways.PaymentGateway;
 import com.binaydungdung.quickcommerce.payment.gateways.RefundReference;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEvent;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -59,6 +62,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -81,7 +85,7 @@ class RefundServiceDatabaseTest {
     @MockitoBean
     private PaymentGateway gateway;
     @MockitoBean
-    private RefundListener refundListener;
+    private DomainEventPublisher events;
     @Autowired
     private PaymentService paymentService;
     @Autowired
@@ -196,7 +200,8 @@ class RefundServiceDatabaseTest {
         assertThat(done.status()).isEqualTo(RefundStatus.REFUNDED);
         assertThat(done.refundedAt()).isEqualTo(NOW.plus(Duration.ofMinutes(3)));
         assertThat(refundSender.sendDue()).isEqualTo(new RefundSender.Run(0, 0));
-        verify(refundListener, times(1)).refundReachedCustomer(done);
+        assertThat(refundsCompleted()).singleElement().usingRecursiveComparison().ignoringFields("eventId")
+                .isEqualTo(RefundCompleted.of(done));
     }
 
     @Test
@@ -287,11 +292,12 @@ class RefundServiceDatabaseTest {
         assertThat(find(refund.id()).status()).isEqualTo(RefundStatus.PROCESSING);
         assertThat(nextAttemptAt(refund.id())).isEqualTo(NOW.plus(CHECK_EVERY).plus(CHECK_EVERY));
 
-        verify(refundListener, never()).refundReachedCustomer(any());
+        assertThat(refundsCompleted()).isEmpty();
         clock.moveBy(CHECK_EVERY);
         assertThat(refundSender.sendDue()).isEqualTo(new RefundSender.Run(1, 0));
         assertThat(find(refund.id()).status()).isEqualTo(RefundStatus.REFUNDED);
-        verify(refundListener).refundReachedCustomer(find(refund.id()));
+        assertThat(refundsCompleted()).singleElement().usingRecursiveComparison().ignoringFields("eventId")
+                .isEqualTo(RefundCompleted.of(find(refund.id())));
     }
 
     @Test
@@ -317,7 +323,7 @@ class RefundServiceDatabaseTest {
                 new GatewayEvent.RefundSucceeded(newEventId(), new RefundId(UUID.randomUUID()), 1, "rfnd_2")))
                 .isEqualTo(GatewayEventOutcome.IGNORED);
         assertThat(find(refund.id()).status()).isEqualTo(RefundStatus.PROCESSING);
-        verify(refundListener, never()).refundReachedCustomer(any());
+        assertThat(refundsCompleted()).isEmpty();
     }
 
     @Test
@@ -339,7 +345,7 @@ class RefundServiceDatabaseTest {
         assertThat(failed.failureReason()).isEqualTo("expired_or_canceled_card");
         assertThat(failed.refundedAt()).isEqualTo(NOW);
         assertThat(failed.failedAt()).isEqualTo(NOW.plus(Duration.ofDays(3)));
-        verify(refundListener, times(1)).refundReachedCustomer(any());
+        assertThat(refundsCompleted()).hasSize(1);
     }
 
     @Test
@@ -400,5 +406,13 @@ class RefundServiceDatabaseTest {
 
     private <T> T inTransaction(Supplier<T> work) {
         return new TransactionTemplate(transactionManager).execute(status -> work.get());
+    }
+
+    /** The RefundCompleted events published so far in this test, in order. */
+    private List<RefundCompleted> refundsCompleted() {
+        ArgumentCaptor<DomainEvent> published = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(events, atLeast(0)).publish(published.capture());
+        return published.getAllValues().stream().filter(RefundCompleted.class::isInstance)
+                .map(RefundCompleted.class::cast).toList();
     }
 }

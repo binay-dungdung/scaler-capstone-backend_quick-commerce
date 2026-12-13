@@ -1,4 +1,4 @@
-# Spring settings: database, Redis, SMTP, JPA and Flyway
+# Spring settings: database, Redis, Kafka, SMTP, JPA, Flyway and the job scheduler
 spring:
   application:
     name: quick-commerce-server
@@ -20,6 +20,30 @@ spring:
         enabled: ${REDIS_SSL:false}
       timeout: 250ms
       connect-timeout: 250ms
+  # Kafka for events between modules: String keys, JSON values; a producer that never writes an event twice per send
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    security:
+      protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+    # Waits for every in-sync replica, and gives up on a send after 10 seconds so a down Kafka can't hold callers
+    producer:
+      acks: all
+      properties:
+        "[enable.idempotence]": true
+        "[linger.ms]": 5
+        "[request.timeout.ms]": 5000
+        "[delivery.timeout.ms]": 10000
+        "[max.block.ms]": 5000
+    # A new consumer group starts from the oldest kept message; offsets are committed after each message is handled
+    consumer:
+      auto-offset-reset: earliest
+    listener:
+      ack-mode: record
+  # Threads for @Scheduled jobs, so a slow job (such as SMTP) can't hold up the event relay
+  task:
+    scheduling:
+      pool:
+        size: 4
   # SMTP server for emails (used when EMAIL_SENDER=smtp)
   mail:
     host: ${MAIL_HOST:}
@@ -41,7 +65,7 @@ spring:
       ddl-auto: validate
   # Flyway runs one migration folder per schema, in this order
   flyway:
-    schemas: notification,identity,storenetwork,catalog,inventory,cart,ordering,payment,delivery
+    schemas: messaging,notification,identity,storenetwork,catalog,inventory,cart,ordering,payment,delivery
 
 # Read the client IP from X-Forwarded-For, but only when the request comes through a trusted proxy
 server:
@@ -186,6 +210,37 @@ delivery:
   capacity:
     base-orders: 10
     orders-per-rider: 2
+
+# Messaging: the event outbox relay to Kafka, consumer retries and topic sizes
+messaging:
+  # Relay job: one instance at a time (by lease) sends waiting events in the order they were written
+  outbox:
+    interval: PT0.5S
+    batch-size: 100
+    send-timeout: PT10S
+    lease-for: PT30S
+    pause-after-failure: PT5S
+    backlog-check-interval: PT30S
+    # How long sent events are kept before they are deleted
+    cleanup:
+      interval: PT1H
+      keep-for: P3D
+      batch-size: 1000
+  # How long consumers remember handled events; longer than the topics keep messages (7 days)
+  processed-events:
+    keep-for: P14D
+  # How long a direct publish (rider locations) waits for Kafka before falling back
+  direct-send-timeout: PT2S
+  # Partitions and replicas of the app's topics; replicas must not exceed the number of brokers
+  topics:
+    partitions: ${KAFKA_TOPIC_PARTITIONS:3}
+    replicas: ${KAFKA_TOPIC_REPLICAS:1}
+  # A failing message is tried this many times in all, from retry topics with growing waits, then dead-lettered
+  retry:
+    attempts: 4
+    first-delay: PT2S
+    multiplier: 5
+    max-delay: PT1M
 
 # Notification: emails through the outbox, and SMS
 notification:

@@ -4,9 +4,9 @@ import com.binaydungdung.quickcommerce.payment.api.GatewayEvent;
 import com.binaydungdung.quickcommerce.payment.api.GatewayEventOutcome;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
+import com.binaydungdung.quickcommerce.payment.api.RefundCompleted;
 import com.binaydungdung.quickcommerce.payment.api.RefundDetails;
 import com.binaydungdung.quickcommerce.payment.api.RefundId;
-import com.binaydungdung.quickcommerce.payment.api.RefundListener;
 import com.binaydungdung.quickcommerce.payment.api.RefundPage;
 import com.binaydungdung.quickcommerce.payment.api.RefundReason;
 import com.binaydungdung.quickcommerce.payment.api.RefundService;
@@ -18,13 +18,13 @@ import com.binaydungdung.quickcommerce.payment.gateways.RefundReference;
 import com.binaydungdung.quickcommerce.payment.models.Payment;
 import com.binaydungdung.quickcommerce.payment.models.Refund;
 import com.binaydungdung.quickcommerce.payment.repositories.RefundRepository;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.money.Money;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
@@ -58,7 +58,7 @@ public class DefaultRefundService implements RefundService {
     private final RefundRepository refunds;
     private final TransactionTemplate transactions;
     private final RefundProperties properties;
-    private final ObjectProvider<RefundListener> refundListeners;
+    private final DomainEventPublisher events;
     private final Clock clock;
     private final MeterRegistry meters;
     private final Counter refunded;
@@ -66,12 +66,12 @@ public class DefaultRefundService implements RefundService {
     private final Counter retries;
 
     public DefaultRefundService(RefundRepository refunds, PlatformTransactionManager transactionManager,
-                                RefundProperties properties, ObjectProvider<RefundListener> refundListeners,
+                                RefundProperties properties, DomainEventPublisher events,
                                 Clock clock, MeterRegistry meters) {
         this.refunds = refunds;
         this.transactions = new TransactionTemplate(transactionManager);
         this.properties = properties;
-        this.refundListeners = refundListeners;
+        this.events = events;
         this.clock = clock;
         this.meters = meters;
         this.refunded = Counter.builder("payment.refunds.refunded")
@@ -246,8 +246,7 @@ public class DefaultRefundService implements RefundService {
                 refunded.increment();
                 log.info("Refund {} of payment {} of order {} reached the customer", refund.getId(),
                         refund.getPaymentId(), refund.getOrderId());
-                RefundDetails reached = details(refund);
-                refundListeners.orderedStream().forEach(listener -> listener.refundReachedCustomer(reached));
+                events.publish(RefundCompleted.of(details(refund)));
                 return true;
             }
             case FAILED -> {

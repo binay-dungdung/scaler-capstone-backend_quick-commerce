@@ -277,6 +277,19 @@ class RiderServiceDatabaseTest {
                 .containsEntry("last_longitude", 77.63);
     }
 
+    @Test
+    void recordLocationWhenPointIsOlderShouldKeepNewer() {
+        success(service.addRider(koramangala, binay, OPERATOR));
+        service.recordLocation(binay, new GeoPoint(12.94, 77.63), TestDelivery.NOW.plusSeconds(10));
+
+        service.recordLocation(binay, new GeoPoint(12.93, 77.62), TestDelivery.NOW.plusSeconds(5));
+
+        assertThat(jdbc.queryForMap("SELECT last_latitude, last_longitude FROM delivery.riders "
+                + "WHERE account_id = ?", binay.value()))
+                .containsEntry("last_latitude", 12.94)
+                .containsEntry("last_longitude", 77.63);
+    }
+
     /** The store packs a new order: the ordering module tells the listener in the transaction that packs it. */
     private OrderId pack(StoreId store) {
         OrderId orderId = new OrderId(UUID.randomUUID());

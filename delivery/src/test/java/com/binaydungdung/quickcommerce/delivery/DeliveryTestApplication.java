@@ -1,6 +1,8 @@
 package com.binaydungdung.quickcommerce.delivery;
 
 import com.binaydungdung.quickcommerce.shared.testing.MovableClock;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
 
@@ -11,5 +13,10 @@ class DeliveryTestApplication {
     @Bean
     MovableClock clock() {
         return new MovableClock(TestDelivery.NOW);
+    }
+
+    @Bean
+    MeterRegistry meterRegistry() {
+        return new SimpleMeterRegistry();
     }
 }

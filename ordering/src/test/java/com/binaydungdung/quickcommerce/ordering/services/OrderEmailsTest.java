@@ -7,11 +7,13 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderItemDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChange;
+import com.binaydungdung.quickcommerce.ordering.api.OrderStatusChanged;
 import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
 import com.binaydungdung.quickcommerce.ordering.api.StatusChangeSource;
 import com.binaydungdung.quickcommerce.ordering.repositories.OrderRepository;
 import com.binaydungdung.quickcommerce.payment.api.GatewayName;
 import com.binaydungdung.quickcommerce.payment.api.PaymentId;
+import com.binaydungdung.quickcommerce.payment.api.RefundCompleted;
 import com.binaydungdung.quickcommerce.payment.api.RefundDetails;
 import com.binaydungdung.quickcommerce.payment.api.RefundId;
 import com.binaydungdung.quickcommerce.payment.api.RefundReason;
@@ -44,7 +46,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** The text of each email. Times are in the store's zone: 04:30 UTC is 10:00 AM in Bengaluru. */
+/**
+ * The text of each email, made from the events alone. Times are in the store's zone: 04:30 UTC is 10:00 AM in
+ * Bengaluru.
+ */
 class OrderEmailsTest {
 
     private static final OrderId ORDER = new OrderId(UUID.fromString("9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"));
@@ -166,10 +171,10 @@ class OrderEmailsTest {
     }
 
     @Test
-    void refundReachedCustomerShouldEmail() {
-        orderEmails.refundReachedCustomer(new RefundDetails(new RefundId(UUID.randomUUID()),
+    void refundCompletedShouldEmail() {
+        orderEmails.refundCompleted(RefundCompleted.of(new RefundDetails(new RefundId(UUID.randomUUID()),
                 new PaymentId(UUID.randomUUID()), ORDER.value(), rupees("101.00"), RefundReason.ORDER_CANCELLED,
-                RefundStatus.REFUNDED, GatewayName.RAZORPAY, "rfnd_1", 1, 1, null, null, NOW, NOW, null));
+                RefundStatus.REFUNDED, GatewayName.RAZORPAY, "rfnd_1", 1, 1, null, null, NOW, NOW, null)));
 
         assertThat(sent).containsExactly("""
                 Your refund for order 9D8C7B6A is done
@@ -178,14 +183,15 @@ class OrderEmailsTest {
                 """);
     }
 
-    private static OrderDetails order(PaymentMethod paymentMethod, OrderStatusChange... history) {
+    /** The event published when the order reached the last status of its history. */
+    private static OrderStatusChanged order(PaymentMethod paymentMethod, OrderStatusChange... history) {
         OrderStatus status = history[history.length - 1].status();
         Instant promisedBy = status == OrderStatus.PAYMENT_PENDING ? null : NOW.plus(Duration.ofMinutes(14));
-        return new OrderDetails(ORDER, STORE, status,
+        return OrderStatusChanged.of(new OrderDetails(ORDER, STORE, status,
                 List.of(new OrderItemDetails(newProductId(), "Toned Milk", "500 ml", 2, rupees("28"), rupees("56")),
                         new OrderItemDetails(newProductId(), "Brown Bread", "400 g", 1, rupees("45"),
                                 rupees("45"))),
-                rupees("101.00"), paymentMethod, HOME, NOW, promisedBy, List.of(history), null);
+                rupees("101.00"), paymentMethod, HOME, NOW, promisedBy, List.of(history), null), BINAY.value());
     }
 
     private static OrderStatusChange change(OrderStatus status, Instant at, StatusChangeSource source,

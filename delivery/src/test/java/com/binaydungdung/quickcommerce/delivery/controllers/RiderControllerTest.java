@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce.delivery.controllers;
 
 import com.binaydungdung.quickcommerce.delivery.api.EndShiftFailure;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDetails;
+import com.binaydungdung.quickcommerce.delivery.api.RiderLocationService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
@@ -50,6 +51,8 @@ class RiderControllerTest {
     private MockMvc mockMvc;
     @MockitoBean
     private RiderService riderService;
+    @MockitoBean
+    private RiderLocationService locationService;
 
     @Test
     void getRiderShouldReturnStoreAndStatus() throws Exception {
@@ -105,13 +108,13 @@ class RiderControllerTest {
     }
 
     @Test
-    void recordLocationShouldKeepLocationOrSayCallerIsNotRider() throws Exception {
-        when(riderService.recordLocation(BINAY, new GeoPoint(12.9352, 77.6245))).thenReturn(true);
+    void recordLocationShouldShareLocationOrSayCallerIsNotRider() throws Exception {
+        when(locationService.shareLocation(BINAY, new GeoPoint(12.9352, 77.6245))).thenReturn(true);
 
         location("{\"latitude\": 12.9352, \"longitude\": 77.6245}").andExpect(status().isNoContent());
-        verify(riderService).recordLocation(BINAY, new GeoPoint(12.9352, 77.6245));
+        verify(locationService).shareLocation(BINAY, new GeoPoint(12.9352, 77.6245));
 
-        when(riderService.recordLocation(BINAY, new GeoPoint(12.9, 77.6))).thenReturn(false);
+        when(locationService.shareLocation(BINAY, new GeoPoint(12.9, 77.6))).thenReturn(false);
         location("{\"latitude\": 12.9, \"longitude\": 77.6}").andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RIDER_NOT_FOUND"));
     }
@@ -122,7 +125,7 @@ class RiderControllerTest {
         location("{\"latitude\": 12.9, \"longitude\": -181}").andExpect(status().isBadRequest());
         location("{\"latitude\": 12.9}").andExpect(status().isBadRequest());
 
-        verify(riderService, never()).recordLocation(any(), any());
+        verify(locationService, never()).shareLocation(any(), any());
     }
 
     private ResultActions location(String body) throws Exception {
