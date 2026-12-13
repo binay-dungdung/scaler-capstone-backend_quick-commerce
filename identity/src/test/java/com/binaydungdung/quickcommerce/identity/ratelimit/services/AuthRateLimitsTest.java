@@ -27,7 +27,7 @@ class AuthRateLimitsTest {
     private final AuthRateLimits rateLimits = new AuthRateLimits(limiter, limits);
 
     @Test
-    void loginChecksTheIpThenTheEmail() {
+    void loginShouldCheckIpThenEmail() {
         when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
 
         assertThat(rateLimits.login("198.51.100.4", "binay@example.com")).isEqualTo(Decision.ALLOWED);
@@ -38,7 +38,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void aBlockedIpDoesNotCountAgainstTheEmail() {
+    void loginWhenIpIsBlockedShouldNotCountAgainstEmail() {
         when(limiter.tryAcquire(startsWith("login:ip:"), any())).thenReturn(DENIED);
 
         assertThat(rateLimits.login("198.51.100.4", "binay@example.com")).isEqualTo(DENIED);
@@ -47,7 +47,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void aBlockedEmailBlocksTheLoginFromAnyIp() {
+    void loginWhenEmailIsBlockedShouldBlockFromAnyIp() {
         when(limiter.tryAcquire(startsWith("login:ip:"), any())).thenReturn(Decision.ALLOWED);
         when(limiter.tryAcquire(startsWith("login:email:"), any())).thenReturn(DENIED);
 
@@ -55,7 +55,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void registerUsesItsOwnLimits() {
+    void registerShouldUseItsOwnLimits() {
         when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
 
         rateLimits.register("198.51.100.4", "binay@example.com");
@@ -66,7 +66,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void confirmingARegistrationIsLimitedByIpOnly() {
+    void confirmRegistrationShouldLimitByIpOnly() {
         when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
 
         rateLimits.confirmRegistration("198.51.100.4");
@@ -75,7 +75,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void aPasswordResetChecksTheIpThenTheEmailWithItsOwnLimits() {
+    void passwordResetShouldCheckIpThenEmailWithOwnLimits() {
         when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
 
         rateLimits.passwordReset("198.51.100.4", "binay@example.com");
@@ -86,7 +86,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void aBlockedIpDoesNotCountAPasswordResetAgainstTheEmail() {
+    void passwordResetWhenIpIsBlockedShouldNotCountAgainstEmail() {
         when(limiter.tryAcquire(startsWith("password-reset:ip:"), any())).thenReturn(DENIED);
 
         assertThat(rateLimits.passwordReset("198.51.100.4", "binay@example.com")).isEqualTo(DENIED);
@@ -95,7 +95,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void settingANewPasswordWithALinkIsLimitedByIpOnly() {
+    void confirmPasswordResetShouldLimitByIpOnly() {
         when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
 
         rateLimits.confirmPasswordReset("198.51.100.4");
@@ -104,7 +104,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void sendingACodeChecksTheIpThenTheNumber() {
+    void sendCodeShouldCheckIpThenNumber() {
         when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
 
         rateLimits.sendCode("198.51.100.4", NUMBER);
@@ -114,7 +114,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void aBlockedIpDoesNotCountASendAgainstTheNumber() {
+    void sendCodeWhenIpIsBlockedShouldNotCountAgainstNumber() {
         when(limiter.tryAcquire(startsWith("otp-send:ip:"), any())).thenReturn(DENIED);
 
         assertThat(rateLimits.sendCode("198.51.100.4", NUMBER)).isEqualTo(DENIED);
@@ -123,7 +123,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void checkingACodeChecksTheIpThenTheNumberWithItsOwnLimits() {
+    void checkCodeShouldCheckIpThenNumberWithOwnLimits() {
         when(limiter.tryAcquire(startsWith("otp-check:ip:"), any())).thenReturn(Decision.ALLOWED);
         when(limiter.tryAcquire(startsWith("otp-check:number:"), any())).thenReturn(DENIED);
 
@@ -135,12 +135,12 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void theNumberKeyIsAHashSoRedisNeverHoldsTheNumber() {
+    void numberKeyShouldBeHashSoRedisNeverHoldsNumber() {
         assertThat(AuthRateLimits.numberKey(NUMBER)).hasSize(64).doesNotContain("9876543210");
     }
 
     @Test
-    void refreshIsLimitedByIpOnly() {
+    void refreshShouldLimitByIpOnly() {
         when(limiter.tryAcquire(any(), any())).thenReturn(Decision.ALLOWED);
 
         rateLimits.refresh("198.51.100.4");
@@ -149,7 +149,7 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void theEmailKeyIsAHashOfTheNormalisedEmail() {
+    void emailKeyShouldHashNormalisedEmail() {
         String key = AuthRateLimits.emailKey("binay@example.com");
 
         assertThat(AuthRateLimits.emailKey("  Binay@Example.COM ")).isEqualTo(key);
@@ -157,12 +157,12 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void ipv4AddressesAreUsedAsTheyAre() {
+    void addressKeyWhenIpv4ShouldUseAddressAsIs() {
         assertThat(AuthRateLimits.addressKey("198.51.100.4")).isEqualTo("198.51.100.4");
     }
 
     @Test
-    void ipv6AddressesInOneSlash64ShareALimit() {
+    void addressKeyWhenIpv6ShouldShareOneSlash64() {
         assertThat(AuthRateLimits.addressKey("2001:db8:1:2:aaaa::1"))
                 .isEqualTo(AuthRateLimits.addressKey("2001:db8:1:2:bbbb:cccc:dddd:eeee"))
                 .isEqualTo("2001:db8:1:2:0:0:0:0/64");
@@ -170,12 +170,12 @@ class AuthRateLimitsTest {
     }
 
     @Test
-    void anIpv4MappedAddressCountsAsTheIpv4Address() {
+    void addressKeyWhenIpv4MappedShouldUseIpv4Address() {
         assertThat(AuthRateLimits.addressKey("::ffff:198.51.100.4")).isEqualTo("198.51.100.4");
     }
 
     @Test
-    void aMissingOrUnparsableAddressIsUsedWithoutALookup() {
+    void addressKeyWhenMissingOrUnparsableShouldUseItWithoutLookup() {
         assertThat(AuthRateLimits.addressKey(null)).isEqualTo("unknown");
         assertThat(AuthRateLimits.addressKey(" ")).isEqualTo("unknown");
         assertThat(AuthRateLimits.addressKey("not:an:address")).isEqualTo("not:an:address");

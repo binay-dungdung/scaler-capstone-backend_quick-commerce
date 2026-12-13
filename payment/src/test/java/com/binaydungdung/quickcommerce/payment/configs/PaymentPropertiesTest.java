@@ -22,7 +22,7 @@ class PaymentPropertiesTest {
     private static final PaymentProperties.Stripe STRIPE = stripe("sk_test_4eC39HqLyjWDarjtT1zdp7dc");
 
     @Test
-    void aPaymentCanBePaidForTenMinutesAndRunOutOnesAreLookedAtEveryThirtySeconds() {
+    void createWhenUnsetShouldAllowTenMinutesAndCheckExpiryEveryThirtySeconds() {
         PaymentProperties properties = new PaymentProperties(null, null, GatewayName.SIMULATED, null, null,
                 SIMULATED, null, null);
 
@@ -39,7 +39,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void newPaymentsTryTheMainGatewayThenTheFallbacksInTheOrderNamed() {
+    void gatewaysForNewPaymentsShouldReturnMainThenFallbacksInOrder() {
         PaymentProperties properties = new PaymentProperties(null, null, GatewayName.RAZORPAY,
                 List.of(GatewayName.STRIPE, GatewayName.SIMULATED), null, SIMULATED, RAZORPAY, STRIPE);
 
@@ -49,7 +49,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void aFallbackMustBeTurnedOnAndNamedOnce() {
+    void createWhenFallbackIsOffOrRepeatedShouldThrowException() {
         assertThatThrownBy(() -> new PaymentProperties(null, null, GatewayName.RAZORPAY,
                 List.of(GatewayName.STRIPE), null, SIMULATED, RAZORPAY, null))
                 .hasMessageContaining("payment.fallback-gateways names STRIPE, which is not turned on");
@@ -62,7 +62,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void theSimulatedGatewayIsNeverAFallbackWhileAGatewayUsesLiveKeys() {
+    void createWhenSimulatedFallbackWithLiveKeysShouldThrowException() {
         PaymentProperties.Razorpay liveRazorpay = razorpay("rzp_live_1DP5mmOlF5G5ag", "key-secret");
         PaymentProperties.Stripe liveStripe = stripe("rk_live_51H8xyz");
 
@@ -77,7 +77,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void razorpayIsCalledAtItsOwnAddressAndGivenUpOnAfterTwoSecondsToConnectAndTenToAnswer() {
+    void createWhenUnsetShouldUseRazorpayAddressAndTimeouts() {
         PaymentProperties properties = new PaymentProperties(null, null, GatewayName.RAZORPAY, null, null, null,
                 RAZORPAY, null);
 
@@ -88,7 +88,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void stripeIsCalledAtItsOwnAddressWithAFixedApiVersionAndTheSameTimeoutsAndWebhookTolerance() {
+    void createWhenUnsetShouldUseStripeAddressVersionTimeoutsAndTolerance() {
         PaymentProperties properties = new PaymentProperties(null, null, GatewayName.STRIPE, null, null, null, null,
                 STRIPE);
 
@@ -102,7 +102,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void theGatewayForNewPaymentsMustBeNamedAndTurnedOn() {
+    void createWhenNewPaymentsGatewayIsMissingOrOffShouldThrowException() {
         assertThatThrownBy(() -> new PaymentProperties(null, null, null, null, null, SIMULATED, RAZORPAY,
                 STRIPE))
                 .hasMessageContaining("payment.new-payments-gateway must be set");
@@ -118,7 +118,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void aGatewayThatIsTurnedOffNeedsNoSecrets() {
+    void createWhenGatewayIsOffShouldNeedNoSecrets() {
         PaymentProperties.Simulated simulatedOff = new PaymentProperties.Simulated(false, null, null);
         PaymentProperties.Razorpay razorpayOff = new PaymentProperties.Razorpay(false, null, null, null, null, null,
                 null);
@@ -131,7 +131,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void theAppDoesNotStartWhenATurnedOnGatewayMissesASecret() {
+    void createWhenGatewayIsOnWithoutSecretShouldThrowException() {
         assertThatThrownBy(() -> new PaymentProperties.Simulated(true, null, null))
                 .hasMessageContaining("payment.simulated.webhook-secret");
         assertThatThrownBy(() -> new PaymentProperties.Simulated(true, "too-short", null))
@@ -161,7 +161,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void stripeNeedsAPublishableKeyInTheSameModeAsItsSecretKey() {
+    void createWhenStripeKeysAreInDifferentModesShouldThrowException() {
         assertThatThrownBy(() -> stripe("sk_test_4eC39HqLyjWDarjtT1zdp7dc", null))
                 .hasMessageContaining("payment.stripe.publishable-key must be set and start with pk_test_");
         assertThatThrownBy(() -> stripe("sk_test_4eC39HqLyjWDarjtT1zdp7dc", "pk_live_51H8xyz"))
@@ -173,7 +173,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void theAppOpensACheckoutWithRazorpaysKeyIdOrStripesPublishableKeyAndTheSimulatedGatewayHasNone() {
+    void publicKeyShouldReturnRazorpayKeyIdOrStripePublishableKeyAndNoneForSimulated() {
         PaymentProperties properties = new PaymentProperties(null, null, GatewayName.RAZORPAY, null, null, SIMULATED,
                 RAZORPAY, STRIPE);
         PaymentProperties onlySimulated = new PaymentProperties(null, null, GatewayName.SIMULATED, null, null,
@@ -187,7 +187,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void secretsNeverShowInTheTextOfTheProperties() {
+    void toStringShouldHideSecrets() {
         assertThat(RAZORPAY.toString()).contains("rzp_test_1DP5mmOlF5G5ag")
                 .doesNotContain("key-secret", RAZORPAY_WEBHOOK_SECRET);
         assertThat(SIMULATED.toString()).doesNotContain(WEBHOOK_SECRET);
@@ -196,7 +196,7 @@ class PaymentPropertiesTest {
     }
 
     @Test
-    void nonsenseValuesStopTheAppFromStarting() {
+    void createWhenValuesAreInvalidShouldThrowException() {
         assertThatThrownBy(() -> new PaymentProperties(Duration.ofSeconds(30), null, GatewayName.SIMULATED, null, null,
                 SIMULATED, null, null))
                 .hasMessageContaining("payment.pay-within");

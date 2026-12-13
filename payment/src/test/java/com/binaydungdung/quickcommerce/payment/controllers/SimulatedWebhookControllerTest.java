@@ -52,7 +52,7 @@ class SimulatedWebhookControllerTest {
     private PaymentService paymentService;
 
     @Test
-    void aSignedCaptureIsHandedToThePaymentsWithTheOutcome() throws Exception {
+    void receiveWhenSignedCaptureShouldRecordOutcome() throws Exception {
         when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
 
         mockMvc.perform(signed(CAPTURED))
@@ -64,7 +64,7 @@ class SimulatedWebhookControllerTest {
     }
 
     @Test
-    void aSignedFailedAttemptIsHandedOnWithItsReason() throws Exception {
+    void receiveWhenSignedFailedAttemptShouldRecordReason() throws Exception {
         when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.DUPLICATE);
 
         mockMvc.perform(signed("""
@@ -78,7 +78,7 @@ class SimulatedWebhookControllerTest {
     }
 
     @Test
-    void anEventTypeWeDoNotActOnAnswers200SoTheGatewayStopsSendingIt() throws Exception {
+    void receiveWhenEventTypeIsIgnoredShouldReturn200() throws Exception {
         mockMvc.perform(signed("""
                         {"id": "evt_3", "type": "order.paid", "gatewayOrderId": "order_1"}"""))
                 .andExpect(status().isOk())
@@ -88,7 +88,7 @@ class SimulatedWebhookControllerTest {
     }
 
     @Test
-    void aMissingWrongOrOldSignatureAnswers401AndNothingIsHandedOn() throws Exception {
+    void receiveWhenSignatureMissingWrongOrOldShouldReturn401() throws Exception {
         String timestamp = String.valueOf(NOW.getEpochSecond());
         String old = String.valueOf(NOW.minus(Duration.ofMinutes(6)).getEpochSecond());
 
@@ -110,7 +110,7 @@ class SimulatedWebhookControllerTest {
     }
 
     @Test
-    void aSignedBodyThatIsNotAnEventOrMissesAFieldAnswers400() throws Exception {
+    void receiveWhenBodyIsNotAnEventOrMissesFieldShouldReturn400() throws Exception {
         mockMvc.perform(signed("not json"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
@@ -128,7 +128,7 @@ class SimulatedWebhookControllerTest {
     }
 
     @Test
-    void aSignedRefundEventIsHandedOnWithOurRefundIdAndRound() throws Exception {
+    void receiveWhenSignedRefundEventShouldRecordWithRefundIdAndRound() throws Exception {
         when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
 
         mockMvc.perform(signed("""

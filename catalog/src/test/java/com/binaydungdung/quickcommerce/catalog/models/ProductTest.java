@@ -17,7 +17,7 @@ class ProductTest {
             Category.subcategoryOf(Category.topLevel("Dairy, Bread and Eggs", NOW), "Milk", NOW);
 
     @Test
-    void aNewProductIsActiveWithItsPricesAndLimit() {
+    void createShouldBeActiveWithPricesAndLimit() {
         Product product = Product.create(" Amul Taaza Toned Milk ", " Amul ", " Keep refrigerated. ", " 500 ml ",
                 MILK, rupees("29"), rupees("27.50"), 5, NOW);
 
@@ -35,7 +35,7 @@ class ProductTest {
     }
 
     @Test
-    void blankBrandAndDescriptionAreStoredAsNone() {
+    void createWhenBrandAndDescriptionAreBlankShouldStoreNone() {
         Product product = Product.create("Toned Milk", " ", "", "500 ml", MILK, rupees("29"), rupees("29"), 5, NOW);
 
         assertThat(product.getBrand()).isNull();
@@ -43,7 +43,7 @@ class ProductTest {
     }
 
     @Test
-    void thePriceMayEqualTheMrpButNotExceedIt() {
+    void createWhenPriceExceedsMrpShouldThrowException() {
         assertThat(Product.create("Milk", null, null, "500 ml", MILK, rupees("29"), rupees("29"), 5, NOW).price())
                 .isEqualTo(rupees("29"));
         assertThatThrownBy(() -> Product.create("Milk", null, null, "500 ml", MILK, rupees("29"), rupees("29.01"), 5,
@@ -51,20 +51,20 @@ class ProductTest {
     }
 
     @Test
-    void isAboveMrpComparesAmountsWhateverTheirScale() {
+    void isAboveMrpWhenScalesDifferShouldCompareAmounts() {
         assertThat(Product.isAboveMrp(rupees("29.01"), rupees("29"))).isTrue();
         assertThat(Product.isAboveMrp(rupees("29.00"), rupees("29"))).isFalse();
         assertThat(Product.isAboveMrp(rupees("1"), rupees("29"))).isFalse();
     }
 
     @Test
-    void thePriceMustBeMoreThanZero() {
+    void createWhenPriceIsNotPositiveShouldThrowException() {
         assertThatThrownBy(() -> Product.create("Milk", null, null, "500 ml", MILK, rupees("29"), rupees("0"), 5, NOW))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void theMrpAndPriceMustBeInOneCurrency() {
+    void createWhenCurrenciesDifferShouldThrowException() {
         Money dollars = new Money(new BigDecimal("1.00"), Currency.getInstance("USD"));
 
         assertThatThrownBy(() -> Product.create("Milk", null, null, "500 ml", MILK, rupees("29"), dollars, 5, NOW))
@@ -74,7 +74,7 @@ class ProductTest {
     }
 
     @Test
-    void theLimitPerOrderIsBetweenOneAndFifty() {
+    void createWhenLimitPerOrderOutsideOneToFiftyShouldThrowException() {
         assertThatThrownBy(() -> Product.create("Milk", null, null, "500 ml", MILK, rupees("29"), rupees("27"), 0,
                 NOW)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> Product.create("Milk", null, null, "500 ml", MILK, rupees("29"), rupees("27"), 51,
@@ -84,7 +84,7 @@ class ProductTest {
     }
 
     @Test
-    void nameAndPackSizeAreRequiredAndTextHasALimit() {
+    void createWhenNameOrPackSizeMissingOrTextTooLongShouldThrowException() {
         assertThatThrownBy(() -> Product.create(" ", null, null, "500 ml", MILK, rupees("29"), rupees("27"), 5, NOW))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> Product.create("Milk", null, null, null, MILK, rupees("29"), rupees("27"), 5, NOW))

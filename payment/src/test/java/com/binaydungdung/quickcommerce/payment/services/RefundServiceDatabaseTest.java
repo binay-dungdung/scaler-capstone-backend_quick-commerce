@@ -112,7 +112,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void aPaidPaymentIsRefundedOnceInTheCallersTransaction() {
+    void refundPaymentShouldRefundPaidPaymentOnceInCallersTransaction() {
         PaymentDetails paid = paid("149.50");
 
         RefundDetails refund = success(inTransaction(() -> paymentService.refundPayment(paid.orderId())));
@@ -134,7 +134,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void aRefundGoesIfTheCallersTransactionRollsBack() {
+    void refundPaymentWhenRolledBackShouldLeaveNoRefund() {
         PaymentDetails paid = paid("50");
 
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
@@ -146,7 +146,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void onlyAPaidPaymentIsRefundedForACancelledOrder() {
+    void refundPaymentWhenNotPaidShouldRefuse() {
         PaymentDetails pending = started(paymentService.startPayment(newOrderPayment("50")));
         UUID unknownOrder = UUID.randomUUID();
 
@@ -157,7 +157,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void moneyCapturedAfterThePaymentEndedIsRefundedOnItsOwn() {
+    void recordGatewayEventWhenPaidAfterEndShouldRefundOnItsOwn() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
         paymentService.cancelPayment(payment.orderId());
 
@@ -170,7 +170,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void theJobSendsARefundToTheGatewayThatCapturedItAndItsWebhookFinishesIt() {
+    void sendDueShouldSendRefundToCapturingGatewayAndWebhookShouldFinishIt() {
         PaymentDetails paid = paid("149.50");
         RefundDetails refund = refundOf(paid);
         when(gateway.refund(anyString(), any(), any()))
@@ -200,7 +200,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void aWebhookThatComesBeforeTheJobWroteTheGatewaysAnswerStillFindsItsRefund() {
+    void recordGatewayEventWhenBeforeJobSavedAnswerShouldStillFindRefund() {
         RefundDetails refund = refundOf(paid("50"));
 
         assertThat(paymentService.recordGatewayEvent(GatewayName.SIMULATED,
@@ -215,7 +215,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void whenTheGatewayGivesNoAnswerTheRefundIsSentAgainLaterWithTheSameKey() {
+    void sendDueWhenNoAnswerShouldSendAgainLaterWithSameKey() {
         RefundDetails refund = refundOf(paid("50"));
         when(gateway.refund(anyString(), any(), any()))
                 .thenThrow(new GatewayUnavailableException("read timed out"))
@@ -240,7 +240,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void aRefundTheGatewayRefusesFailsAndIsSentAgainAsANewRefundInTheNextRound() {
+    void sendDueWhenRefusedShouldFailAndRetryShouldStartNextRound() {
         RefundDetails refund = refundOf(paid("50"));
         when(gateway.refund(anyString(), any(), any()))
                 .thenReturn(GatewayRefund.refused("Your account does not have enough balance"))
@@ -270,7 +270,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void aRefundWhoseWebhookDidNotComeIsCheckedWithTheGateway() {
+    void sendDueWhenWebhookMissingShouldCheckWithGateway() {
         RefundDetails refund = refundOf(paid("50"));
         when(gateway.refund(anyString(), any(), any()))
                 .thenReturn(new GatewayRefund("rfnd_1", GatewayRefund.Status.PROCESSING, null));
@@ -295,7 +295,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void eventsAboutAnotherRoundAnotherGatewayRefundOrAnotherGatewayChangeNothing() {
+    void recordGatewayEventWhenOtherRoundRefundOrGatewayShouldChangeNothing() {
         RefundDetails refund = refundOf(paid("50"));
         when(gateway.refund(anyString(), any(), any()))
                 .thenReturn(GatewayRefund.refused("balance"))
@@ -321,7 +321,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void aRefundedRefundFailsWhenTheBankSendsTheMoneyBackAndALateSuccessChangesNothing() {
+    void recordGatewayEventWhenBankReturnsMoneyShouldFailAndIgnoreLateSuccess() {
         RefundDetails refund = refundOf(paid("50"));
         paymentService.recordGatewayEvent(GatewayName.SIMULATED,
                 new GatewayEvent.RefundSucceeded(newEventId(), refund.id(), 1, "rfnd_1"));
@@ -343,7 +343,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void anAnswerToAClaimThatRanOutIsDroppedAndTheNewerClaimWins() {
+    void applyAnswerWhenClaimRanOutShouldDropItForNewerClaim() {
         RefundDetails refund = refundOf(paid("50"));
         DefaultRefundService.Claim first = refunds.claimDue(10).get(0);
         assertThat(refunds.claimDue(10)).isEmpty();
@@ -364,7 +364,7 @@ class RefundServiceDatabaseTest {
     }
 
     @Test
-    void aRefundAtAGatewayThatIsNotTurnedOnWaitsAndTheOthersAreStillSent() {
+    void sendDueWhenGatewayTurnedOffShouldWaitAndSendOthers() {
         PaymentDetails atRazorpay = paid("50");
         jdbc.update("UPDATE payment.payments SET gateway = 'RAZORPAY' WHERE id = ?", atRazorpay.id().value());
         RefundDetails stuck = refundOf(atRazorpay);

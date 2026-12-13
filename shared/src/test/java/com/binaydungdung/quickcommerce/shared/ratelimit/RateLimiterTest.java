@@ -53,7 +53,7 @@ class RateLimiterTest {
     }
 
     @Test
-    void theLimitCanBeUsedAtOnceThenTheCallerWaitsUntilItFitsTheNextWindow() {
+    void tryAcquireWhenLimitUsedShouldMakeCallerWaitForNextWindow() {
         RateLimiter limiter = new RateLimiter(redis, PAUSE, clock);
 
         for (int i = 0; i < 3; i++) {
@@ -66,7 +66,7 @@ class RateLimiterTest {
     }
 
     @Test
-    void thePreviousWindowCountsLessAsTheWindowGoesOn() {
+    void tryAcquireShouldCountPreviousWindowLessAsWindowGoesOn() {
         RateLimiter limiter = new RateLimiter(redis, PAUSE, clock);
         for (int i = 0; i < 3; i++) {
             limiter.tryAcquire(key, THREE_PER_MINUTE);
@@ -87,7 +87,7 @@ class RateLimiterTest {
     }
 
     @Test
-    void retryingWhileBlockedDoesNotMakeTheWaitLonger() {
+    void tryAcquireWhenRetriedWhileBlockedShouldNotLengthenWait() {
         RateLimiter limiter = new RateLimiter(redis, PAUSE, clock);
         for (int i = 0; i < 3; i++) {
             limiter.tryAcquire(key, THREE_PER_MINUTE);
@@ -102,7 +102,7 @@ class RateLimiterTest {
     }
 
     @Test
-    void afterTwoQuietPeriodsTheWholeLimitIsBack() {
+    void tryAcquireWhenTwoPeriodsQuietShouldAllowWholeLimit() {
         RateLimiter limiter = new RateLimiter(redis, PAUSE, clock);
         for (int i = 0; i < 3; i++) {
             limiter.tryAcquire(key, THREE_PER_MINUTE);
@@ -117,7 +117,7 @@ class RateLimiterTest {
     }
 
     @Test
-    void eachKeyHasItsOwnCount() {
+    void tryAcquireShouldCountEachKeySeparately() {
         RateLimiter limiter = new RateLimiter(redis, PAUSE, clock);
         for (int i = 0; i < 3; i++) {
             limiter.tryAcquire(key, THREE_PER_MINUTE);
@@ -127,7 +127,7 @@ class RateLimiterTest {
     }
 
     @Test
-    void aWindowsCounterIsDeletedAfterTwoPeriods() {
+    void tryAcquireShouldExpireWindowCounterAfterTwoPeriods() {
         new RateLimiter(redis, PAUSE, clock).tryAcquire(key, THREE_PER_MINUTE);
         long window = clock.millis() / THREE_PER_MINUTE.period().toMillis();
 
@@ -138,7 +138,7 @@ class RateLimiterTest {
     }
 
     @Test
-    void manyInstancesAtOnceNeverAllowMoreThanTheLimit() throws Exception {
+    void tryAcquireWhenManyInstancesAtOnceShouldNeverExceedLimit() throws Exception {
         RateLimit tenPerHour = new RateLimit(10, Duration.ofHours(1));
         List<RateLimiter> instances = List.of(new RateLimiter(redis, PAUSE, clock), new RateLimiter(redis, PAUSE, clock));
         ExecutorService pool = Executors.newFixedThreadPool(8);
@@ -161,7 +161,7 @@ class RateLimiterTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void afterARedisErrorRequestsGoAheadAndRedisIsLeftAloneForThePause() {
+    void tryAcquireWhenRedisFailsShouldAllowAndPause() {
         StringRedisTemplate brokenRedis = mock(StringRedisTemplate.class);
         when(brokenRedis.execute(any(SessionCallback.class)))
                 .thenThrow(new RedisConnectionFailureException("connection refused"));
@@ -178,7 +178,7 @@ class RateLimiterTest {
     }
 
     @Test
-    void anUnreachableRedisLetsRequestsThrough() {
+    void tryAcquireWhenRedisIsUnreachableShouldAllow() {
         LettuceConnectionFactory nowhere = new LettuceConnectionFactory("localhost", 1);
         nowhere.afterPropertiesSet();
         nowhere.start();

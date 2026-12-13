@@ -18,7 +18,7 @@ class ReservationTest {
     private static final UUID BREAD = UUID.fromString("6b7e0c55-1f3a-4f7e-8d2b-6c0a9e4d1a02");
 
     @Test
-    void aNewReservationIsActiveUntilItsHoldRunsOut() {
+    void holdShouldBeActiveUntilHoldRunsOut() {
         Reservation reservation = Reservation.hold(STORE,
                 List.of(new ReservedItem(MILK, 2), new ReservedItem(BREAD, 1)), NOW, Duration.ofMinutes(15));
 
@@ -34,7 +34,7 @@ class ReservationTest {
     }
 
     @Test
-    void theHoldRunsOutExactlyAtExpiresAt() {
+    void hasRunOutWhenAtExpiresAtShouldReturnTrue() {
         Reservation reservation = Reservation.hold(STORE, List.of(new ReservedItem(MILK, 1)), NOW,
                 Duration.ofMinutes(15));
 
@@ -43,7 +43,7 @@ class ReservationTest {
     }
 
     @Test
-    void itemsCannotBeChangedFromOutside() {
+    void getItemsShouldNotAllowChanges() {
         Reservation reservation = Reservation.hold(STORE, List.of(new ReservedItem(MILK, 1)), NOW,
                 Duration.ofMinutes(15));
 
@@ -52,7 +52,7 @@ class ReservationTest {
     }
 
     @Test
-    void aReservationNeedsItemsAndAHold() {
+    void holdWhenItemsOrHoldMissingShouldThrowException() {
         assertThatThrownBy(() -> Reservation.hold(STORE, List.of(), NOW, Duration.ofMinutes(15)))
                 .hasMessage("a reservation needs at least one item");
         assertThatThrownBy(() -> Reservation.hold(STORE, List.of(new ReservedItem(MILK, 1)), NOW, Duration.ZERO))
@@ -60,7 +60,7 @@ class ReservationTest {
     }
 
     @Test
-    void anItemHoldsAtLeastOneUnit() {
+    void createItemWhenQuantityIsBelowOneShouldThrowException() {
         assertThatThrownBy(() -> new ReservedItem(MILK, 0)).hasMessage("quantity must be at least 1, was 0");
     }
 }

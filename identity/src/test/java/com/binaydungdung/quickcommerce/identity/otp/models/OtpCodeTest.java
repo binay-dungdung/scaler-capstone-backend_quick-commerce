@@ -17,7 +17,7 @@ class OtpCodeTest {
     private static final String HASH = "a".repeat(64);
 
     @Test
-    void aNewCodeWorksUntilItExpires() {
+    void canBeUsedShouldBeTrueUntilExpiry() {
         OtpCode code = newCode();
 
         assertThat(code.canBeUsed(NOW)).isTrue();
@@ -28,7 +28,7 @@ class OtpCodeTest {
     }
 
     @Test
-    void theLastAllowedWrongTryEndsTheCode() {
+    void countWrongTryWhenLastAllowedShouldEndCode() {
         OtpCode code = newCode();
 
         assertThat(code.countWrongTry(3, NOW)).isFalse();
@@ -41,7 +41,7 @@ class OtpCodeTest {
     }
 
     @Test
-    void aUsedCodeCannotBeUsedOrEndedAgain() {
+    void markUsedShouldStopCodeFromBeingUsedAgain() {
         OtpCode code = newCode();
 
         code.markUsed(NOW);
@@ -53,13 +53,13 @@ class OtpCodeTest {
     }
 
     @Test
-    void aCodeMustExpireAfterItIsMade() {
+    void forLoginWhenExpiryIsNotAfterCreationShouldThrowException() {
         assertThatThrownBy(() -> OtpCode.forLogin(UUID.randomUUID(), NUMBER, HASH, NOW, NOW))
                 .hasMessage("expiresAt must be after createdAt");
     }
 
     @Test
-    void aLoginCodeBelongsToTheNumberAndACodeToAddANumberToTheAccount() {
+    void forLoginAndForAddingNumberShouldBelongToNumberOrAccount() {
         UUID accountId = UUID.randomUUID();
 
         OtpCode login = newCode();

@@ -32,7 +32,7 @@ class PasswordResetApiTest extends ServerTestBase {
     private RecordingEmailSender emails;
 
     @Test
-    void aResetLogsOutEveryDeviceAndOnlyTheNewPasswordLogsIn() throws Exception {
+    void resetPasswordShouldEndEverySessionAndAllowOnlyNewPassword() throws Exception {
         String email = "binay+api-reset@example.com";
         MvcResult registered = register(email, PASSWORD, "Binay").andExpect(status().isCreated()).andReturn();
         String accessToken = JsonPath.read(registered.getResponse().getContentAsString(), "$.accessToken");
@@ -50,7 +50,7 @@ class PasswordResetApiTest extends ServerTestBase {
     }
 
     @Test
-    void askingAnswersTheSameWhetherOrNotTheEmailHasAnAccount() throws Exception {
+    void requestPasswordResetShouldAnswerSameWhetherOrNotEmailHasAccount() throws Exception {
         register("binay+api-reset-known@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
 
         requestReset("Binay+Api-Reset-Known@Example.com").andExpect(status().isAccepted())
@@ -65,7 +65,7 @@ class PasswordResetApiTest extends ServerTestBase {
     }
 
     @Test
-    void aMadeUpTokenIsAnInvalidLink() throws Exception {
+    void resetPasswordWhenTokenIsMadeUpShouldReturnInvalidLink() throws Exception {
         confirmReset("made-up-token", "new-long-enough")
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))

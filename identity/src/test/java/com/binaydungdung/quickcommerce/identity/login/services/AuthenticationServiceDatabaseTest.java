@@ -102,7 +102,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void registerLeavesNothingBehindWhenALaterStepFails() {
+    void registerWhenLaterStepFailsShouldLeaveNothingBehind() {
         doThrow(new IllegalStateException("signing failed")).when(tokenIssuer).issueAccessToken(any(), any());
 
         assertThatThrownBy(() -> service.register(
@@ -115,7 +115,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void refreshKeepsTheOldTokenUsableWhenALaterStepFails() {
+    void refreshWhenLaterStepFailsShouldKeepOldTokenUsable() {
         TokenPair registered = successOf(service.register(
                 new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
         RefreshCommand refresh = new RefreshCommand(registered.refreshToken());
@@ -130,7 +130,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void registerSavesTheAccountSessionAndTokenTogether() {
+    void registerShouldSaveAccountSessionAndTokenTogether() {
         successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
 
         assertThat(count("identity.accounts")).isOne();
@@ -140,7 +140,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void registerThatLosesTheEmailRaceReportsEmailAlreadyRegistered() throws Exception {
+    void registerWhenEmailRaceIsLostShouldReturnEmailAlreadyRegistered() throws Exception {
         Future<Result<TokenPair, AuthenticationFailure>> second = inOpenTransaction(() -> {
             accounts.saveAndFlush(Account.register("binay@example.com", new PasswordHash("$2a$10$hash"), "Binay",
                     Instant.now()));
@@ -157,7 +157,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void secondRefreshWithTheSameTokenWaitsForTheFirstAndEndsTheSession() throws Exception {
+    void refreshWhenSameTokenUsedTwiceAtOnceShouldWaitAndEndSession() throws Exception {
         TokenPair registered = successOf(service.register(
                 new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
         RefreshCommand sameToken = new RefreshCommand(registered.refreshToken());
@@ -175,7 +175,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void theFirstSessionCheckReadsTheDatabaseAndCachesTheAnswer() {
+    void isActiveWhenFirstCheckShouldReadDatabaseAndCacheAnswer() {
         successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
         UUID sessionId = onlySession().get("id");
 
@@ -185,7 +185,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void logoutMarksTheSessionEndedInRedisOnlyOnceItIsCommitted() {
+    void logoutShouldMarkSessionEndedInRedisOnlyAfterCommit() {
         successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
         Map<String, UUID> session = onlySession();
         UUID sessionId = session.get("id");
@@ -201,7 +201,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void aLogoutThatRollsBackLeavesTheSessionActiveInRedis() {
+    void logoutWhenRolledBackShouldLeaveSessionActiveInRedis() {
         successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
         Map<String, UUID> session = onlySession();
         UUID sessionId = session.get("id");
@@ -216,7 +216,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void revokeAllSessionsMarksEverySessionOfTheAccountEndedInRedis() {
+    void revokeAllSessionsShouldMarkEverySessionEndedInRedis() {
         successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
         successOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
         List<UUID> sessionIds = jdbc.queryForList("SELECT id FROM identity.sessions", UUID.class);
@@ -229,7 +229,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void aLoginPastTheCapEndsTheSessionUsedLeastRecently() {
+    void loginWhenPastCapShouldEndLeastRecentlyUsedSession() {
         TokenPair phone = successOf(service.register(
                 new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
         successOf(service.login(new LoginCommand("binay@example.com", "long-enough", PHONE)));
@@ -247,7 +247,7 @@ class AuthenticationServiceDatabaseTest {
     }
 
     @Test
-    void twoLoginsAtOnceStillLeaveTheAccountAtTheCap() throws Exception {
+    void loginWhenTwoAtOnceShouldStillKeepAccountAtCap() throws Exception {
         successOf(service.register(new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", PHONE)));
         LoginCommand login = new LoginCommand("binay@example.com", "long-enough", PHONE);
 

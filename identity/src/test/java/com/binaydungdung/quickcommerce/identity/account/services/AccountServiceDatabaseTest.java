@@ -104,7 +104,7 @@ class AccountServiceDatabaseTest {
     }
 
     @Test
-    void aRoleIsGivenOnceAndTheHistorySaysWhoGaveIt() {
+    void grantRoleShouldGiveRoleOnceAndRecordWhoGaveIt() {
         AccountId binay = register("binay@example.com");
 
         AccountDetails changed = success(accountService.grantRole(grant(binay, Role.STORE_OPERATOR)));
@@ -121,7 +121,7 @@ class AccountServiceDatabaseTest {
     }
 
     @Test
-    void takingARoleEndsEverySessionAndTellsTheListeners() {
+    void revokeRoleShouldEndEverySessionAndTellListeners() {
         AccountId binay = register("binay@example.com");
         success(accountService.grantRole(grant(binay, Role.STORE_OPERATOR)));
         assertThat(activeSessions(binay)).isEqualTo(1);
@@ -137,7 +137,7 @@ class AccountServiceDatabaseTest {
     }
 
     @Test
-    void aRoleTheAccountDoesNotHaveIsTakenWithoutEndingAnything() {
+    void revokeRoleWhenAccountLacksRoleShouldEndNothing() {
         AccountId binay = register("binay@example.com");
 
         success(accountService.revokeRole(grant(binay, Role.RIDER)));
@@ -148,7 +148,7 @@ class AccountServiceDatabaseTest {
     }
 
     @Test
-    void aPlatformAdminCannotTakeTheirOwnAdminRoleButCanTakeAnotherAdminsRole() {
+    void revokeRoleWhenOwnAdminRoleShouldRefuseButAllowAnotherAdmins() {
         AccountId binay = register("binay@example.com");
         success(accountService.grantRole(new ChangeRoleCommand(binay, Role.PLATFORM_ADMIN, ADMIN)));
 
@@ -161,7 +161,7 @@ class AccountServiceDatabaseTest {
     }
 
     @Test
-    void anUnknownAccountIsNotFound() {
+    void grantRoleWhenAccountIsUnknownShouldReturnNotFound() {
         AccountId nobody = AccountId.newId();
 
         assertThat(accountService.grantRole(grant(nobody, Role.RIDER)))
@@ -174,7 +174,7 @@ class AccountServiceDatabaseTest {
     }
 
     @Test
-    void anAccountIsFoundByItsEmailWrittenAnyWay() {
+    void findAccountByEmailShouldIgnoreHowEmailIsWritten() {
         AccountId binay = register("binay@example.com");
 
         AccountDetails found = accountService.findAccountByEmail("  Binay@Example.COM ").orElseThrow();
@@ -185,7 +185,7 @@ class AccountServiceDatabaseTest {
     }
 
     @Test
-    void holdsRoleNeedsTheCallersTransaction() {
+    void holdsRoleWhenNoTransactionShouldThrowException() {
         AccountId binay = register("binay@example.com");
 
         assertThatThrownBy(() -> accountService.holdsRole(binay, Role.CUSTOMER))
@@ -196,7 +196,7 @@ class AccountServiceDatabaseTest {
     }
 
     @Test
-    void aRoleCannotBeTakenWhileAnotherTransactionReliesOnIt() throws Exception {
+    void revokeRoleWhenAnotherTransactionHoldsRoleShouldWait() throws Exception {
         AccountId binay = register("binay@example.com");
         success(accountService.grantRole(grant(binay, Role.STORE_OPERATOR)));
         CountDownLatch checked = new CountDownLatch(1);
@@ -221,7 +221,7 @@ class AccountServiceDatabaseTest {
     }
 
     @Test
-    void anAccountIsEmailedAtItsAddressThroughTheOutboxOnlyIfTheCallersChangeIsSaved() {
+    void emailAccountShouldQueueEmailOnlyWhenCallersTransactionCommits() {
         AccountId binay = register("binay@example.com");
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
 

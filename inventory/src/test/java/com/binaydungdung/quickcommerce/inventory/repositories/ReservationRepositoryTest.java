@@ -46,7 +46,7 @@ class ReservationRepositoryTest {
     }
 
     @Test
-    void aReservationIsStoredWithItsItemsInOrder() {
+    void saveShouldStoreItemsInOrder() {
         UUID milk = UUID.randomUUID();
         UUID bread = UUID.randomUUID();
         Reservation saved = reservations.saveAndFlush(Reservation.hold(store,
@@ -62,7 +62,7 @@ class ReservationRepositoryTest {
     }
 
     @Test
-    void aReservationEndsOnlyOnce() {
+    void endWhenAlreadyEndedShouldChangeNothing() {
         UUID id = hold(NOW).getId();
         Instant later = NOW.plus(Duration.ofMinutes(1));
 
@@ -75,7 +75,7 @@ class ReservationRepositoryTest {
     }
 
     @Test
-    void endingWhileHeldFailsOnceTheHoldHasRunOut() {
+    void endWhileHeldWhenHoldRanOutShouldChangeNothing() {
         UUID id = hold(NOW).getId();
 
         assertThat(reservations.endWhileHeld(id, ReservationStatus.PICKED, NOW.plus(HOLD))).isZero();
@@ -85,7 +85,7 @@ class ReservationRepositoryTest {
     }
 
     @Test
-    void onlyActiveReservationsWhoseHoldRanOutAreLockedOldestFirst() {
+    void lockRunOutShouldLockOnlyActiveRunOutReservationsOldestFirst() {
         Reservation older = hold(NOW.minus(Duration.ofMinutes(30)));
         Reservation old = hold(NOW.minus(Duration.ofMinutes(20)));
         Reservation stillHeld = hold(NOW);
@@ -100,7 +100,7 @@ class ReservationRepositoryTest {
     }
 
     @Test
-    void manyReservationsAreEndedTogether() {
+    void endAllShouldEndManyReservations() {
         UUID first = hold(NOW).getId();
         UUID second = hold(NOW).getId();
         UUID released = hold(NOW).getId();

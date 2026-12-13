@@ -70,14 +70,14 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     private JwtDecoder jwtDecoder;
 
     @Test
-    void healthIsUpAndOpenToEveryone() throws Exception {
+    void healthShouldBeUpAndPublic() throws Exception {
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
     }
 
     @Test
-    void livenessAndReadinessProbesAreUpAndOpen() throws Exception {
+    void livenessAndReadinessShouldBeUpAndPublic() throws Exception {
         mockMvc.perform(get("/actuator/health/liveness"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
@@ -87,7 +87,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void everythingElseNeedsAnAccessToken() throws Exception {
+    void requestWhenNoAccessTokenShouldReturn401() throws Exception {
         mockMvc.perform(get("/actuator/metrics"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
@@ -97,7 +97,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void aValidAccessTokenIsAccepted() throws Exception {
+    void requestWhenAccessTokenIsValidShouldBeAccepted() throws Exception {
         String accessToken = adminAccessToken("binay+valid@example.com");
 
         mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
@@ -105,7 +105,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void actuatorEndpointsOtherThanHealthAndInfoAreForPlatformAdminsOnly() throws Exception {
+    void actuatorWhenNotHealthOrInfoShouldNeedPlatformAdmin() throws Exception {
         String accessToken = registerAndGetAccessToken("binay+customer@example.com");
 
         mockMvc.perform(get("/actuator/metrics").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
@@ -120,7 +120,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void aTamperedAccessTokenIsRejected() throws Exception {
+    void requestWhenAccessTokenIsTamperedShouldReturn401() throws Exception {
         String accessToken = registerAndGetAccessToken("binay+tampered@example.com");
         String tampered = accessToken.substring(0, accessToken.length() - 4) + "AAAA";
 
@@ -131,7 +131,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void anAccessTokenStopsWorkingAsSoonAsItsSessionIsLoggedOut() throws Exception {
+    void requestWhenSessionLoggedOutShouldReturn401() throws Exception {
         String accessToken = registerAndGetAccessToken("binay+logout@example.com");
         Jwt jwt = jwtDecoder.decode(accessToken);
 
@@ -145,7 +145,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void metricsIsExposedButEnvIsNot() throws Exception {
+    void actuatorShouldExposeMetricsButNotEnv() throws Exception {
         mockMvc.perform(get("/actuator/metrics").with(user("binay").roles("PLATFORM_ADMIN")))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/actuator/env").with(user("binay").roles("PLATFORM_ADMIN")))
@@ -153,24 +153,24 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void apiDocsAreOffUnlessTurnedOn() throws Exception {
+    void apiDocsWhenNotTurnedOnShouldReturn404() throws Exception {
         mockMvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
         mockMvc.perform(get("/swagger-ui.html")).andExpect(status().isNotFound());
         mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isNotFound());
     }
 
     @Test
-    void noDefaultUserOrGeneratedPasswordIsCreated() {
+    void contextShouldCreateNoDefaultUserOrPassword() {
         assertThat(context.getBeanNamesForType(UserDetailsService.class)).isEmpty();
     }
 
     @Test
-    void entitiesAreNotKeptOpenWhileTheResponseIsWritten() {
+    void openInViewShouldBeOff() {
         assertThat(context.getBeanNamesForType(OpenEntityManagerInViewInterceptor.class)).isEmpty();
     }
 
     @Test
-    void eachSchemaIsMigratedWithItsOwnHistory() {
+    void flywayShouldMigrateEachSchemaWithOwnHistory() {
         assertThat(jdbc.queryForList(
                 "SELECT script FROM notification.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))
@@ -216,57 +216,57 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void theSessionCleanupRunsEveryHourStartingAnHourAfterStartup() {
+    void sessionCleanupShouldRunHourlyStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(ExpiredSessionCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test
-    void thePendingRegistrationCleanupRunsEveryHourStartingAnHourAfterStartup() {
+    void pendingRegistrationCleanupShouldRunHourlyStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(PendingRegistrationCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test
-    void thePasswordResetCleanupRunsEveryHourStartingAnHourAfterStartup() {
+    void passwordResetCleanupShouldRunHourlyStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(PasswordResetCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test
-    void theEmailOutboxCleanupRunsEveryHourStartingAnHourAfterStartup() {
+    void emailOutboxCleanupShouldRunHourlyStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(EmailOutboxCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test
-    void theCartCleanupRunsEveryHourStartingAnHourAfterStartup() {
+    void cartCleanupShouldRunHourlyStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(CartCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test
-    void theCheckoutCleanupRunsEveryHourStartingAnHourAfterStartup() {
+    void checkoutCleanupShouldRunHourlyStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(CheckoutCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test
-    void theEndedReservationCleanupRunsEveryHourStartingAnHourAfterStartup() {
+    void endedReservationCleanupShouldRunHourlyStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(EndedReservationCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test
-    void theGatewayEventCleanupRunsEveryHourStartingAnHourAfterStartup() {
+    void gatewayEventCleanupShouldRunHourlyStartingAnHourAfterStartup() {
         assertRunsEveryHourStartingAnHourAfterStartup(GatewayEventCleanup.class.getName() + ".runOnSchedule");
     }
 
     @Test
-    void waitingDeliveriesAreGivenToFreeRidersEveryFifteenSeconds() {
+    void riderAssignmentShouldRunEveryFifteenSeconds() {
         assertRunsEvery(RiderAssigner.class.getName() + ".runOnSchedule", Duration.ofSeconds(15));
     }
 
     @Test
-    void theConfirmedOrderBacklogIsCheckedEveryMinute() {
+    void confirmedOrderBacklogShouldBeCheckedEveryMinute() {
         assertRunsEvery(ConfirmedOrderBacklog.class.getName() + ".runOnSchedule", Duration.ofMinutes(1));
     }
 
     @Test
-    void theConfirmedOrderGaugesAreListedInMetrics() throws Exception {
+    void metricsShouldListConfirmedOrderGauges() throws Exception {
         String accessToken = adminAccessToken("binay+order-metrics@example.com");
 
         for (String meter : List.of("stuck", "oldest.age")) {
@@ -277,37 +277,37 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void theEmailOutboxIsSentOnTheConfiguredSchedule() {
+    void emailOutboxShouldBeSentOnConfiguredSchedule() {
         assertRunsEvery(EmailOutboxSender.class.getName() + ".runOnSchedule", Duration.ofHours(1));
     }
 
     @Test
-    void theEmailOutboxBacklogIsCheckedEveryThirtySeconds() {
+    void emailOutboxBacklogShouldBeCheckedEveryThirtySeconds() {
         assertRunsEvery(EmailOutboxBacklog.class.getName() + ".runOnSchedule", Duration.ofSeconds(30));
     }
 
     @Test
-    void reservationsWhoseHoldRanOutAreEndedEveryThirtySeconds() {
+    void reservationExpiryShouldRunEveryThirtySeconds() {
         assertRunsEvery(ReservationExpiry.class.getName() + ".runOnSchedule", Duration.ofSeconds(30));
     }
 
     @Test
-    void refundsAreSentOnTheConfiguredSchedule() {
+    void refundSenderShouldRunOnConfiguredSchedule() {
         assertRunsEvery(RefundSender.class.getName() + ".runOnSchedule", Duration.ofHours(1));
     }
 
     @Test
-    void emailsAreLoggedUnlessSmtpIsChosen() {
+    void emailSenderWhenSmtpNotChosenShouldLogEmails() {
         assertThat(context.getBean("emailSender")).isInstanceOf(LoggingEmailSender.class);
     }
 
     @Test
-    void anEmailServerOutageDoesNotMarkTheAppDown() {
+    void healthWhenMailServerIsDownShouldStayUp() {
         assertThat(context.getBeanNamesForType(MailHealthIndicator.class)).isEmpty();
     }
 
     @Test
-    void theEmailOutboxCountersAndGaugesAreListedInMetrics() throws Exception {
+    void metricsShouldListEmailOutboxCountersAndGauges() throws Exception {
         String accessToken = adminAccessToken("binay+metrics@example.com");
 
         mockMvc.perform(get("/actuator/metrics/notification.email.outbox.given.up")
@@ -324,7 +324,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void identityIsWiredIntoTheApp() {
+    void registerShouldWorkThroughWiredIdentityModule() {
         Result<TokenPair, AuthenticationFailure> result = authenticationService.register(
                 new RegisterAccountCommand("binay@example.com", "long-enough", "Binay", ClientInfo.unknown()));
 
@@ -334,7 +334,7 @@ class QuickCommerceApplicationTest extends ServerTestBase {
     }
 
     @Test
-    void eventsArePublishedThroughTheLoggingPublisher() {
+    void eventPublisherShouldBeLoggingPublisher() {
         assertThat(domainEventPublisher).isInstanceOf(LoggingDomainEventPublisher.class);
     }
 

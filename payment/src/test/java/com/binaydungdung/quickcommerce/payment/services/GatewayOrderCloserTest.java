@@ -89,7 +89,7 @@ class GatewayOrderCloserTest {
     }
 
     @Test
-    void expiredAndCancelledPaymentsHaveTheirGatewayOrdersClosedOnce() {
+    void closeEndedShouldCloseGatewayOrdersOfExpiredAndCancelledPaymentsOnce() {
         PaymentDetails expired = start("10");
         PaymentDetails cancelled = start("20");
         PaymentDetails alsoCancelled = start("30");
@@ -115,7 +115,7 @@ class GatewayOrderCloserTest {
     }
 
     @Test
-    void aGatewayOrderThatCannotBeClosedNowIsTriedAgainByTheNextRun() {
+    void closeEndedWhenGatewayIsDownShouldTryAgainNextRun() {
         PaymentDetails payment = start("10");
         PaymentDetails other = start("20");
         paymentService.cancelPayment(payment.orderId());
@@ -133,7 +133,7 @@ class GatewayOrderCloserTest {
     }
 
     @Test
-    void aGatewayOrderIsLeftOnceStopAfterHasPassedSinceItsPaymentEnded() {
+    void closeEndedWhenStopAfterPassedShouldLeaveOrder() {
         PaymentDetails payment = start("10");
         paymentService.cancelPayment(payment.orderId());
         doThrow(new GatewayUnavailableException("timed out")).when(gateway).closeOrder(payment.gatewayOrderId());
@@ -146,7 +146,7 @@ class GatewayOrderCloserTest {
     }
 
     @Test
-    void aPaymentTheGatewayCapturedAfterItEndedHasNothingLeftToClose() {
+    void closeEndedWhenPaidAfterEndShouldCloseNothing() {
         PaymentDetails payment = start("10");
         paymentService.cancelPayment(payment.orderId());
         pay(payment);
@@ -156,7 +156,7 @@ class GatewayOrderCloserTest {
     }
 
     @Test
-    void aPaymentThatNeverGotAGatewayOrderHasNothingToClose() {
+    void closeEndedWhenNoGatewayOrderShouldCloseNothing() {
         StartPaymentCommand command = newOrderPayment("10");
         when(gateway.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("timed out"));
         paymentService.startPayment(command);
@@ -167,7 +167,7 @@ class GatewayOrderCloserTest {
     }
 
     @Test
-    void aGatewayOrderAtAGatewayThatIsNoLongerTurnedOnStaysOpen() {
+    void closeEndedWhenGatewayTurnedOffShouldLeaveOrderOpen() {
         PaymentDetails payment = start("10");
         paymentService.cancelPayment(payment.orderId());
         jdbc.update("UPDATE payment.payments SET gateway = 'RAZORPAY' WHERE id = ?", payment.id().value());

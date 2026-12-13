@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class EmailOutboxPropertiesTest {
 
     @Test
-    void unsetValuesFallBackToTheDefaults() {
+    void createWhenUnsetShouldUseDefaults() {
         EmailOutboxProperties properties =
                 new EmailOutboxProperties(null, null, null, null, null, null, null, null, null);
 
@@ -27,7 +27,7 @@ class EmailOutboxPropertiesTest {
     }
 
     @Test
-    void theWaitDoublesAfterEachFailedAttemptUpToTheMaximum() {
+    void retryAfterShouldDoubleAfterEachAttemptUpToMaximum() {
         EmailOutboxProperties properties =
                 new EmailOutboxProperties(null, null, null, null, null, null, null, null, null);
 
@@ -40,7 +40,7 @@ class EmailOutboxPropertiesTest {
     }
 
     @Test
-    void durationsMustBePositiveAndCountsAtLeastOne() {
+    void createWhenDurationsNotPositiveOrCountsBelowOneShouldThrowException() {
         assertThatThrownBy(() -> new EmailOutboxProperties(Duration.ZERO, null, null, null, null, null, null, null,
                 null))
                 .hasMessage("notification.email.outbox.interval must be positive");
@@ -63,14 +63,14 @@ class EmailOutboxPropertiesTest {
     }
 
     @Test
-    void theLongestWaitCannotBeShorterThanTheFirst() {
+    void createWhenMaxRetryAfterIsShorterThanFirstShouldThrowException() {
         assertThatThrownBy(() -> new EmailOutboxProperties(null, null, null, null,
                 Duration.ofMinutes(2), Duration.ofMinutes(1), null, null, null))
                 .hasMessage("notification.email.outbox.max-retry-after must not be shorter than first-retry-after");
     }
 
     @Test
-    void theCleanupNeedsAPositiveIntervalAndBatchSize() {
+    void createCleanupWhenIntervalOrBatchSizeNotPositiveShouldThrowException() {
         assertThatThrownBy(() -> new Cleanup(Duration.ZERO, null, null))
                 .hasMessage("notification.email.outbox.cleanup.interval must be positive");
         assertThatThrownBy(() -> new Cleanup(null, Duration.ofDays(-1), null))

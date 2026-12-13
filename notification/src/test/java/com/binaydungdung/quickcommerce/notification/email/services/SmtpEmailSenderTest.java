@@ -56,7 +56,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void anEmailIsSentAsPlainTextFromTheConfiguredAddress() throws Exception {
+    void sendShouldSendPlainTextFromConfiguredAddress() throws Exception {
         sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).send(EMAIL);
 
         assertThat(mailpit.emails()).singleElement().satisfies(email -> {
@@ -70,7 +70,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void severalEmailsGoOutOnOneConnection() throws Exception {
+    void sendWhenSeveralEmailsShouldUseOneConnection() throws Exception {
         try (EmailConnection connection = sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).connect()) {
             for (int i = 1; i <= 3; i++) {
                 connection.send(new EmailMessage("binay+" + i + "@example.com", "Email " + i, "Body " + i));
@@ -83,7 +83,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aRejectedRecipientLeavesTheConnectionOpenForTheNextEmail() throws Exception {
+    void sendWhenRecipientRejectedShouldKeepConnectionOpen() throws Exception {
         try (EmailConnection connection = sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).connect()) {
             mailpit.answerRecipientsWith(550);
             assertThatThrownBy(() -> connection.send(EMAIL)).isInstanceOf(EmailRejectedException.class);
@@ -97,7 +97,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void textThatIsNotAsciiArrivesUnchanged() throws Exception {
+    void sendWhenTextIsNotAsciiShouldArriveUnchanged() throws Exception {
         EmailMessage email = new EmailMessage("binay@example.com", "Namaste, Binay 🙏", "Your order costs ₹499.");
 
         sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).send(email);
@@ -109,7 +109,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aRecipientRefusedWithA5xxCodeIsRejectedForGood() throws Exception {
+    void sendWhenRecipientRefusedWith5xxShouldRejectForGood() throws Exception {
         mailpit.answerRecipientsWith(550);
 
         assertThatThrownBy(() -> sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).send(EMAIL))
@@ -119,7 +119,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aRecipientRefusedWithA4xxCodeMayWorkLater() throws Exception {
+    void sendWhenRecipientRefusedWith4xxShouldFailForNow() throws Exception {
         mailpit.answerRecipientsWith(451);
 
         Throwable failure = catchThrowable(
@@ -129,7 +129,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aRecipientRefusedWithA4xxCodeLeavesTheConnectionOpen() throws Exception {
+    void sendWhenRecipientRefusedWith4xxShouldKeepConnectionOpen() throws Exception {
         mailpit.answerRecipientsWith(451);
 
         try (EmailConnection connection = sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).connect()) {
@@ -139,7 +139,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aRefusedSenderPointsAtOurSettingsSoItMayWorkLater() throws Exception {
+    void sendWhenSenderRefusedShouldFailForNow() throws Exception {
         mailpit.answerSenderWith(550);
 
         Throwable failure = catchThrowable(
@@ -149,7 +149,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aRefusedSenderClosesTheConnectionBecauseEveryEmailWouldBeRefused() throws Exception {
+    void sendWhenSenderRefusedShouldCloseConnection() throws Exception {
         mailpit.answerSenderWith(451);
 
         try (EmailConnection connection = sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).connect()) {
@@ -162,7 +162,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aServerThatHangsUpClosesTheConnection() throws Exception {
+    void sendWhenServerHangsUpShouldCloseConnection() throws Exception {
         try (ServerSocket server = new ServerSocket(0)) {
             Thread hangUp = new Thread(() -> greetThenHangUp(server));
             hangUp.setDaemon(true);
@@ -177,7 +177,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void anAddressThatIsNotValidIsRejectedWithoutContactingTheServer() throws Exception {
+    void sendWhenAddressIsInvalidShouldRejectWithoutContactingServer() throws Exception {
         EmailMessage email = new EmailMessage("binay@example.com\r\nBcc: binay+copy@example.com", "Subject", "Body");
 
         assertThatThrownBy(() -> sender(mailSender(mailpit.host(), mailpit.smtpPort(), false)).send(email))
@@ -187,7 +187,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aServerThatIsDownMayWorkLater() throws Exception {
+    void sendWhenServerIsDownShouldFailToConnect() throws Exception {
         int closedPort;
         try (ServerSocket socket = new ServerSocket(0)) {
             closedPort = socket.getLocalPort();
@@ -199,7 +199,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aServerThatNeverAnswersTimesOut() throws Exception {
+    void sendWhenServerNeverAnswersShouldTimeOut() throws Exception {
         try (ServerSocket silentServer = new ServerSocket(0)) {
             Thread acceptor = new Thread(() -> keepConnectionsOpen(silentServer));
             acceptor.setDaemon(true);
@@ -216,7 +216,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void withStartTlsRequiredNothingIsSentToAServerThatDoesNotOfferIt() throws Exception {
+    void sendWhenStartTlsRequiredAndNotOfferedShouldSendNothing() throws Exception {
         Throwable failure = catchThrowable(
                 () -> sender(mailSender(mailpit.host(), mailpit.smtpPort(), true)).send(EMAIL));
 
@@ -226,7 +226,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void anEmailIsSentOverStartTlsAfterLoggingIn() throws Exception {
+    void sendWhenStartTlsAndLoginShouldSend() throws Exception {
         TestMailpit secured = TestMailpit.withLogin();
         secured.deleteAll();
         JavaMailSenderImpl mailSender = mailSender(secured.host(), secured.smtpPort(), true);
@@ -241,7 +241,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aWrongPasswordPointsAtOurSettingsSoItMayWorkLater() throws Exception {
+    void sendWhenPasswordIsWrongShouldFailForNow() throws Exception {
         TestMailpit secured = TestMailpit.withLogin();
         JavaMailSenderImpl mailSender = mailSender(secured.host(), secured.smtpPort(), true);
         mailSender.setUsername(TestMailpit.USERNAME);
@@ -254,7 +254,7 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void theServerCertificateMustBeTrusted() throws Exception {
+    void sendWhenCertificateIsNotTrustedShouldFail() throws Exception {
         TestMailpit secured = TestMailpit.withLogin();
         secured.deleteAll();
         JavaMailSenderImpl mailSender = mailSender(secured.host(), secured.smtpPort(), true);

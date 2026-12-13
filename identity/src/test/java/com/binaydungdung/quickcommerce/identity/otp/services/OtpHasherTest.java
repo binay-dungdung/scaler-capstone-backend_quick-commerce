@@ -16,7 +16,7 @@ class OtpHasherTest {
     private final OtpHasher hasher = new OtpHasher(SECRET);
 
     @Test
-    void codesAreSixDigitsWithLeadingZerosKept() {
+    void newCodeShouldBeSixDigitsKeepingLeadingZeros() {
         Set<String> codes = new HashSet<>();
         for (int i = 0; i < 200; i++) {
             String code = OtpHasher.newCode();
@@ -27,7 +27,7 @@ class OtpHasherTest {
     }
 
     @Test
-    void theRightCodeMatchesItsHash() {
+    void matchesWhenCodeIsRightShouldReturnTrue() {
         String hash = hasher.hash(CODE_ID, "041977");
 
         assertThat(hash).hasSize(64).matches("[0-9a-f]+");
@@ -35,7 +35,7 @@ class OtpHasherTest {
     }
 
     @Test
-    void aWrongCodeOrAnotherCodesIdDoesNotMatch() {
+    void matchesWhenCodeOrIdIsWrongShouldReturnFalse() {
         String hash = hasher.hash(CODE_ID, "041977");
 
         assertThat(hasher.matches(CODE_ID, "041978", hash)).isFalse();
@@ -43,13 +43,13 @@ class OtpHasherTest {
     }
 
     @Test
-    void theHashDependsOnTheSecret() {
+    void hashWhenSecretDiffersShouldDiffer() {
         assertThat(new OtpHasher("another-secret-that-is-32-chars-long!").hash(CODE_ID, "041977"))
                 .isNotEqualTo(hasher.hash(CODE_ID, "041977"));
     }
 
     @Test
-    void anythingButSixDigitsNeverMatches() {
+    void matchesWhenNotSixDigitsShouldReturnFalse() {
         String hash = hasher.hash(CODE_ID, "041977");
 
         assertThat(hasher.matches(CODE_ID, null, hash)).isFalse();

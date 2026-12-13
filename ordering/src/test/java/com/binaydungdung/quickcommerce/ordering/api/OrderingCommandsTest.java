@@ -15,7 +15,7 @@ class OrderingCommandsTest {
     private static final GeoPoint INDIRANAGAR = new GeoPoint(12.9716, 77.6412);
 
     @Test
-    void anAddressIsTrimmedAndHasOneToThreeHundredCharacters() {
+    void createAddressShouldTrimAndAllowOneToThreeHundredCharacters() {
         assertThat(new DeliveryAddress("  Flat 4B, Indiranagar  ", INDIRANAGAR).text())
                 .isEqualTo("Flat 4B, Indiranagar");
         assertThat(new DeliveryAddress("x".repeat(300), INDIRANAGAR).text()).hasSize(300);
@@ -28,7 +28,7 @@ class OrderingCommandsTest {
     }
 
     @Test
-    void commandsNeedEveryValue() {
+    void createCommandsWhenValueIsMissingShouldThrowException() {
         CheckoutId checkoutId = new CheckoutId(UUID.randomUUID());
 
         assertThatThrownBy(() -> new StartCheckoutCommand(null, HOME)).isInstanceOf(NullPointerException.class);

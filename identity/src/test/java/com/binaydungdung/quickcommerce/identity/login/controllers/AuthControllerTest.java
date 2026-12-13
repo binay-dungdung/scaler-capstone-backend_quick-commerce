@@ -76,7 +76,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void registerStartsARegistrationAndAnswers202WithoutABody() throws Exception {
+    void registerShouldStartRegistrationAndReturn202WithoutBody() throws Exception {
         when(registrationService.startRegistration(any())).thenReturn(Result.success(null));
 
         mockMvc.perform(json(post("/api/v1/auth/register"), REGISTER_BODY))
@@ -89,7 +89,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void aWeakPasswordAtRegisterIs400() throws Exception {
+    void registerWhenPasswordIsWeakShouldReturn400() throws Exception {
         when(registrationService.startRegistration(any())).thenReturn(Result.failure(
                 new AuthenticationFailure.WeakPassword("Password must be at least 8 characters")));
 
@@ -99,7 +99,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void confirmRegistrationPassesTheTokenAndTheClientToTheServiceAndReturns201() throws Exception {
+    void confirmRegistrationShouldPassTokenAndClientAndReturn201() throws Exception {
         when(registrationService.confirmRegistration(any())).thenReturn(Result.success(TOKENS));
 
         mockMvc.perform(json(post("/api/v1/auth/register/confirm"), CONFIRM_BODY)
@@ -117,7 +117,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void loginReturns200WithTheTokenPair() throws Exception {
+    void loginShouldReturn200WithTokenPair() throws Exception {
         when(authenticationService.login(any())).thenReturn(Result.success(TOKENS));
 
         mockMvc.perform(json(post("/api/v1/auth/login"), """
@@ -134,7 +134,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void refreshReturns200WithTheNewPair() throws Exception {
+    void refreshShouldReturn200WithNewPair() throws Exception {
         when(authenticationService.refresh(new RefreshCommand("old-refresh-token"))).thenReturn(Result.success(TOKENS));
 
         mockMvc.perform(json(post("/api/v1/auth/refresh"), """
@@ -144,7 +144,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void invalidFieldsAreRejectedBeforeTheServiceIsCalled() throws Exception {
+    void authEndpointsWhenFieldsAreInvalidShouldReturn400BeforeService() throws Exception {
         mockMvc.perform(json(post("/api/v1/auth/register"), """
                         {"email": "not-an-email", "password": "long-enough", "displayName": ""}"""))
                 .andExpect(status().isBadRequest());
@@ -161,7 +161,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void eachOpenEndpointChecksItsLimitWithTheCallersIpAndEmail() throws Exception {
+    void authEndpointsShouldCheckRateLimitWithCallersIpAndEmail() throws Exception {
         when(registrationService.startRegistration(any())).thenReturn(Result.success(null));
         when(registrationService.confirmRegistration(any())).thenReturn(Result.success(TOKENS));
         when(authenticationService.login(any())).thenReturn(Result.success(TOKENS));
@@ -185,7 +185,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void aRateLimitedRequestGets429WithRetryAfterAndNeverReachesTheService() throws Exception {
+    void loginWhenRateLimitedShouldReturn429WithRetryAfterBeforeService() throws Exception {
         when(rateLimits.login(anyString(), anyString())).thenReturn(Decision.denied(Duration.ofMillis(20_001)));
 
         mockMvc.perform(json(post("/api/v1/auth/login"), """
@@ -200,7 +200,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void aRateLimitedRegisterNeverStartsARegistration() throws Exception {
+    void registerWhenRateLimitedShouldNotStartRegistration() throws Exception {
         when(rateLimits.register(anyString(), anyString())).thenReturn(Decision.denied(Duration.ofMinutes(5)));
 
         mockMvc.perform(json(post("/api/v1/auth/register"), REGISTER_BODY))
@@ -211,7 +211,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void retryAfterIsNeverZeroSeconds() throws Exception {
+    void refreshWhenRateLimitedShouldNeverSendZeroRetryAfter() throws Exception {
         when(rateLimits.refresh(anyString())).thenReturn(Decision.denied(Duration.ofMillis(1)));
 
         mockMvc.perform(json(post("/api/v1/auth/refresh"), """
@@ -237,7 +237,7 @@ class AuthControllerTest {
 
     @ParameterizedTest
     @MethodSource("failures")
-    void eachFailureHasItsOwnStatusAndCode(AuthenticationFailure failure, int status, String code) throws Exception {
+    void loginWhenServiceFailsShouldReturnEachFailuresStatusAndCode(AuthenticationFailure failure, int status, String code) throws Exception {
         when(authenticationService.login(any())).thenReturn(Result.failure(failure));
 
         mockMvc.perform(json(post("/api/v1/auth/login"), """
@@ -250,7 +250,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void theConflictDoesNotRepeatTheEmail() throws Exception {
+    void confirmRegistrationWhenEmailTakenShouldNotRepeatEmail() throws Exception {
         when(registrationService.confirmRegistration(any())).thenReturn(
                 Result.failure(new AuthenticationFailure.EmailAlreadyRegistered("binay@example.com")));
 
@@ -260,7 +260,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void logoutEndsTheSessionNamedInTheAccessToken() throws Exception {
+    void logoutShouldEndSessionNamedInAccessToken() throws Exception {
         UUID accountId = UUID.randomUUID();
         UUID sessionId = UUID.randomUUID();
 
@@ -271,7 +271,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void logoutAllEndsEverySessionOfTheAccountInTheAccessToken() throws Exception {
+    void logoutAllShouldEndEverySessionOfAccount() throws Exception {
         UUID accountId = UUID.randomUUID();
 
         mockMvc.perform(post("/api/v1/auth/logout-all").principal(caller(accountId, UUID.randomUUID())))

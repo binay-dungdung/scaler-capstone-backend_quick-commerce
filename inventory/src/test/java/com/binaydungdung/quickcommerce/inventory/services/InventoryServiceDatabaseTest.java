@@ -114,7 +114,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void receivedUnitsAreAddedAndRecorded() {
+    void receiveStockShouldAddUnitsAndRecordMovement() {
         receive(milk, 10);
         StockLevel level = success(inventory.receiveStock(new ReceiveStockCommand(store, milk, 5, STAFF)));
 
@@ -126,7 +126,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void stockIsReceivedOnlyForAKnownStoreAndAnActiveProduct() {
+    void receiveStockWhenStoreUnknownOrProductInactiveShouldRefuse() {
         when(stores.findDarkStore(store)).thenReturn(Optional.empty());
         assertThat(failure(inventory.receiveStock(new ReceiveStockCommand(store, milk, 5, STAFF))))
                 .isEqualTo(new ReceiveStockFailure.UnknownStore(store));
@@ -141,7 +141,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void onlyAvailableUnitsCanBeWrittenOff() {
+    void writeOffStockWhenUnitsAreHeldShouldWriteOffOnlyAvailable() {
         receive(milk, 5);
         reserve(new ReservationItem(milk, 3));
 
@@ -158,7 +158,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void movementsAreListedNewestFirstPageByPage() {
+    void listMovementsShouldReturnNewestFirstPageByPage() {
         receive(milk, 10);
         clock.moveBy(Duration.ofMinutes(1));
         ReservationDetails held = reserve(new ReservationItem(milk, 3));
@@ -184,14 +184,14 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void writingOffAProductTheStoreNeverHadFindsNothingAvailable() {
+    void writeOffStockWhenStoreNeverHadProductShouldFindNothingAvailable() {
         assertThat(failure(inventory.writeOffStock(
                 new WriteOffStockCommand(store, milk, 1, WriteOffReason.LOST, STAFF))))
                 .isEqualTo(new WriteOffFailure.NotEnoughStock(0));
     }
 
     @Test
-    void customersSeeABandNotACount() {
+    void checkAvailabilityShouldReturnBandNotCount() {
         receive(milk, 6);
         receive(bread, 5);
         receive(eggs, 1);
@@ -209,7 +209,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void aReservationHoldsEveryItemAndIsRecorded() {
+    void reserveStockShouldHoldEveryItemAndRecordIt() {
         receive(milk, 5);
         receive(bread, 5);
 
@@ -229,7 +229,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void aReservationWithAShortItemHoldsNothingAndListsEveryShortItem() {
+    void reserveStockWhenItemIsShortShouldHoldNothingAndListShortItems() {
         receive(milk, 5);
         receive(bread, 1);
 
@@ -248,7 +248,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void pickingTakesTheHeldUnitsOutOfTheStore() {
+    void markPickedShouldTakeHeldUnitsOutOfStore() {
         receive(milk, 5);
         ReservationDetails reservation = reserve(new ReservationItem(milk, 2));
         clock.moveBy(Duration.ofMinutes(10));
@@ -261,7 +261,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void releasingGivesTheHeldUnitsBack() {
+    void releaseReservationShouldGiveHeldUnitsBack() {
         receive(milk, 5);
         ReservationDetails reservation = reserve(new ReservationItem(milk, 2));
 
@@ -272,7 +272,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void anEndedReservationCannotBeEndedAgain() {
+    void releaseReservationWhenAlreadyEndedShouldRefuse() {
         receive(milk, 5);
         ReservationDetails reservation = reserve(new ReservationItem(milk, 2));
         success(inventory.releaseReservation(reservation.id()));
@@ -285,7 +285,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void anUnknownReservationIsNotFound() {
+    void markPickedWhenReservationIsUnknownShouldReturnNotFound() {
         ReservationId unknown = new ReservationId(UUID.randomUUID());
 
         assertThat(failure(inventory.markPicked(unknown))).isEqualTo(new ReservationFailure.NotFound(unknown));
@@ -294,7 +294,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void aReservationWhoseHoldRanOutCannotBePickedButCanBeReleased() {
+    void markPickedWhenHoldRanOutShouldRefuseButAllowRelease() {
         receive(milk, 5);
         ReservationDetails reservation = reserve(new ReservationItem(milk, 2));
         clock.moveBy(HOLD);
@@ -309,7 +309,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void aPlacedOrdersUnitsStayHeldPastTheHoldUntilPicked() {
+    void holdUntilPickedShouldKeepUnitsHeldPastHold() {
         receive(milk, 5);
         ReservationDetails reservation = reserve(new ReservationItem(milk, 2));
         clock.moveBy(Duration.ofMinutes(5));
@@ -327,7 +327,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void aReservationHeldUntilPickedCanStillBeReleased() {
+    void releaseReservationWhenHeldUntilPickedShouldRelease() {
         receive(milk, 5);
         ReservationDetails reservation = reserve(new ReservationItem(milk, 2));
         success(inventory.holdUntilPicked(reservation.id()));
@@ -338,7 +338,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void aHoldThatRanOutOrEndedCannotBeKeptUntilPicked() {
+    void holdUntilPickedWhenHoldRanOutOrEndedShouldRefuse() {
         receive(milk, 5);
         ReservationDetails runOut = reserve(new ReservationItem(milk, 1));
         ReservationDetails released = reserve(new ReservationItem(milk, 1));
@@ -355,7 +355,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void theExpiryJobGivesBackUnitsWhoseHoldRanOut() {
+    void expireRunOutShouldGiveBackUnitsWhoseHoldRanOut() {
         receive(milk, 5);
         receive(bread, 5);
         ReservationDetails runOut = reserve(new ReservationItem(milk, 2), new ReservationItem(bread, 1));
@@ -380,7 +380,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void theMovementsAddUpToTheStockCounts() {
+    void listMovementsShouldAddUpToStockCounts() {
         receive(milk, 20);
         success(inventory.writeOffStock(new WriteOffStockCommand(store, milk, 2, WriteOffReason.EXPIRED, STAFF)));
         ReservationDetails picked = reserve(new ReservationItem(milk, 3));
@@ -414,7 +414,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void manyCheckoutsAtOnceNeverSellMoreThanTheStoreHas() throws Exception {
+    void reserveStockWhenManyAtOnceShouldNeverSellMoreThanStoreHas() throws Exception {
         receive(milk, 10);
 
         List<Result<ReservationDetails, ReserveStockFailure>> results = runAtOnce(30, () ->
@@ -425,7 +425,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void checkoutsTakingTheSameItemsInAnyOrderDoNotDeadlock() throws Exception {
+    void reserveStockWhenSameItemsInAnyOrderShouldNotDeadlock() throws Exception {
         receive(milk, 1000);
         receive(bread, 1000);
         List<ReservationItem> milkFirst = List.of(new ReservationItem(milk, 1), new ReservationItem(bread, 1));
@@ -446,7 +446,7 @@ class InventoryServiceDatabaseTest {
     }
 
     @Test
-    void aReleaseRacingTheExpiryJobGivesTheUnitsBackOnce() throws Exception {
+    void releaseReservationWhenRacingExpiryShouldGiveUnitsBackOnce() throws Exception {
         receive(milk, 50);
         List<ReservationId> ids = new ArrayList<>();
         for (int i = 0; i < 20; i++) {

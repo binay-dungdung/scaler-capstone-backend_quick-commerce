@@ -40,7 +40,7 @@ class PendingRegistrationCleanupTest {
     private int count;
 
     @Test
-    void registrationsThatExpiredLongerAgoThanKeepForAreDeletedWhetherConfirmedOrNot() {
+    void deleteExpiredShouldDeleteRegistrationsExpiredBeforeKeepForWhetherConfirmedOrNot() {
         registration(NOW.minus(Duration.ofDays(8)));
         PendingRegistration oldConfirmed = registration(NOW.minus(Duration.ofDays(9)));
         pendingRegistrations.markConfirmed(oldConfirmed.getId(), oldConfirmed.getCreatedAt().plusSeconds(60));
@@ -55,7 +55,7 @@ class PendingRegistrationCleanupTest {
     }
 
     @Test
-    void theCleanupKeepsDeletingBatchesUntilNothingIsLeft() {
+    void deleteExpiredShouldKeepDeletingBatchesUntilNothingLeft() {
         for (int i = 0; i < 5; i++) {
             registration(NOW.minus(Duration.ofDays(10)));
         }

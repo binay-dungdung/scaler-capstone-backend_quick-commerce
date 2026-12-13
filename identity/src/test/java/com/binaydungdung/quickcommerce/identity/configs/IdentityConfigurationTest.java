@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class IdentityConfigurationTest {
 
     @Test
-    void rolesClaimBecomesRoleAuthoritiesAndTheCallerIsTheAccount() {
+    void jwtAuthenticationConverterShouldMapRolesClaimToAuthoritiesAndAccountToPrincipal() {
         Jwt jwt = Jwt.withTokenValue("token")
                 .header("alg", "RS256")
                 .subject("6f1c2d3e-0000-4000-8000-000000000001")

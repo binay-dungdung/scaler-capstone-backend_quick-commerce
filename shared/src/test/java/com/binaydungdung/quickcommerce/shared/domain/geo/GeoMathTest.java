@@ -8,14 +8,14 @@ import static org.assertj.core.api.Assertions.within;
 class GeoMathTest {
 
     @Test
-    void distanceFromAPointToItselfIsZero() {
+    void distanceMetersWhenSamePointShouldReturnZero() {
         GeoPoint store = new GeoPoint(12.9716, 77.5946);
 
         assertThat(GeoMath.distanceMeters(store, store)).isZero();
     }
 
     @Test
-    void mgRoadToKoramangalaIsAboutFiveKilometres() {
+    void distanceMetersWhenMgRoadToKoramangalaShouldReturnAboutFiveKilometres() {
         GeoPoint mgRoad = new GeoPoint(12.9758, 77.6045);
         GeoPoint koramangala = new GeoPoint(12.9352, 77.6245);
 
@@ -23,7 +23,7 @@ class GeoMathTest {
     }
 
     @Test
-    void distanceIsTheSameInBothDirections() {
+    void distanceMetersShouldBeSameInBothDirections() {
         GeoPoint bengaluru = new GeoPoint(12.9716, 77.5946);
         GeoPoint chennai = new GeoPoint(13.0827, 80.2707);
 

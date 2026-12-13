@@ -62,7 +62,7 @@ class OtpLoginControllerTest {
     }
 
     @Test
-    void askingForACodeAnswers202WithHowLongItLasts() throws Exception {
+    void sendCodeShouldReturn202WithHowLongCodeLasts() throws Exception {
         when(otpLoginService.sendLoginCode(NUMBER))
                 .thenReturn(Result.success(new CodeSent(Duration.ofMinutes(5), Duration.ofSeconds(30))));
 
@@ -75,7 +75,7 @@ class OtpLoginControllerTest {
     }
 
     @Test
-    void theRightCodeAnswersWithTokens() throws Exception {
+    void loginWhenCodeIsRightShouldReturnTokens() throws Exception {
         Instant expiresAt = Instant.parse("2026-12-11T10:15:00Z");
         when(otpLoginService.loginWithCode(any())).thenReturn(Result.success(new OtpLogin(
                 new TokenPair("access-token", expiresAt, "refresh-token", expiresAt.plus(Duration.ofDays(30))), false)));
@@ -93,7 +93,7 @@ class OtpLoginControllerTest {
     }
 
     @Test
-    void signingUpAnswers201AndPassesTheDisplayName() throws Exception {
+    void loginWhenSigningUpShouldReturn201AndPassDisplayName() throws Exception {
         Instant expiresAt = Instant.parse("2026-12-11T10:15:00Z");
         when(otpLoginService.loginWithCode(any())).thenReturn(Result.success(new OtpLogin(
                 new TokenPair("access-token", expiresAt, "refresh-token", expiresAt.plus(Duration.ofDays(30))), true)));
@@ -109,7 +109,7 @@ class OtpLoginControllerTest {
     }
 
     @Test
-    void aRightCodeForANewNumberWithoutANameAsksForOne() throws Exception {
+    void loginWhenNewNumberHasNoNameShouldAskForOne() throws Exception {
         when(otpLoginService.loginWithCode(any()))
                 .thenReturn(Result.failure(new AuthenticationFailure.DisplayNameRequired()));
 
@@ -123,7 +123,7 @@ class OtpLoginControllerTest {
     }
 
     @Test
-    void aNumberOutsideTheAllowedCountriesIs400() throws Exception {
+    void sendCodeWhenCountryNotAllowedShouldReturn400() throws Exception {
         when(otpLoginService.sendLoginCode(NUMBER))
                 .thenReturn(Result.failure(new AuthenticationFailure.CountryNotSupported(List.of("+91"))));
 
@@ -134,7 +134,7 @@ class OtpLoginControllerTest {
     }
 
     @Test
-    void aWrongCodeIs400AndALockedAccountIs403() throws Exception {
+    void loginWhenCodeIsWrongShouldReturn400AndWhenLockedShouldReturn403() throws Exception {
         when(otpLoginService.loginWithCode(any()))
                 .thenReturn(Result.failure(new AuthenticationFailure.InvalidOrExpiredCode()))
                 .thenReturn(Result.failure(new AuthenticationFailure.AccountLocked()));
@@ -149,7 +149,7 @@ class OtpLoginControllerTest {
     }
 
     @Test
-    void aNumberWithoutTheCountryCodeOrACodeThatIsNotSixDigitsIsRejected() throws Exception {
+    void otpEndpointsWhenNumberOrCodeMalformedShouldReturn400() throws Exception {
         mockMvc.perform(json(post("/api/v1/auth/otp"), """
                         {"mobileNumber": "9876543210"}"""))
                 .andExpect(status().isBadRequest());
@@ -164,7 +164,7 @@ class OtpLoginControllerTest {
     }
 
     @Test
-    void aRateLimitedRequestGets429AndNeverReachesTheService() throws Exception {
+    void otpEndpointsWhenRateLimitedShouldReturn429BeforeService() throws Exception {
         when(rateLimits.sendCode(any(), any())).thenReturn(Decision.denied(Duration.ofMinutes(20)));
         when(rateLimits.checkCode(any(), any())).thenReturn(Decision.denied(Duration.ofSeconds(90)));
 

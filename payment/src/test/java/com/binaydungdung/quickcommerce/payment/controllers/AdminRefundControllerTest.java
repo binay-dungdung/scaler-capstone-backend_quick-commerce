@@ -56,7 +56,7 @@ class AdminRefundControllerTest {
     private RefundService refundService;
 
     @Test
-    void theFailedRefundsAreListedAPageAtATime() throws Exception {
+    void listFailedShouldReturnOnePageAtATime() throws Exception {
         when(refundService.listFailed(0, 20)).thenReturn(new RefundPage(List.of(FAILED), 0, 20, false));
         when(refundService.listFailed(2, 5)).thenReturn(new RefundPage(List.of(), 2, 5, false));
 
@@ -77,7 +77,7 @@ class AdminRefundControllerTest {
     }
 
     @Test
-    void aRefundIsReadByItsIdAndAnUnknownOneAnswers404() throws Exception {
+    void getRefundShouldReturnRefundAndWhenUnknownShouldReturn404() throws Exception {
         when(refundService.findRefund(any())).thenAnswer(call ->
                 REFUND_ID.equals(call.getArgument(0)) ? Optional.of(FAILED) : Optional.empty());
 
@@ -91,7 +91,7 @@ class AdminRefundControllerTest {
     }
 
     @Test
-    void aFailedRefundIsSentAgainAndOneThatDidNotFailIsAConflict() throws Exception {
+    void retryRefundShouldSendFailedRefundAndWhenNotFailedShouldReturn409() throws Exception {
         RefundId other = new RefundId(UUID.randomUUID());
         RefundId unknown = new RefundId(UUID.randomUUID());
         when(refundService.retryRefund(REFUND_ID)).thenReturn(Result.success(RETRIED));

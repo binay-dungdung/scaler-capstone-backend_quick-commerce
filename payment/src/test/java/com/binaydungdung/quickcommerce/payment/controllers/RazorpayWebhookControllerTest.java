@@ -65,7 +65,7 @@ class RazorpayWebhookControllerTest {
     private PaymentService paymentService;
 
     @Test
-    void aSignedCaptureIsHandedToThePaymentsAsRazorpaysWithRupeesAndTheHeadersEventId() throws Exception {
+    void receiveWhenSignedCaptureShouldRecordRazorpayEventWithRupeesAndEventId() throws Exception {
         when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
 
         mockMvc.perform(signed(CAPTURED))
@@ -77,7 +77,7 @@ class RazorpayWebhookControllerTest {
     }
 
     @Test
-    void aSignedFailedAttemptIsHandedOnWithRazorpaysDescription() throws Exception {
+    void receiveWhenSignedFailedAttemptShouldRecordWithDescription() throws Exception {
         when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.DUPLICATE);
 
         mockMvc.perform(signed(FAILED))
@@ -89,7 +89,7 @@ class RazorpayWebhookControllerTest {
     }
 
     @Test
-    void otherEventsAndPaymentsWithoutAnOrderAnswer200SoRazorpayStopsSendingThem() throws Exception {
+    void receiveWhenOtherEventOrNoOrderShouldReturn200() throws Exception {
         mockMvc.perform(signed("""
                         {"entity": "event", "event": "order.paid", "payload": {"payment": {"entity": {
                           "id": "pay_DESlfW9H8K9uqM", "amount": 14950, "currency": "INR",
@@ -106,7 +106,7 @@ class RazorpayWebhookControllerTest {
     }
 
     @Test
-    void aMissingOrWrongSignatureAnswers401AndNothingIsHandedOn() throws Exception {
+    void receiveWhenSignatureMissingOrWrongShouldReturn401() throws Exception {
         mockMvc.perform(webhook(CAPTURED).header(RazorpayWebhookController.EVENT_ID_HEADER, EVENT_ID))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_SIGNATURE"));
@@ -120,7 +120,7 @@ class RazorpayWebhookControllerTest {
     }
 
     @Test
-    void aSignedRequestWithoutAnEventIdOrThatIsNotAnEventAnswers400() throws Exception {
+    void receiveWhenNoEventIdOrNotAnEventShouldReturn400() throws Exception {
         mockMvc.perform(webhook(CAPTURED)
                         .header(RazorpayWebhookController.SIGNATURE_HEADER, signature.sign(CAPTURED)))
                 .andExpect(status().isBadRequest())
@@ -141,7 +141,7 @@ class RazorpayWebhookControllerTest {
     }
 
     @Test
-    void aSignedRefundEventIsHandedOnWithOurRefundIdAndRound() throws Exception {
+    void receiveWhenSignedRefundEventShouldRecordWithRefundIdAndRound() throws Exception {
         when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
         String processed = """
                 {"entity": "event", "event": "refund.processed", "contains": ["refund", "payment"],
@@ -164,7 +164,7 @@ class RazorpayWebhookControllerTest {
     }
 
     @Test
-    void aRefundMadeInTheDashboardIsIgnoredAndOneWithoutAnIdAnswers400() throws Exception {
+    void receiveWhenRefundFromDashboardShouldIgnoreAndWhenNoIdShouldReturn400() throws Exception {
         mockMvc.perform(signed("""
                         {"entity": "event", "event": "refund.processed", "payload": {"refund": {"entity": {
                           "id": "rfnd_FP8QHiV938haTz", "amount": 14950, "currency": "INR", "notes": [],

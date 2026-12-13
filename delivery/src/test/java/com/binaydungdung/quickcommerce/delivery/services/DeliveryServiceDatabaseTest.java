@@ -130,7 +130,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void aPackedOrderGoesToTheAvailableRiderWhoHasWaitedLongest() {
+    void assignWhenOrderPackedShouldPickRiderWaitingLongest() {
         AccountId later = riderOnShift();
         clock.moveTo(TestDelivery.NOW.minus(Duration.ofMinutes(30)));
         AccountId earlier = riderOnShift();
@@ -148,7 +148,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void aPackedOrderWaitsWhenNoRiderIsFree() {
+    void assignWhenNoRiderIsFreeShouldLeaveOrderWaiting() {
         AccountId offDuty = rider();
 
         OrderId order = pack();
@@ -159,7 +159,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void pickingUpAndDeliveringMoveTheOrderAndFreeTheRiderForTheNextOne() {
+    void pickUpAndDeliverShouldMoveOrderAndFreeRiderForNextOne() {
         AccountId rider = riderOnShift();
         OrderId first = pack();
         clock.moveBy(Duration.ofMinutes(1));
@@ -184,7 +184,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void aRiderWithNothingWaitingIsAvailableAfterDelivering() {
+    void deliverWhenNothingWaitingShouldMakeRiderAvailable() {
         AccountId rider = riderOnShift();
         OrderId order = pack();
         success(service.pickUp(rider, order));
@@ -197,7 +197,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void pickingUpOrDeliveringTwiceChangesNothing() {
+    void pickUpWhenCalledTwiceShouldChangeNothing() {
         AccountId rider = riderOnShift();
         OrderId order = pack();
 
@@ -213,7 +213,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void aRiderMovesOnlyTheirOwnOrderAndOnlyForward() {
+    void pickUpWhenNotOwnOrderOrBackwardShouldRefuse() {
         AccountId rider = riderOnShift();
         AccountId other = riderOnShift();
         OrderId order = pack();
@@ -236,7 +236,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void anOrderTheOrderingModuleWillNotMoveLeavesTheDeliveryAsItWas() {
+    void pickUpWhenOrderingRefusesMoveShouldLeaveDeliveryAsItWas() {
         AccountId rider = riderOnShift();
         OrderId order = pack();
         when(orders.changeStatusForRider(order, OrderStatus.OUT_FOR_DELIVERY, rider)).thenReturn(Result.failure(
@@ -249,7 +249,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void onlyPackingStartsADeliveryAndOnlyOnce() {
+    void orderStatusChangedShouldStartDeliveryOnlyOnPackedAndOnlyOnce() {
         OrderId order = new OrderId(UUID.randomUUID());
 
         for (OrderStatus status : OrderStatus.values()) {
@@ -268,7 +268,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void theCustomerFollowsTheirOwnOrderAndSeesTheRiderOnlyOnTheWay() {
+    void trackDeliveryShouldShowRiderOnlyOnTheWayToOwnCustomer() {
         AccountId customer = AccountId.newId();
         AccountId stranger = AccountId.newId();
         AccountId rider = rider();
@@ -300,7 +300,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void anOrderNotPackedYetHasNothingToFollow() {
+    void trackDeliveryWhenOrderNotPackedShouldReturnEmpty() {
         AccountId customer = AccountId.newId();
         OrderId order = new OrderId(UUID.randomUUID());
         when(orders.findOrder(customer, order))
@@ -310,7 +310,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void theScheduledRunGivesOutOrdersThatNoChangeCouldSee() {
+    void assignWaitingShouldGiveOutOrdersNoStatusChangeReached() {
         OrderId order = new OrderId(UUID.randomUUID());
         AccountId rider = AccountId.newId();
         Timestamp now = Timestamp.from(TestDelivery.NOW);
@@ -331,7 +331,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void ridersStartingTogetherEachGetAtMostOneOrderAndNoOrderGoesTwice() throws Exception {
+    void assignWhenRidersStartTogetherShouldGiveEachAtMostOneOrder() throws Exception {
         List<OrderId> packed = List.of(pack(), pack(), pack());
         List<AccountId> team = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
@@ -365,7 +365,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void anOrderToAQuietStoreTakesPackingTimeAndTheRideRoundedUpToAMinute() {
+    void estimateWhenStoreIsQuietShouldReturnPackingAndRideRoundedUp() {
         assertThat(estimator.estimate(store, KORAMANGALA))
                 .isEqualTo(new DeliveryEstimate(Duration.ofMinutes(5), false));
         assertThat(estimator.estimate(store, TWO_KM_AWAY))
@@ -373,7 +373,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void openOrdersGoOutInRoundsOfOnePerRiderOnAShift() {
+    void estimateShouldCountRoundsOfOneOrderPerRiderOnShift() {
         riderOnShift();
         riderOnShift();
         pack();
@@ -385,7 +385,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void aStoreIsBusyOnceItsOpenOrdersReachWhatItsRidersCanTake() {
+    void estimateWhenOpenOrdersReachCapacityShouldSayStoreBusy() {
         when(orders.countOpenOrders(store)).thenReturn(9L);
         assertThat(estimator.estimate(store, KORAMANGALA).storeBusy()).isFalse();
 
@@ -400,7 +400,7 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
-    void theServingStoreIsFoundFirstAndALocationNobodyServesHasNoEstimate() {
+    void estimateDeliveryWhenLocationNotServedShouldReturnNoEstimate() {
         Instant opensAt = TestDelivery.NOW.plus(Duration.ofHours(2));
         when(stores.findServingStore(TWO_KM_AWAY))
                 .thenReturn(Result.success(new ServingStore(store, "Koramangala", 2001)))

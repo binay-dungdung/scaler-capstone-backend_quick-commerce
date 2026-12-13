@@ -59,12 +59,12 @@ class SessionStatusCacheTest {
     }
 
     @Test
-    void aSessionNobodyStoredIsUnknown() {
+    void statusWhenNothingStoredShouldReturnUnknown() {
         assertThat(cache.status(sessionId)).isEqualTo(Status.UNKNOWN);
     }
 
     @Test
-    void anActiveSessionIsKeptOnlyForTheActiveTtl() {
+    void rememberActiveShouldKeepOnlyForActiveTtl() {
         cache.rememberActive(sessionId);
 
         assertThat(cache.status(sessionId)).isEqualTo(Status.ACTIVE);
@@ -72,7 +72,7 @@ class SessionStatusCacheTest {
     }
 
     @Test
-    void anEndedSessionIsKeptUntilItsAccessTokensHaveExpired() {
+    void rememberEndedShouldKeepUntilAccessTokensExpire() {
         cache.rememberEnded(sessionId);
 
         assertThat(cache.status(sessionId)).isEqualTo(Status.ENDED);
@@ -80,7 +80,7 @@ class SessionStatusCacheTest {
     }
 
     @Test
-    void endedReplacesActive() {
+    void rememberEndedWhenActiveShouldReplaceIt() {
         cache.rememberActive(sessionId);
         cache.rememberEnded(sessionId);
 
@@ -88,7 +88,7 @@ class SessionStatusCacheTest {
     }
 
     @Test
-    void activeNeverReplacesEnded() {
+    void rememberActiveWhenEndedShouldNotReplaceIt() {
         cache.rememberEnded(sessionId);
         cache.rememberActive(sessionId);
 
@@ -96,14 +96,14 @@ class SessionStatusCacheTest {
     }
 
     @Test
-    void theKeyNamesTheSessionSoItCanBeFoundInRedis() {
+    void keyShouldNameSession() {
         cache.rememberEnded(sessionId);
 
         assertThat(redis.opsForValue().get("identity:session-status:" + sessionId)).isEqualTo("ended");
     }
 
     @Test
-    void afterARedisErrorTheCacheSaysUnknownAndLeavesRedisAloneForThePause() {
+    void statusWhenRedisFailsShouldReturnUnknownAndPause() {
         StringRedisTemplate brokenRedis = mock(StringRedisTemplate.class);
         @SuppressWarnings("unchecked")
         ValueOperations<String, String> values = mock(ValueOperations.class);
@@ -123,7 +123,7 @@ class SessionStatusCacheTest {
     }
 
     @Test
-    void anUnreachableRedisIsUnknownNotAnError() {
+    void statusWhenRedisIsUnreachableShouldReturnUnknown() {
         LettuceConnectionFactory nowhere = new LettuceConnectionFactory("localhost", 1);
         nowhere.afterPropertiesSet();
         nowhere.start();

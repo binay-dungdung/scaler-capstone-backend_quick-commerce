@@ -16,7 +16,7 @@ class OutboxEmailTest {
             new EmailMessage("binay@example.com", "Confirm your email for Quick Commerce", "Open this link");
 
     @Test
-    void aNewEmailIsDueAtOnceAndHasNoAttempts() {
+    void createShouldBeDueAtOnceWithNoAttempts() {
         OutboxEmail email = OutboxEmail.create(MESSAGE, NOW);
 
         assertThat(email.getId()).isNotNull();
@@ -29,7 +29,7 @@ class OutboxEmailTest {
     }
 
     @Test
-    void claimingCountsTheAttemptAndMovesTheNextAttemptPastTheLease() {
+    void claimShouldCountAttemptAndMoveNextAttemptPastLease() {
         OutboxEmail email = OutboxEmail.create(MESSAGE, NOW);
 
         email.claim(NOW.plusSeconds(10), Duration.ofMinutes(5));
@@ -40,7 +40,7 @@ class OutboxEmailTest {
     }
 
     @Test
-    void theRecipientAndSubjectMustFitTheirColumns() {
+    void createWhenRecipientOrSubjectTooLongShouldThrowException() {
         String longAddress = "b".repeat(250) + "@example.com";
         assertThatThrownBy(() -> OutboxEmail.create(new EmailMessage(longAddress, "Subject", "Body"), NOW))
                 .hasMessage("to must be at most 254 characters");

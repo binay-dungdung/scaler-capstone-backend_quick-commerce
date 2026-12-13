@@ -1,12 +1,16 @@
+# Spring settings: database, Redis, SMTP, JPA and Flyway
 spring:
   application:
     name: quick-commerce-server
+  # No default in-memory user; logins go through the identity module
   autoconfigure:
     exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  # PostgreSQL; each module keeps its tables in its own schema
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/quick_commerce}
     username: ${DB_USERNAME:quick_commerce}
     password: ${DB_PASSWORD}
+  # Redis for the session status cache and rate limits; short timeouts so a slow Redis can't hold up requests
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -16,11 +20,13 @@ spring:
         enabled: ${REDIS_SSL:false}
       timeout: 250ms
       connect-timeout: 250ms
+  # SMTP server for emails (used when EMAIL_SENDER=smtp)
   mail:
     host: ${MAIL_HOST:}
     port: ${MAIL_PORT:587}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
+    # TLS and timeouts for SMTP
     properties:
       "[mail.smtp.starttls.enable]": ${MAIL_STARTTLS:true}
       "[mail.smtp.starttls.required]": ${MAIL_STARTTLS:true}
@@ -28,19 +34,23 @@ spring:
       "[mail.smtp.connectiontimeout]": ${MAIL_CONNECT_TIMEOUT_MS:5000}
       "[mail.smtp.timeout]": ${MAIL_READ_TIMEOUT_MS:10000}
       "[mail.smtp.writetimeout]": ${MAIL_WRITE_TIMEOUT_MS:10000}
+  # Entities stay inside services, and Flyway owns the tables (Hibernate only checks them)
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+  # Flyway runs one migration folder per schema, in this order
   flyway:
     schemas: notification,identity,storenetwork,catalog,inventory,cart,ordering,payment,delivery
 
+# Read the client IP from X-Forwarded-For, but only when the request comes through a trusted proxy
 server:
   forward-headers-strategy: native
   tomcat:
     remoteip:
       internal-proxies: ${TRUSTED_PROXIES:127\.0\.0\.1|0:0:0:0:0:0:0:1}
 
+# OpenAPI docs and Swagger UI, off unless API_DOCS_ENABLED=true
 springdoc:
   api-docs:
     enabled: ${API_DOCS_ENABLED:false}
@@ -53,6 +63,7 @@ springdoc:
   default-flat-param-object: true
   writer-with-order-by-keys: true
 
+# Actuator: health and info are public, metrics are for platform admins
 management:
   endpoints:
     web:
@@ -62,41 +73,55 @@ management:
     health:
       probes:
         enabled: true
+  # Mail health is off so an SMTP outage doesn't mark the app as down
   health:
     mail:
       enabled: false
 
+# Inventory: availability bands, expiry of stock holds and cleanup of ended holds
 inventory:
+  # At or below this many units a product shows as "few left"
   few-left-at: 5
+  # How often expired stock holds are released
   reservation-expiry:
     interval: PT30S
     batch-size: 100
+  # How long ended stock holds are kept before they are deleted
   reservation-cleanup:
     interval: PT1H
     keep-for: P7D
     batch-size: 1000
 
+# Cart: carts not touched for this long are deleted
 cart:
   cleanup:
     interval: PT1H
     keep-for: P30D
     batch-size: 1000
 
+# Ordering: checkout holds, checkout cleanup and the alert for orders stuck in CONFIRMED
 ordering:
+  # How long a checkout holds stock before the customer must place the order
   checkout-hold-for: PT10M
+  # How long ended checkouts are kept before they are deleted
   checkout-cleanup:
     interval: PT1H
     keep-for: P1D
     batch-size: 1000
+  # How often to look for confirmed orders the store hasn't started, and when one counts as stuck
   confirmed-backlog:
     check-interval: PT1M
     stuck-after: PT10M
 
+# Payment: time to pay, background jobs, gateways and their failover
 payment:
+  # How long an online order waits for payment
   pay-within: PT10M
+  # How often unpaid payments past their time are expired
   expiry:
     interval: PT30S
     batch-size: 100
+  # Refund sender: retries with growing waits, and checks refunds still processing at the gateway
   refunds:
     interval: PT30S
     batch-size: 50
@@ -104,23 +129,29 @@ payment:
     first-retry-after: PT30S
     max-retry-after: PT1H
     check-every: PT6H
+  # Closes gateway orders that were never paid, and gives up after stop-after
   gateway-order-closing:
     interval: PT30S
     batch-size: 100
     stop-after: PT24H
+  # How long received webhook events are kept for duplicate checks
   gateway-event-cleanup:
     interval: PT1H
     keep-for: P30D
     batch-size: 1000
+  # Gateway for new payments, and gateways to try in order when it is down
   new-payments-gateway: ${PAYMENT_GATEWAY:SIMULATED}
   fallback-gateways: ${PAYMENT_FALLBACK_GATEWAYS:}
+  # A gateway that fails this many times in a row is skipped for open-for
   circuit-breaker:
     failures-to-open: 5
     open-for: PT30S
+  # Simulated gateway for local runs and tests; never a fallback next to live keys
   simulated:
     enabled: ${PAYMENT_SIMULATED_ENABLED:false}
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     webhook-tolerance: PT5M
+  # Razorpay test or live keys
   razorpay:
     enabled: ${RAZORPAY_ENABLED:false}
     base-url: https://api.razorpay.com
@@ -129,6 +160,7 @@ payment:
     webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
     connect-timeout: PT2S
     read-timeout: PT10S
+  # Stripe test or live keys, with a pinned API version
   stripe:
     enabled: ${STRIPE_ENABLED:false}
     base-url: https://api.stripe.com
@@ -140,21 +172,28 @@ payment:
     connect-timeout: PT2S
     read-timeout: PT10S
 
+# Delivery: rider assignment, delivery time estimates and store capacity
 delivery:
+  # How often waiting orders are matched with free riders
   rider-assignment:
     interval: PT15S
+  # Estimate = pack time + round trips for the open orders per rider + distance at rider speed
   estimate:
     pack-time: PT5M
     round-trip: PT20M
     rider-speed-kmph: 15
+  # A store stops taking orders above base-orders + orders-per-rider for each rider on shift
   capacity:
     base-orders: 10
     orders-per-rider: 2
 
+# Notification: emails through the outbox, and SMS
 notification:
+  # Email sender is log (prints to the log) or smtp
   email:
     sender: ${EMAIL_SENDER:log}
     from: ${EMAIL_FROM:}
+    # Outbox job: sends queued emails, retries with growing waits and pauses while SMTP is down
     outbox:
       interval: PT2S
       batch-size: 20
@@ -164,14 +203,17 @@ notification:
       max-retry-after: PT30M
       pause-after-failure: PT30S
       backlog-check-interval: PT30S
+      # How long sent emails are kept before they are deleted
       cleanup:
         interval: PT1H
         keep-for: P7D
         batch-size: 1000
+  # SMS sender is log or twilio; texts are sent on a small background thread pool
   sms:
     sender: ${SMS_SENDER:log}
     threads: 4
     queue-size: 500
+    # Twilio account; set a messaging service SID or a from number
     twilio:
       base-url: https://api.twilio.com
       account-sid: ${TWILIO_ACCOUNT_SID:}
@@ -181,7 +223,9 @@ notification:
       connect-timeout: PT2S
       read-timeout: PT10S
 
+# Identity: tokens, passwords, sessions, sign-up, password reset, SMS codes and rate limits
 identity:
+  # JWT signing keys and token lifetimes; add a second key here to rotate keys
   jwt:
     issuer: https://auth.binaydungdung.dev
     audience: quick-commerce-api
@@ -190,14 +234,17 @@ identity:
         private-key: ${IDENTITY_JWT_PRIVATE_KEY}
     access-token-ttl: PT15M
     refresh-token-ttl: P30D
+  # Work factor for password hashing
   password:
     bcrypt-strength: 12
+  # A new login past this cap ends the least recently used session
   sessions:
     max-active-per-account: 10
     cleanup:
       interval: PT1H
       keep-for: P7D
       batch-size: 1000
+  # Emailed link that finishes sign-up
   registration:
     link-url: ${REGISTRATION_LINK_URL:http://localhost:3000/register/confirm}
     link-valid-for: PT24H
@@ -205,6 +252,7 @@ identity:
       interval: PT1H
       keep-for: P7D
       batch-size: 1000
+  # Emailed link that sets a new password
   password-reset:
     link-url: ${PASSWORD_RESET_LINK_URL:http://localhost:3000/password-reset}
     link-valid-for: PT30M
@@ -212,20 +260,24 @@ identity:
       interval: PT1H
       keep-for: P7D
       batch-size: 1000
+  # One-time SMS codes for login and for adding a mobile number
   otp:
     secret: ${IDENTITY_OTP_SECRET:}
     valid-for: PT5M
     ask-again-after: PT30S
     max-wrong-tries: 5
     max-per-hour: 5
+    # Only these country codes may get SMS codes (guards against SMS pumping)
     country-codes: "+91"
     cleanup:
       interval: PT1H
       keep-for: P1D
       batch-size: 1000
+  # Redis cache of whether a session is still active, checked on every request
   session-cache:
     active-ttl: PT1M
     pause-after-failure: PT5S
+  # Request limits per IP address and per email or mobile number
   rate-limit:
     login-per-ip:
       requests: 30
@@ -266,4 +318,5 @@ identity:
     check-code-per-number:
       requests: 10
       period: PT15M
+    # After a Redis error, requests are let through without limits for this long
     pause-after-failure: PT5S

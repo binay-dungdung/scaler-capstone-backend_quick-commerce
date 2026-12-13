@@ -36,7 +36,7 @@ class CartApiTest extends ServerTestBase {
     private MockMvc mockMvc;
 
     @Test
-    void aCustomerFillsTheCartAndSeesWhatTheStoreHas() throws Exception {
+    void setItemQuantityShouldFillCartAndShowStoreAvailability() throws Exception {
         RequestPostProcessor binay = newCustomer();
         String store = addStore();
         String milk = addProduct("Toned Milk", "28", 5);
@@ -70,7 +70,7 @@ class CartApiTest extends ServerTestBase {
     }
 
     @Test
-    void aCustomerSeesOnlyTheirOwnCart() throws Exception {
+    void getCartShouldShowOnlyCallersCart() throws Exception {
         RequestPostProcessor binay = newCustomer();
         String store = addStore();
         String milk = addProduct("Curd", "35", 5);
@@ -84,7 +84,7 @@ class CartApiTest extends ServerTestBase {
     }
 
     @Test
-    void theCartMovesToAnotherStoreWithItsItems() throws Exception {
+    void setItemQuantityWhenAnotherStoreShouldMoveCartWithItems() throws Exception {
         RequestPostProcessor binay = newCustomer();
         String firstStore = addStore();
         String secondStore = addStore();
@@ -104,7 +104,7 @@ class CartApiTest extends ServerTestBase {
     }
 
     @Test
-    void unknownStoresAndProductsAndTooManyUnitsAreRefused() throws Exception {
+    void setItemQuantityWhenStoreOrProductUnknownOrTooManyShouldRefuse() throws Exception {
         RequestPostProcessor binay = newCustomer();
         String store = addStore();
         String milk = addProduct("Butter", "56", 2);
@@ -128,7 +128,7 @@ class CartApiTest extends ServerTestBase {
     }
 
     @Test
-    void itemsCanBeRemovedAndTheCartEmptied() throws Exception {
+    void removeItemAndEmptyCartShouldRemoveItems() throws Exception {
         RequestPostProcessor binay = newCustomer();
         String store = addStore();
         String milk = addProduct("Ghee", "650", 2);
@@ -151,7 +151,7 @@ class CartApiTest extends ServerTestBase {
     }
 
     @Test
-    void theCartIsForCustomersOnly() throws Exception {
+    void cartWhenCallerIsNotCustomerShouldReturn403() throws Exception {
         String product = UUID.randomUUID().toString();
         String store = UUID.randomUUID().toString();
 

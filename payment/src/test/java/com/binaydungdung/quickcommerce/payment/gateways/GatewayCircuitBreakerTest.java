@@ -25,7 +25,7 @@ class GatewayCircuitBreakerTest {
     private final AtomicInteger calls = new AtomicInteger();
 
     @Test
-    void aWorkingGatewayIsAlwaysCalledAndItsAnswerPassedOn() {
+    void callWhenGatewayWorksShouldCallItAndPassAnswerOn() {
         assertThat(breaker.call(this::answer)).isEqualTo("answer 1");
         assertThat(breaker.call(this::answer)).isEqualTo("answer 2");
 
@@ -34,7 +34,7 @@ class GatewayCircuitBreakerTest {
     }
 
     @Test
-    void afterThreeFailuresInARowTheGatewayIsNotCalledForThirtySeconds() {
+    void callWhenThreeFailuresInARowShouldRefuseForThirtySeconds() {
         failTimes(3);
 
         assertThat(breaker.refusesCalls()).isTrue();
@@ -48,7 +48,7 @@ class GatewayCircuitBreakerTest {
     }
 
     @Test
-    void aSuccessBetweenFailuresStartsTheCountAgain() {
+    void callWhenSuccessBetweenFailuresShouldRestartCount() {
         failTimes(2);
         breaker.call(this::answer);
         failTimes(2);
@@ -58,7 +58,7 @@ class GatewayCircuitBreakerTest {
     }
 
     @Test
-    void afterThirtySecondsOneTrialCallThatWorksClosesTheCircuit() {
+    void callWhenTrialAfterThirtySecondsWorksShouldClose() {
         failTimes(3);
         clock.moveBy(Duration.ofSeconds(30));
 
@@ -70,7 +70,7 @@ class GatewayCircuitBreakerTest {
     }
 
     @Test
-    void aTrialCallThatFailsKeepsTheCircuitOpenForAnotherThirtySeconds() {
+    void callWhenTrialFailsShouldStayOpenAnotherThirtySeconds() {
         failTimes(3);
         clock.moveBy(Duration.ofSeconds(30));
 
@@ -84,7 +84,7 @@ class GatewayCircuitBreakerTest {
     }
 
     @Test
-    void whileTheTrialCallRunsEveryOtherCallIsRefused() throws Exception {
+    void callWhenTrialIsRunningShouldRefuseOtherCalls() throws Exception {
         failTimes(3);
         clock.moveBy(Duration.ofSeconds(30));
         CountDownLatch trialStarted = new CountDownLatch(1);
@@ -110,7 +110,7 @@ class GatewayCircuitBreakerTest {
     }
 
     @Test
-    void anyExceptionCountsAsAFailureAndIsPassedOn() {
+    void callWhenAnyExceptionShouldCountFailureAndRethrow() {
         for (int i = 0; i < 3; i++) {
             assertThatThrownBy(() -> breaker.call(() -> {
                 throw new IllegalStateException("an answer we cannot read");
@@ -121,7 +121,7 @@ class GatewayCircuitBreakerTest {
     }
 
     @Test
-    void nonsenseSettingsAreRefused() {
+    void createWhenSettingsAreInvalidShouldThrowException() {
         assertThatThrownBy(() -> new GatewayCircuitBreaker(GatewayName.STRIPE, 0, Duration.ofSeconds(30), clock))
                 .hasMessageContaining("failuresToOpen");
         assertThatThrownBy(() -> new GatewayCircuitBreaker(GatewayName.STRIPE, 3, Duration.ZERO, clock))

@@ -33,7 +33,7 @@ class BackgroundSmsSenderTest {
     }
 
     @Test
-    void anSmsIsSentOnlyOnceTheTransactionCommits() {
+    void sendAfterCommitShouldSendOnlyAfterCommit() {
         RecordingSmsSender recorder = new RecordingSmsSender();
         BackgroundSmsSender sms = new BackgroundSmsSender(recorder, executor, meters);
         TransactionSynchronizationManager.initSynchronization();
@@ -47,7 +47,7 @@ class BackgroundSmsSenderTest {
     }
 
     @Test
-    void aRolledBackTransactionSendsNothing() {
+    void sendAfterCommitWhenRolledBackShouldSendNothing() {
         RecordingSmsSender recorder = new RecordingSmsSender();
         BackgroundSmsSender sms = new BackgroundSmsSender(recorder, executor, meters);
         TransactionSynchronizationManager.initSynchronization();
@@ -60,7 +60,7 @@ class BackgroundSmsSenderTest {
     }
 
     @Test
-    void refusedAndFailedSmsAreCountedApart() throws Exception {
+    void sendAfterCommitShouldCountRefusedAndFailedApart() throws Exception {
         CountDownLatch done = new CountDownLatch(2);
         BackgroundSmsSender sms = new BackgroundSmsSender(message -> {
             done.countDown();
@@ -79,7 +79,7 @@ class BackgroundSmsSenderTest {
     }
 
     @Test
-    void anSmsBeyondAFullQueueIsDroppedAndCounted() throws Exception {
+    void sendAfterCommitWhenQueueIsFullShouldDropAndCount() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch started = new CountDownLatch(1);
         BackgroundSmsSender sms = new BackgroundSmsSender(message -> {

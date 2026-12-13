@@ -32,7 +32,7 @@ class StoreApiTest extends ServerTestBase {
     private MockMvc mockMvc;
 
     @Test
-    void anAdminAddsAStoreThatThenServesItsAreaToAnyone() throws Exception {
+    void addDarkStoreShouldServeItsAreaToAnyone() throws Exception {
         MvcResult added = mockMvc.perform(addStore("Jayanagar", 12.9250, 77.5938).with(PLATFORM_ADMIN))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists(HttpHeaders.LOCATION))
@@ -53,7 +53,7 @@ class StoreApiTest extends ServerTestBase {
     }
 
     @Test
-    void aLocationNoStoreCoversIsNotServiceable() throws Exception {
+    void findServingStoreWhenNoStoreCoversShouldReturnNotServiceable() throws Exception {
         mockMvc.perform(get("/api/v1/stores/serving").param("latitude", "-33.8688").param("longitude", "151.2093"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.serviceable").value(false))
@@ -61,7 +61,7 @@ class StoreApiTest extends ServerTestBase {
     }
 
     @Test
-    void adminPathsNeedAPlatformAdmin() throws Exception {
+    void adminStoreEndpointsWhenNotPlatformAdminShouldReturn403() throws Exception {
         mockMvc.perform(addStore("Hebbal", 13.0358, 77.5970))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
@@ -78,7 +78,7 @@ class StoreApiTest extends ServerTestBase {
     }
 
     @Test
-    void anUnknownStoreIs404() throws Exception {
+    void getDarkStoreWhenUnknownShouldReturn404() throws Exception {
         mockMvc.perform(get("/api/v1/admin/stores/8a0f6f43-4b8e-4f0e-9a52-3f1d0c6d2b11").with(PLATFORM_ADMIN))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -86,7 +86,7 @@ class StoreApiTest extends ServerTestBase {
     }
 
     @Test
-    void invalidStoreFieldsAreListedWithTheirOwnMessages() throws Exception {
+    void addDarkStoreWhenFieldsAreInvalidShouldListMessages() throws Exception {
         mockMvc.perform(post("/api/v1/admin/stores").with(PLATFORM_ADMIN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(storeJson("Whitefield", 12.9698, 77.7500)
@@ -100,7 +100,7 @@ class StoreApiTest extends ServerTestBase {
     }
 
     @Test
-    void anUnknownTimeZoneIsAMalformedRequest() throws Exception {
+    void addDarkStoreWhenTimeZoneIsUnknownShouldReturnMalformedRequest() throws Exception {
         mockMvc.perform(post("/api/v1/admin/stores").with(PLATFORM_ADMIN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(storeJson("Whitefield", 12.9698, 77.7500).replace("Asia/Kolkata", "Asia/Nowhere")))
@@ -109,7 +109,7 @@ class StoreApiTest extends ServerTestBase {
     }
 
     @Test
-    void aCoordinateThatIsNotANumberIsRejectedWithoutEchoingIt() throws Exception {
+    void findServingStoreWhenCoordinateNotNumberShouldRefuseWithoutEchoingIt() throws Exception {
         mockMvc.perform(get("/api/v1/stores/serving").param("latitude", "abc").param("longitude", "77.5938"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))

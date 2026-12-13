@@ -21,7 +21,7 @@ class SimulatedWebhookSignatureTest {
             new SimulatedWebhookSignature(WEBHOOK_SECRET, Duration.ofMinutes(5), clock);
 
     @Test
-    void aBodySignedWithOurSecretJustNowIsValid() {
+    void isValidWhenSignedJustNowShouldReturnTrue() {
         String sent = signature.sign(NOW, BODY);
 
         assertThat(sent).hasSize(64).matches("[0-9a-f]+");
@@ -30,7 +30,7 @@ class SimulatedWebhookSignatureTest {
     }
 
     @Test
-    void aChangedBodyAnotherTimestampOrAnotherSecretIsRefused() {
+    void isValidWhenBodyTimestampOrSecretChangedShouldReturnFalse() {
         String sent = signature.sign(NOW, BODY);
         SimulatedWebhookSignature someoneElse =
                 new SimulatedWebhookSignature("another-secret-of-at-least-32-characters", Duration.ofMinutes(5), clock);
@@ -41,7 +41,7 @@ class SimulatedWebhookSignatureTest {
     }
 
     @Test
-    void aRequestRecordedEarlierCannotBeSentAgainLater() {
+    void isValidWhenTimestampIsOldShouldReturnFalse() {
         String sent = signature.sign(NOW, BODY);
 
         clock.moveBy(Duration.ofMinutes(5));
@@ -51,7 +51,7 @@ class SimulatedWebhookSignatureTest {
     }
 
     @Test
-    void aTimestampFarAheadOfOurClockIsRefused() {
+    void isValidWhenTimestampFarAheadShouldReturnFalse() {
         Instant ahead = NOW.plus(Duration.ofMinutes(6));
 
         assertThat(signature.isValid(String.valueOf(ahead.getEpochSecond()), signature.sign(ahead, BODY), BODY))
@@ -59,7 +59,7 @@ class SimulatedWebhookSignatureTest {
     }
 
     @Test
-    void missingOrMalformedHeadersAreRefused() {
+    void isValidWhenHeadersMissingOrMalformedShouldReturnFalse() {
         String sent = signature.sign(NOW, BODY);
 
         assertThat(signature.isValid(null, sent, BODY)).isFalse();

@@ -36,7 +36,7 @@ class JwtTokenIssuerTest {
             new JwtTokenIssuer(PROPERTIES, TestKeys.onlyKey("2026-11-key-1", TestKeys.RSA_2048, CLOCK), CLOCK);
 
     @Test
-    void accessTokenIsSignedWithRs256AndNamesItsKey() {
+    void issueAccessTokenShouldSignWithRs256AndNameKey() {
         Jws<Claims> jws = parse(issuer.issueAccessToken(account(), SessionId.newId()).token());
 
         assertThat(jws.getHeader().getAlgorithm()).isEqualTo("RS256");
@@ -44,7 +44,7 @@ class JwtTokenIssuerTest {
     }
 
     @Test
-    void afterTheSwitchNewTokensAreSignedWithTheNextKey() {
+    void issueAccessTokenWhenNextKeyStartedShouldSignWithIt() {
         KeyPair nextPair = TestKeys.generate(2048);
         MovableClock clock = new MovableClock(NOW);
         JwtSigningKeys keys = new JwtSigningKeys(List.of(
@@ -64,7 +64,7 @@ class JwtTokenIssuerTest {
     }
 
     @Test
-    void accessTokenCarriesIssuerAudienceSubjectSessionAndRoles() {
+    void issueAccessTokenShouldCarryIssuerAudienceSubjectSessionAndRoles() {
         Account account = account();
         SessionId sessionId = SessionId.newId();
 
@@ -79,7 +79,7 @@ class JwtTokenIssuerTest {
     }
 
     @Test
-    void accessTokenTimesComeFromTheInjectedClock() {
+    void issueAccessTokenShouldTakeTimesFromClock() {
         IssuedAccessToken issued = issuer.issueAccessToken(account(), SessionId.newId());
 
         Claims claims = Jwts.parser().verifyWith(TestKeys.RSA_2048.getPublic())
@@ -92,7 +92,7 @@ class JwtTokenIssuerTest {
     }
 
     @Test
-    void accessTokenIsRejectedByAnotherPublicKey() {
+    void issueAccessTokenWhenCheckedWithAnotherKeyShouldBeRejected() {
         String token = issuer.issueAccessToken(account(), SessionId.newId()).token();
 
         assertThatThrownBy(() -> Jwts.parser().verifyWith(TestKeys.generate(2048).getPublic())
@@ -101,7 +101,7 @@ class JwtTokenIssuerTest {
     }
 
     @Test
-    void refreshTokensAreRandomAndUrlSafe() {
+    void newRefreshTokenShouldBeRandomAndUrlSafe() {
         String first = issuer.newRefreshToken();
         String second = issuer.newRefreshToken();
 
@@ -109,7 +109,7 @@ class JwtTokenIssuerTest {
     }
 
     @Test
-    void refreshTokenHashIsStableSha256Hex() {
+    void hashRefreshTokenShouldReturnStableSha256Hex() {
         String hash = issuer.hashRefreshToken("raw-token");
 
         assertThat(hash).isEqualTo(issuer.hashRefreshToken("raw-token")).hasSize(64).matches("[0-9a-f]+");

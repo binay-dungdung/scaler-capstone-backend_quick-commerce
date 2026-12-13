@@ -58,7 +58,7 @@ class EndedReservationCleanupTest {
     }
 
     @Test
-    void reservationsThatEndedMoreThanAWeekAgoAreDeletedWithTheirItems() {
+    void deleteOldWhenEndedOverAWeekAgoShouldDeleteWithItems() {
         UUID picked = addReservation("PICKED", NOW.minus(Duration.ofDays(8)));
         addReservation("RELEASED", NOW.minus(Duration.ofDays(9)));
         addReservation("EXPIRED", NOW.minus(Duration.ofDays(7)).minusSeconds(1));

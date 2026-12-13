@@ -52,7 +52,7 @@ class RiderControllerTest {
     private RiderService riderService;
 
     @Test
-    void theRiderSeesTheirStoreAndStatus() throws Exception {
+    void getRiderShouldReturnStoreAndStatus() throws Exception {
         when(riderService.findRider(BINAY)).thenReturn(Optional.of(rider(RiderStatus.OFF_DUTY)));
 
         mockMvc.perform(get("/api/v1/riders/me").principal(CALLER))
@@ -64,7 +64,7 @@ class RiderControllerTest {
     }
 
     @Test
-    void startingAndEndingAShiftAnswerWithTheNewStatus() throws Exception {
+    void startAndEndShiftShouldReturnNewStatus() throws Exception {
         when(riderService.startShift(BINAY)).thenReturn(Optional.of(rider(RiderStatus.AVAILABLE)));
         when(riderService.endShift(BINAY)).thenReturn(Result.success(rider(RiderStatus.OFF_DUTY)));
 
@@ -78,7 +78,7 @@ class RiderControllerTest {
     }
 
     @Test
-    void aRiderWhoIsNotAtAStoreGets404() throws Exception {
+    void riderEndpointsWhenRiderNotAtStoreShouldReturn404() throws Exception {
         when(riderService.findRider(BINAY)).thenReturn(Optional.empty());
         when(riderService.startShift(BINAY)).thenReturn(Optional.empty());
         when(riderService.endShift(BINAY)).thenReturn(Result.failure(new EndShiftFailure.NotARider(BINAY)));
@@ -96,7 +96,7 @@ class RiderControllerTest {
     }
 
     @Test
-    void aRiderCarryingAnOrderCannotEndTheShift() throws Exception {
+    void endShiftWhenRiderCarriesOrderShouldReturn409() throws Exception {
         when(riderService.endShift(BINAY)).thenReturn(Result.failure(new EndShiftFailure.OnDelivery(BINAY)));
 
         mockMvc.perform(post("/api/v1/riders/me/shift/end").principal(CALLER))
@@ -105,7 +105,7 @@ class RiderControllerTest {
     }
 
     @Test
-    void theLocationIsKeptOrTheCallerIsNotARider() throws Exception {
+    void recordLocationShouldKeepLocationOrSayCallerIsNotRider() throws Exception {
         when(riderService.recordLocation(BINAY, new GeoPoint(12.9352, 77.6245))).thenReturn(true);
 
         location("{\"latitude\": 12.9352, \"longitude\": 77.6245}").andExpect(status().isNoContent());
@@ -117,7 +117,7 @@ class RiderControllerTest {
     }
 
     @Test
-    void anInvalidLocationIs400() throws Exception {
+    void recordLocationWhenLocationIsInvalidShouldReturn400() throws Exception {
         location("{\"latitude\": 91, \"longitude\": 77.6}").andExpect(status().isBadRequest());
         location("{\"latitude\": 12.9, \"longitude\": -181}").andExpect(status().isBadRequest());
         location("{\"latitude\": 12.9}").andExpect(status().isBadRequest());

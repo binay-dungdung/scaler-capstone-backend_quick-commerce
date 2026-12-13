@@ -63,7 +63,7 @@ class StoreNetworkServiceDatabaseTest {
     }
 
     @Test
-    void anAddedStoreCanBeReadBack() {
+    void addDarkStoreShouldBeReadableBack() {
         DarkStoreDetails added = add("Koramangala", KORAMANGALA, 3000, everyDay("06:00", "02:00"));
 
         DarkStoreDetails found = service.findDarkStore(added.id()).orElseThrow();
@@ -75,7 +75,7 @@ class StoreNetworkServiceDatabaseTest {
     }
 
     @Test
-    void anOpenStoreThatCoversTheLocationServesIt() {
+    void findServingStoreWhenOpenStoreCoversShouldReturnIt() {
         DarkStoreDetails store = add("Koramangala", KORAMANGALA, 3000, everyDay("06:00", "23:00"));
 
         assertThat(service.findServingStore(north(KORAMANGALA, 1200)))
@@ -83,7 +83,7 @@ class StoreNetworkServiceDatabaseTest {
     }
 
     @Test
-    void aLocationOutsideEveryServiceRadiusIsNotServiceable() {
+    void findServingStoreWhenOutsideEveryRadiusShouldReturnNotServiceable() {
         add("Koramangala", KORAMANGALA, 3000, everyDay("06:00", "23:00"));
 
         assertThat(service.findServingStore(north(KORAMANGALA, 3100)))
@@ -93,7 +93,7 @@ class StoreNetworkServiceDatabaseTest {
     }
 
     @Test
-    void whenTwoOpenStoresCoverTheLocationTheNearestServes() {
+    void findServingStoreWhenTwoOpenStoresCoverShouldReturnNearest() {
         GeoPoint between = north(KORAMANGALA, 1500);
         add("Far", north(KORAMANGALA, 4000), 5000, everyDay("06:00", "23:00"));
         DarkStoreDetails near = add("Near", KORAMANGALA, 5000, everyDay("06:00", "23:00"));
@@ -103,7 +103,7 @@ class StoreNetworkServiceDatabaseTest {
     }
 
     @Test
-    void whenTheNearestStoreIsClosedTheNextNearestOpenOneServes() {
+    void findServingStoreWhenNearestClosedShouldReturnNextNearestOpen() {
         GeoPoint between = north(KORAMANGALA, 1500);
         add("Near", KORAMANGALA, 5000, everyDay("18:00", "23:00"));
         DarkStoreDetails far = add("Far", north(KORAMANGALA, 4000), 5000, everyDay("06:00", "23:00"));
@@ -113,7 +113,7 @@ class StoreNetworkServiceDatabaseTest {
     }
 
     @Test
-    void whenEveryCoveringStoreIsClosedTheOneThatOpensFirstIsNamed() {
+    void findServingStoreWhenAllClosedShouldNameFirstToOpen() {
         GeoPoint between = north(KORAMANGALA, 1500);
         add("Near", KORAMANGALA, 5000, everyDay("18:00", "23:00"));
         DarkStoreDetails far = add("Far", north(KORAMANGALA, 4000), 5000, everyDay("12:00", "23:00"));
@@ -123,7 +123,7 @@ class StoreNetworkServiceDatabaseTest {
     }
 
     @Test
-    void anInactiveStoreDoesNotServeEvenWhenItIsOpenAndCovers() {
+    void findServingStoreWhenStoreInactiveShouldNotReturnIt() {
         DarkStoreDetails store = add("Koramangala", KORAMANGALA, 3000, everyDay("06:00", "23:00"));
         jdbc.update("UPDATE storenetwork.dark_stores SET status = 'INACTIVE' WHERE id = ?", store.id().value());
 
@@ -132,7 +132,7 @@ class StoreNetworkServiceDatabaseTest {
     }
 
     @Test
-    void storesFarApartServeOnlyTheirOwnAreas() {
+    void findServingStoreWhenStoresFarApartShouldServeOwnAreasOnly() {
         DarkStoreDetails koramangala = add("Koramangala", KORAMANGALA, 3000, everyDay("06:00", "23:00"));
         DarkStoreDetails indiranagar = add("Indiranagar", INDIRANAGAR, 3000, everyDay("06:00", "23:00"));
 

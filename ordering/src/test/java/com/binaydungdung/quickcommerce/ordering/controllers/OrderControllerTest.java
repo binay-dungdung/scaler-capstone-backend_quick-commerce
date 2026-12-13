@@ -108,7 +108,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void aNewOrderAnswers201WithItsAddressAndTheSameCheckoutAgainAnswers200() throws Exception {
+    void placeOrderShouldReturn201AndWhenSameCheckoutAgainShouldReturn200() throws Exception {
         when(orderService.placeOrder(any()))
                 .thenReturn(Result.success(new PlacedOrder(ORDER, true)))
                 .thenReturn(Result.success(new PlacedOrder(ORDER, false)));
@@ -138,7 +138,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void anOnlineOrderComesWithWhatTheAppNeedsToOpenTheGatewaysCheckoutScreen() throws Exception {
+    void placeOrderWhenOnlineShouldReturnGatewayCheckoutDetails() throws Exception {
         when(orderService.placeOrder(any())).thenReturn(Result.success(new PlacedOrder(ONLINE_ORDER, true)));
 
         mockMvc.perform(post("/api/v1/orders").principal(CALLER)
@@ -166,7 +166,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void aStripePaymentGivesTheCustomerItsPublishableKeyAndClientSecretButNeverTheStore() throws Exception {
+    void getOrderWhenStripeShouldGiveCustomerKeyAndClientSecretButNeverStore() throws Exception {
         String clientSecret = "pi_3MtwBwLkdIwHu7ix28a3tqPa_secret_YrKJUKribcBjcG8HVhfZluoGH";
         PaymentDetails atStripe = new PaymentDetails(PAYMENT.id(), ONLINE_ID.value(), BINAY, rupees("54"),
                 PaymentStatus.PENDING, GatewayName.STRIPE, "pi_3MtwBwLkdIwHu7ix28a3tqPa", null, 0, null, PLACED_AT,
@@ -203,7 +203,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void aCancelledPaidOrderShowsItsRefundWithoutTheGatewaysDetails() throws Exception {
+    void cancelOrderWhenPaidShouldShowRefundWithoutGatewayDetails() throws Exception {
         Instant cancelledAt = PLACED_AT.plusSeconds(300);
         RefundDetails refund = new RefundDetails(new RefundId(UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e")),
                 PAYMENT.id(), ONLINE_ID.value(), rupees("54"), RefundReason.ORDER_CANCELLED, RefundStatus.PROCESSING,
@@ -235,7 +235,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void startingAnOrdersPaymentAnswersWithTheOrderOrSaysWhyItCannot() throws Exception {
+    void startPaymentShouldReturnOrderOrSayWhyNot() throws Exception {
         when(orderService.startPayment(BINAY, ONLINE_ID))
                 .thenReturn(Result.success(ONLINE_ORDER))
                 .thenReturn(Result.failure(new OrderPaymentFailure.OrderNotFound(ONLINE_ID)))
@@ -260,7 +260,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void aCheckoutThatCannotBeOrderedSaysWhy() throws Exception {
+    void placeOrderWhenRefusedShouldSayWhy() throws Exception {
         when(orderService.placeOrder(any()))
                 .thenReturn(Result.failure(new PlaceOrderFailure.CheckoutNotFound(CHECKOUT)))
                 .thenReturn(Result.failure(new PlaceOrderFailure.CheckoutExpired(CHECKOUT)))
@@ -275,7 +275,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void aCustomerReadsTheirOrdersAndAMissingOneIs404() throws Exception {
+    void listOrdersAndGetOrderShouldReturnOrdersAndWhenMissingShouldReturn404() throws Exception {
         when(orderService.listOrders(BINAY, new Paging(1, 5))).thenReturn(new OrderPage(List.of(ORDER), 1, 5, true));
         when(orderService.findOrder(eq(BINAY), any())).thenReturn(Optional.empty());
 
@@ -292,7 +292,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void cancellingAfterPickingStartedIsAConflictWithTheOrdersStatus() throws Exception {
+    void cancelOrderWhenPickingStartedShouldReturn409WithStatus() throws Exception {
         when(orderService.cancelOrder(BINAY, ORDER.id())).thenReturn(Result.failure(
                 new OrderChangeFailure.NotAllowed(ORDER.id(), OrderStatus.PICKING, OrderStatus.CANCELLED)));
 
@@ -303,7 +303,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void aStoreListsItsOrdersByStatusAndMovesThem() throws Exception {
+    void listStoreOrdersAndChangeStatusShouldListByStatusAndMoveOrders() throws Exception {
         when(orderService.listStoreOrders(STORE, OrderStatus.CONFIRMED, new Paging(0, 20)))
                 .thenReturn(new OrderPage(List.of(ORDER), 0, 20, false));
         when(orderService.changeStatus(ORDER.id(), OrderStatus.PICKING, OPERATOR)).thenReturn(Result.success(ORDER));
@@ -323,7 +323,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void theStoreSeesWhichAccountChangedTheStatusAndTheCustomerOnlyWhoChangedIt() throws Exception {
+    void getOrderShouldShowStaffAccountToStoreButOnlySourceToCustomer() throws Exception {
         Instant pickedAt = PLACED_AT.plusSeconds(120);
         OrderDetails picking = new OrderDetails(ORDER.id(), STORE, OrderStatus.PICKING, ORDER.items(), rupees("54"),
                 PaymentMethod.CASH_ON_DELIVERY, HOME, PLACED_AT, ORDER.promisedBy(),
@@ -361,7 +361,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void anOperatorWhoDoesNotRunTheStoreCannotSeeOrMoveItsOrders() throws Exception {
+    void storeOrdersWhenOperatorDoesNotRunStoreShouldReturn403() throws Exception {
         when(storeOperators.runsStore(new StoreStaff(OPERATOR, false), STORE)).thenReturn(false);
 
         mockMvc.perform(get("/api/v1/admin/orders").principal(STORE_CALLER).param("storeId", STORE.value().toString())
@@ -377,7 +377,7 @@ class OrderControllerTest {
     }
 
     @Test
-    void movingAnOrderThatDoesNotExistIs404() throws Exception {
+    void changeStatusWhenOrderIsUnknownShouldReturn404() throws Exception {
         when(orderService.findOrderStore(ORDER.id())).thenReturn(Optional.empty());
 
         mockMvc.perform(changeStatus("PICKING"))

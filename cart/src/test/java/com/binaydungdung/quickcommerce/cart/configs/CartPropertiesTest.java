@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CartPropertiesTest {
 
     @Test
-    void cartsAreKeptThirtyDaysAndCleanedUpHourlyByDefault() {
+    void createWhenUnsetShouldKeepCartsThirtyDaysAndCleanUpHourly() {
         CartProperties.Cleanup cleanup = new CartProperties(null).cleanup();
 
         assertThat(cleanup.interval()).isEqualTo(Duration.ofHours(1));
@@ -19,7 +19,7 @@ class CartPropertiesTest {
     }
 
     @Test
-    void nonsenseValuesStopTheAppFromStarting() {
+    void createWhenValuesAreInvalidShouldThrowException() {
         assertThatThrownBy(() -> new CartProperties.Cleanup(Duration.ZERO, null, null))
                 .hasMessageContaining("cart.cleanup.interval");
         assertThatThrownBy(() -> new CartProperties.Cleanup(null, Duration.ofHours(23), null))

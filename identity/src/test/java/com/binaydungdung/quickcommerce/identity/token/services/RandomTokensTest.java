@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RandomTokensTest {
 
     @Test
-    void aNewTokenIs32RandomBytesThatFitInALink() {
+    void newTokenShouldBe32RandomBytesSafeForLinks() {
         String token = RandomTokens.newToken();
 
         assertThat(token).hasSize(43).matches("[A-Za-z0-9_-]+");
@@ -15,7 +15,7 @@ class RandomTokensTest {
     }
 
     @Test
-    void theHashIsSha256AsLowercaseHex() {
+    void hashShouldReturnSha256AsLowercaseHex() {
         assertThat(RandomTokens.hash("abc"))
                 .isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }

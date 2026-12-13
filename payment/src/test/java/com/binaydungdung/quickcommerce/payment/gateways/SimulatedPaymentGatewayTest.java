@@ -16,7 +16,7 @@ class SimulatedPaymentGatewayTest {
     private final SimulatedPaymentGateway gateway = new SimulatedPaymentGateway();
 
     @Test
-    void anOrderIsCapturedOnlyOnceItIsPaidAndPayingAgainChangesNothing() {
+    void findCapturedPaymentShouldReturnPaymentOnlyAfterPayAndOnce() {
         GatewayOrder order = gateway.createOrder(new PaymentId(UUID.randomUUID()), rupees("99"));
         GatewayOrder other = gateway.createOrder(new PaymentId(UUID.randomUUID()), rupees("45"));
         assertThat(gateway.name()).isEqualTo(GatewayName.SIMULATED);
@@ -32,7 +32,7 @@ class SimulatedPaymentGatewayTest {
     }
 
     @Test
-    void thePaymentsFirstOrderIsFoundByItsPaymentId() {
+    void findOrderShouldReturnFirstOrderOfPayment() {
         PaymentId paymentId = new PaymentId(UUID.randomUUID());
         assertThat(gateway.findOrder(paymentId)).isEmpty();
 
@@ -43,7 +43,7 @@ class SimulatedPaymentGatewayTest {
     }
 
     @Test
-    void aClosedOrderCanNoLongerBePaidButAPaidOneStaysPaid() {
+    void closeOrderShouldStopPayingButKeepPaidOrderPaid() {
         GatewayOrder closed = gateway.createOrder(new PaymentId(UUID.randomUUID()), rupees("99"));
         GatewayOrder paid = gateway.createOrder(new PaymentId(UUID.randomUUID()), rupees("45"));
         CapturedPayment captured = gateway.pay(paid.id());
@@ -60,12 +60,12 @@ class SimulatedPaymentGatewayTest {
     }
 
     @Test
-    void anUnknownOrderCannotBePaid() {
+    void payWhenOrderIsUnknownShouldThrowException() {
         assertThatThrownBy(() -> gateway.pay("sim_order_unknown")).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void aRefundIsTakenOncePerRoundAndEndsWhenTheTestSaysSo() {
+    void refundShouldTakeOncePerRoundAndEndOnFinish() {
         RefundReference first = new RefundReference(new RefundId(UUID.randomUUID()), 1);
 
         GatewayRefund taken = gateway.refund("sim_pay_1", rupees("99"), first);
@@ -85,7 +85,7 @@ class SimulatedPaymentGatewayTest {
     }
 
     @Test
-    void anUnknownRefundCannotBeReadOrEnded() {
+    void findRefundAndFinishRefundWhenUnknownShouldFail() {
         assertThatThrownBy(() -> gateway.findRefund("sim_refund_unknown"))
                 .isInstanceOf(GatewayUnavailableException.class);
         assertThatThrownBy(() -> gateway.finishRefund("sim_refund_unknown", null))

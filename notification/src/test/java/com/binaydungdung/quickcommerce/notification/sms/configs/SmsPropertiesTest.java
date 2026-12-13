@@ -14,7 +14,7 @@ public class SmsPropertiesTest {
     public static final String MESSAGING_SERVICE_SID = "MG" + "fedcba9876543210".repeat(2);
 
     @Test
-    void smsAreLoggedByDefault() {
+    void createWhenUnsetShouldLogSms() {
         SmsProperties properties = new SmsProperties(null, null, null, null);
 
         assertThat(properties.sender()).isEqualTo(SmsProperties.Sender.LOG);
@@ -26,7 +26,7 @@ public class SmsPropertiesTest {
     }
 
     @Test
-    void twilioWithAMessagingServiceOrAFromNumberStarts() {
+    void createWhenTwilioHasMessagingServiceOrFromNumberShouldSucceed() {
         new SmsProperties(SmsProperties.Sender.TWILIO, null, null,
                 twilio(ACCOUNT_SID, "auth-token", MESSAGING_SERVICE_SID, null));
         new SmsProperties(SmsProperties.Sender.TWILIO, null, null,
@@ -34,7 +34,7 @@ public class SmsPropertiesTest {
     }
 
     @Test
-    void twilioWithoutItsSettingsStopsTheApp() {
+    void createWhenTwilioSettingsMissingShouldThrowException() {
         assertThatThrownBy(() -> twilioSender(twilio(null, "auth-token", MESSAGING_SERVICE_SID, null)))
                 .hasMessage("notification.sms.twilio.account-sid must be set to the account SID (AC and 32 hex digits)");
         assertThatThrownBy(() -> twilioSender(twilio("AC123", "auth-token", MESSAGING_SERVICE_SID, null)))
@@ -50,13 +50,13 @@ public class SmsPropertiesTest {
     }
 
     @Test
-    void theAuthTokenNeverShowsInToString() {
+    void toStringShouldHideAuthToken() {
         assertThat(twilio(ACCOUNT_SID, "secret-auth-token", MESSAGING_SERVICE_SID, null).toString())
                 .doesNotContain("secret-auth-token");
     }
 
     @Test
-    void thePoolMustHaveThreadsAndRoomToQueue() {
+    void createWhenThreadsOrQueueSizeNotPositiveShouldThrowException() {
         assertThatThrownBy(() -> new SmsProperties(null, 0, null, null))
                 .hasMessage("notification.sms.threads must be between 1 and 64");
         assertThatThrownBy(() -> new SmsProperties(null, null, 0, null))

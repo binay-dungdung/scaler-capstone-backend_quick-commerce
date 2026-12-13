@@ -73,7 +73,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void categoriesAreAddedOnTwoLevels() {
+    void addCategoryShouldAddOnTwoLevels() {
         CategoryDetails dairy = addCategory("Dairy, Bread and Eggs", null);
         CategoryDetails milk = addCategory("Milk", dairy.id());
 
@@ -83,7 +83,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void aTakenNameIsRefusedIgnoringLetterCaseAndSpaces() {
+    void addCategoryWhenNameIsTakenShouldRefuseIgnoringCaseAndSpaces() {
         CategoryDetails dairy = addCategory("Dairy, Bread and Eggs", null);
         addCategory("Milk", dairy.id());
 
@@ -95,7 +95,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void theParentMustBeAnActiveTopLevelCategory() {
+    void addCategoryWhenParentIsNotActiveTopLevelShouldRefuse() {
         CategoryDetails dairy = addCategory("Dairy, Bread and Eggs", null);
         CategoryDetails milk = addCategory("Milk", dairy.id());
         CategoryId unknown = new CategoryId(UUID.randomUUID());
@@ -111,7 +111,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void aNameAddedByAnotherAdminAtTheSameMomentIsStillRefused() {
+    void addCategoryWhenSameNameAddedAtOnceShouldRefuseSecond() {
         addCategory("Snacks", null);
         doReturn(false).when(categories).existsByParentIdIsNullAndNameIgnoreCase(any());
 
@@ -120,7 +120,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void anAddedProductCanBeReadBack() {
+    void addProductShouldBeReadableBack() {
         CategoryDetails milk = addCategory("Milk", null);
 
         ProductDetails added = addProduct("Taaza Toned Milk", "Amul", milk.id());
@@ -133,7 +133,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void aProductNeedsAnActiveCategoryAndAPriceNoHigherThanTheMrp() {
+    void addProductWhenCategoryInactiveOrPriceAboveMrpShouldRefuse() {
         CategoryDetails milk = addCategory("Milk", null);
         CategoryId unknown = new CategoryId(UUID.randomUUID());
 
@@ -149,7 +149,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void categoriesAreListedAsATreeSortedByName() {
+    void listCategoriesShouldReturnTreeSortedByName() {
         CategoryDetails snacks = addCategory("snacks", null);
         CategoryDetails dairy = addCategory("Dairy, Bread and Eggs", null);
         CategoryDetails milk = addCategory("Milk", dairy.id());
@@ -163,7 +163,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void aTopLevelCategoryListsTheProductsOfItsSubcategoriesToo() {
+    void listProductsWhenTopLevelShouldIncludeSubcategoryProducts() {
         CategoryDetails dairy = addCategory("Dairy, Bread and Eggs", null);
         CategoryDetails milk = addCategory("Milk", dairy.id());
         CategoryDetails curd = addCategory("Curd", dairy.id());
@@ -178,7 +178,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void productListsComeInPages() {
+    void listProductsShouldReturnPages() {
         CategoryDetails milk = addCategory("Milk", null);
         addProduct("A Milk", null, milk.id());
         addProduct("B Milk", null, milk.id());
@@ -196,7 +196,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void anUnknownOrInactiveCategoryHasNoProductList() {
+    void listProductsWhenCategoryUnknownOrInactiveShouldReturnEmpty() {
         CategoryDetails milk = addCategory("Milk", null);
         deactivateCategory(milk.id());
 
@@ -205,7 +205,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void searchReturnsSummariesInPages() {
+    void searchShouldReturnSummariesInPages() {
         CategoryDetails milk = addCategory("Milk", null);
         ProductDetails amul = addProduct("Taaza Toned Milk", "Amul", milk.id());
         ProductDetails nandini = addProduct("Nandini Toned Milk", null, milk.id());
@@ -223,7 +223,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void anInactiveProductIsNotFound() {
+    void findProductWhenInactiveShouldReturnEmpty() {
         CategoryDetails milk = addCategory("Milk", null);
         ProductDetails product = addProduct("Toned Milk", null, milk.id());
         jdbc.update("UPDATE catalog.products SET active = false WHERE id = ?", product.id().value());
@@ -233,7 +233,7 @@ class CatalogServiceDatabaseTest {
     }
 
     @Test
-    void productsAreFoundTogetherLeavingOutInactiveAndUnknownOnes() {
+    void findProductsShouldLeaveOutInactiveAndUnknown() {
         CategoryDetails milk = addCategory("Milk", null);
         ProductDetails toned = addProduct("Toned Milk", null, milk.id());
         ProductDetails fullCream = addProduct("Full Cream Milk", null, milk.id());

@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PasswordResetPropertiesTest {
 
     @Test
-    void unsetValuesFallBackToTheDefaults() {
+    void createWhenUnsetShouldUseDefaults() {
         PasswordResetProperties properties = new PasswordResetProperties(null, null, null);
 
         assertThat(properties.linkUrl()).isEqualTo(URI.create("http://localhost:3000/password-reset"));
@@ -21,7 +21,7 @@ class PasswordResetPropertiesTest {
     }
 
     @Test
-    void theLinkUrlMustBeAnAbsoluteWebAddressWithoutAFragment() {
+    void createWhenLinkUrlIsNotAbsoluteOrHasFragmentShouldThrowException() {
         assertThatThrownBy(() -> new PasswordResetProperties(URI.create("/password-reset"), null, null))
                 .hasMessage("identity.password-reset.link-url must be an absolute http or https URL");
         assertThatThrownBy(() -> new PasswordResetProperties(URI.create("ftp://binaydungdung.example/x"), null, null))
@@ -32,13 +32,13 @@ class PasswordResetPropertiesTest {
     }
 
     @Test
-    void aLinkMustWorkForAtLeastAMinute() {
+    void createWhenLinkValidForIsUnderAMinuteShouldThrowException() {
         assertThatThrownBy(() -> new PasswordResetProperties(null, Duration.ofSeconds(59), null))
                 .hasMessage("identity.password-reset.link-valid-for must be at least 1 minute");
     }
 
     @Test
-    void theCleanupNeedsAPositiveIntervalAndBatchSize() {
+    void createCleanupWhenIntervalOrBatchSizeNotPositiveShouldThrowException() {
         assertThatThrownBy(() -> new Cleanup(Duration.ZERO, null, null))
                 .hasMessage("identity.password-reset.cleanup.interval must be positive");
         assertThatThrownBy(() -> new Cleanup(null, Duration.ofDays(-1), null))

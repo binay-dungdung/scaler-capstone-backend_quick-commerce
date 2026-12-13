@@ -38,7 +38,7 @@ class StockRepositoryTest {
     }
 
     @Test
-    void theFirstReceiptCreatesTheRowAndLaterOnesAddToIt() {
+    void receiveShouldCreateRowThenAddToIt() {
         stock.receive(store, milk, 10, NOW);
         stock.receive(store, milk, 5, NOW.plus(Duration.ofMinutes(1)));
 
@@ -52,7 +52,7 @@ class StockRepositoryTest {
     }
 
     @Test
-    void reservingHoldsUnitsOnlyWhileEnoughAreAvailable() {
+    void reserveShouldHoldUnitsOnlyWhileEnoughAvailable() {
         stock.receive(store, milk, 3, NOW);
 
         assertThat(stock.reserve(store, milk, 2, NOW)).isEqualTo(1);
@@ -67,13 +67,13 @@ class StockRepositoryTest {
     }
 
     @Test
-    void nothingCanBeReservedWithoutARow() {
+    void reserveWhenNoRowShouldReserveNothing() {
         assertThat(stock.reserve(store, milk, 1, NOW)).isZero();
         assertThat(stock.findByStoreIdAndProductId(store, milk)).isEmpty();
     }
 
     @Test
-    void releasingGivesHeldUnitsBackButNeverMoreThanAreHeld() {
+    void releaseShouldGiveBackHeldUnitsButNeverMore() {
         stock.receive(store, milk, 5, NOW);
         stock.reserve(store, milk, 3, NOW);
 
@@ -86,7 +86,7 @@ class StockRepositoryTest {
     }
 
     @Test
-    void pickingTakesHeldUnitsOffTheShelf() {
+    void pickShouldTakeHeldUnitsOffShelf() {
         stock.receive(store, milk, 5, NOW);
         stock.reserve(store, milk, 2, NOW);
 
@@ -99,7 +99,7 @@ class StockRepositoryTest {
     }
 
     @Test
-    void writingOffNeverTouchesHeldUnits() {
+    void writeOffShouldNeverTouchHeldUnits() {
         stock.receive(store, milk, 5, NOW);
         stock.reserve(store, milk, 3, NOW);
 
@@ -113,7 +113,7 @@ class StockRepositoryTest {
     }
 
     @Test
-    void oneStoresStockIsLookedUpForManyProducts() {
+    void findByStoreIdAndProductIdInShouldReturnStockForManyProducts() {
         UUID bread = UUID.randomUUID();
         UUID eggs = UUID.randomUUID();
         stock.receive(store, milk, 1, NOW);
@@ -126,7 +126,7 @@ class StockRepositoryTest {
     }
 
     @Test
-    void theDatabaseRefusesMoreHeldThanOnHand() {
+    void saveWhenHeldExceedsOnHandShouldBeRejectedByDatabase() {
         stock.receive(store, milk, 2, NOW);
 
         assertThatThrownBy(() -> jdbc.update(

@@ -13,7 +13,7 @@ class RazorpayWebhookSignatureTest {
     private final RazorpayWebhookSignature signature = new RazorpayWebhookSignature(RAZORPAY_WEBHOOK_SECRET);
 
     @Test
-    void theBodySignedWithTheWebhookSecretIsValid() {
+    void isValidWhenSignedWithSecretShouldReturnTrue() {
         String sent = signature.sign(BODY);
 
         assertThat(sent).hasSize(64).matches("[0-9a-f]+");
@@ -22,7 +22,7 @@ class RazorpayWebhookSignatureTest {
     }
 
     @Test
-    void theSignatureIsHmacSha256OfTheBodyAsRazorpayComputesIt() {
+    void signShouldMatchRazorpayHmacSha256() {
         RazorpayWebhookSignature known = new RazorpayWebhookSignature("key");
 
         assertThat(known.sign("The quick brown fox jumps over the lazy dog"))
@@ -30,7 +30,7 @@ class RazorpayWebhookSignatureTest {
     }
 
     @Test
-    void aChangedBodyOrAnotherSecretIsRefused() {
+    void isValidWhenBodyChangedOrOtherSecretShouldReturnFalse() {
         RazorpayWebhookSignature someoneElse = new RazorpayWebhookSignature("another-secret-of-at-least-32-characters");
 
         assertThat(signature.isValid(signature.sign(BODY), BODY.replace("pay_1", "pay_2"))).isFalse();
@@ -38,7 +38,7 @@ class RazorpayWebhookSignatureTest {
     }
 
     @Test
-    void aMissingOrMalformedSignatureIsRefused() {
+    void isValidWhenSignatureMissingOrMalformedShouldReturnFalse() {
         String sent = signature.sign(BODY);
 
         assertThat(signature.isValid(null, BODY)).isFalse();

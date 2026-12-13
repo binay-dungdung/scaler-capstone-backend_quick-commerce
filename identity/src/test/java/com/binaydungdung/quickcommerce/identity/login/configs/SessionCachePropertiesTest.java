@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SessionCachePropertiesTest {
 
     @Test
-    void unsetValuesFallBackToOneMinuteAndFiveSeconds() {
+    void createWhenUnsetShouldUseOneMinuteAndFiveSeconds() {
         SessionCacheProperties properties = new SessionCacheProperties(null, null);
 
         assertThat(properties.activeTtl()).isEqualTo(Duration.ofMinutes(1));
@@ -18,13 +18,13 @@ class SessionCachePropertiesTest {
     }
 
     @Test
-    void aZeroActiveTtlIsRejected() {
+    void createWhenActiveTtlIsZeroShouldThrowException() {
         assertThatThrownBy(() -> new SessionCacheProperties(Duration.ZERO, null))
                 .hasMessage("identity.session-cache.active-ttl must be positive");
     }
 
     @Test
-    void aNegativePauseIsRejected() {
+    void createWhenPauseIsNegativeShouldThrowException() {
         assertThatThrownBy(() -> new SessionCacheProperties(null, Duration.ofSeconds(-1)))
                 .hasMessage("identity.session-cache.pause-after-failure must be positive");
     }

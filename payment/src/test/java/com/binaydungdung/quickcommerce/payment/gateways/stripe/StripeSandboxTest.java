@@ -26,7 +26,7 @@ class StripeSandboxTest {
             Duration.ofSeconds(5), Duration.ofSeconds(15));
 
     @Test
-    void aPaymentIntentCreatedTwiceForOnePaymentIsTheSameOneAndIsNotPaidYet() {
+    void createOrderWhenTwiceForOnePaymentShouldReturnSameUnpaidIntent() {
         PaymentId paymentId = new PaymentId(UUID.randomUUID());
 
         GatewayOrder order = gateway.createOrder(paymentId, rupees("50.00"));

@@ -65,7 +65,7 @@ class AdminRiderControllerTest {
     }
 
     @Test
-    void listingAnswersWithTheStoresRiders() throws Exception {
+    void listRidersShouldReturnStoresRiders() throws Exception {
         when(riderService.listRiders(STORE)).thenReturn(List.of(
                 new RiderDetails(BINAY, STORE, RiderStatus.AVAILABLE, STARTED_AT, OPERATOR, ADDED_AT)));
 
@@ -82,7 +82,7 @@ class AdminRiderControllerTest {
     }
 
     @Test
-    void addingPassesTheCallerAsWhoAddedTheRider() throws Exception {
+    void addRiderShouldPassCallerAsAddedBy() throws Exception {
         when(riderService.addRider(STORE, BINAY, OPERATOR)).thenReturn(Result.success(
                 new RiderDetails(BINAY, STORE, RiderStatus.OFF_DUTY, ADDED_AT, OPERATOR, ADDED_AT)));
 
@@ -96,7 +96,7 @@ class AdminRiderControllerTest {
     }
 
     @Test
-    void eachFailureToAddHasItsOwnCode() throws Exception {
+    void addRiderWhenServiceFailsShouldReturnEachFailuresCode() throws Exception {
         when(riderService.addRider(STORE, BINAY, OPERATOR))
                 .thenReturn(Result.failure(new AddRiderFailure.StoreNotFound(STORE)));
         add().andExpect(status().isNotFound())
@@ -115,7 +115,7 @@ class AdminRiderControllerTest {
     }
 
     @Test
-    void removingIs204OrRiderNotFound() throws Exception {
+    void removeRiderShouldReturn204OrRiderNotFound() throws Exception {
         when(riderService.removeRider(STORE, BINAY)).thenReturn(true);
         remove().andExpect(status().isNoContent());
 
@@ -125,7 +125,7 @@ class AdminRiderControllerTest {
     }
 
     @Test
-    void anOperatorWhoDoesNotRunTheStoreIsRefusedBeforeTheServiceIsCalled() throws Exception {
+    void ridersWhenOperatorDoesNotRunStoreShouldRefuseBeforeService() throws Exception {
         UUID otherStore = UUID.randomUUID();
 
         mockMvc.perform(get("/api/v1/admin/stores/{storeId}/riders", otherStore).principal(CALLER))
@@ -144,7 +144,7 @@ class AdminRiderControllerTest {
     }
 
     @Test
-    void aPlatformAdminManagesTheRidersOfAnyStore() throws Exception {
+    void listRidersWhenPlatformAdminShouldAllowAnyStore() throws Exception {
         UUID otherStore = UUID.randomUUID();
         when(storeOperators.runsStore(new StoreStaff(OPERATOR, true), new StoreId(otherStore))).thenReturn(true);
 
@@ -158,7 +158,7 @@ class AdminRiderControllerTest {
     }
 
     @Test
-    void anInvalidIdIs400() throws Exception {
+    void addRiderWhenIdIsInvalidShouldReturn400() throws Exception {
         mockMvc.perform(put("/api/v1/admin/stores/{storeId}/riders/{accountId}", STORE.value(), "not-a-uuid")
                         .principal(CALLER))
                 .andExpect(status().isBadRequest());

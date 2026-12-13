@@ -39,7 +39,7 @@ class DeliveryEstimateControllerTest {
     private DeliveryService deliveryService;
 
     @Test
-    void aServedLocationGetsTheStoreAndTheMinutesAndIsNeverCached() throws Exception {
+    void estimateWhenLocationIsServedShouldReturnStoreAndMinutesAndNeverCache() throws Exception {
         when(deliveryService.estimateDelivery(HOME)).thenReturn(Result.success(
                 new ServingStoreEstimate(STORE, "Koramangala", Duration.ofMinutes(14), false)));
 
@@ -56,7 +56,7 @@ class DeliveryEstimateControllerTest {
     }
 
     @Test
-    void aLocationNobodyServesNowIsStillA200WithTheReason() throws Exception {
+    void estimateWhenLocationIsNotServedShouldReturn200WithReason() throws Exception {
         when(deliveryService.estimateDelivery(HOME))
                 .thenReturn(Result.failure(new ServiceabilityFailure.NotServiceable()))
                 .thenReturn(Result.failure(new ServiceabilityFailure.StoreClosed(STORE, "Koramangala",

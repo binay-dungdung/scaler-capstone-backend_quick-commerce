@@ -46,7 +46,7 @@ class EmailOutboxBacklogTest {
     private final MovableClock clock = new MovableClock(NOW);
 
     @Test
-    void beforeTheFirstCheckTheNumbersAreNotKnown() {
+    void gaugesWhenNotCheckedYetShouldBeUnknown() {
         new EmailOutboxBacklog(outbox, meters, clock);
 
         assertThat(waiting()).isNaN();
@@ -54,7 +54,7 @@ class EmailOutboxBacklogTest {
     }
 
     @Test
-    void anEmptyOutboxHasNothingWaiting() {
+    void checkWhenOutboxIsEmptyShouldReportNothingWaiting() {
         new EmailOutboxBacklog(outbox, meters, clock).check();
 
         assertThat(waiting()).isZero();
@@ -62,7 +62,7 @@ class EmailOutboxBacklogTest {
     }
 
     @Test
-    void countsTheEmailsNotSentYetAndHowLongTheOldestHasWaited() {
+    void checkShouldCountUnsentEmailsAndOldestWait() {
         queue(NOW.minus(Duration.ofMinutes(10)));
         queue(NOW.minus(Duration.ofMinutes(1)));
         failed(NOW.minus(Duration.ofHours(2)));
@@ -74,7 +74,7 @@ class EmailOutboxBacklogTest {
     }
 
     @Test
-    void theAgeKeepsGrowingBetweenChecks() {
+    void oldestAgeShouldKeepGrowingBetweenChecks() {
         queue(NOW.minus(Duration.ofMinutes(10)));
         new EmailOutboxBacklog(outbox, meters, clock).check();
 
@@ -84,7 +84,7 @@ class EmailOutboxBacklogTest {
     }
 
     @Test
-    void onceTheOldestIsSentTheNextCheckMeasuresTheOneAfterIt() {
+    void checkWhenOldestWasSentShouldMeasureNextOne() {
         OutboxEmail oldest = queue(NOW.minus(Duration.ofMinutes(10)));
         queue(NOW.minus(Duration.ofMinutes(1)));
         EmailOutboxBacklog backlog = new EmailOutboxBacklog(outbox, meters, clock);
@@ -98,7 +98,7 @@ class EmailOutboxBacklogTest {
     }
 
     @Test
-    void aFailedCheckKeepsTheLastNumbers() {
+    void checkWhenQueryFailsShouldKeepLastNumbers() {
         OutboxEmailRepository brokenOutbox = mock(OutboxEmailRepository.class);
         when(brokenOutbox.findWaiting())
                 .thenReturn(waitingEmails(3, NOW.minus(Duration.ofMinutes(5))))

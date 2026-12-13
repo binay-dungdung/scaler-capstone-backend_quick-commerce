@@ -33,7 +33,7 @@ class PaymentGatewaysTest {
     }
 
     @Test
-    void newPaymentsTryTheMainGatewayFirstThenTheFallbacksInOrder() {
+    void forNewPaymentsShouldReturnMainThenFallbacksInOrder() {
         PaymentGateways gateways = new PaymentGateways(List.of(simulated, razorpay),
                 List.of(GatewayName.RAZORPAY, GatewayName.SIMULATED), bothBreakers());
 
@@ -42,7 +42,7 @@ class PaymentGatewaysTest {
     }
 
     @Test
-    void anyGatewayThatIsOnCanBeFoundAndOneThatIsOffCannot() {
+    void findShouldReturnOnlyGatewaysThatAreOn() {
         PaymentGateways gateways = new PaymentGateways(List.of(simulated), List.of(GatewayName.SIMULATED),
                 Map.of(GatewayName.SIMULATED, simulatedBreaker));
 
@@ -52,7 +52,7 @@ class PaymentGatewaysTest {
     }
 
     @Test
-    void everyCallGoesThroughTheGatewaysOwnCircuitBreaker() {
+    void findShouldGuardEveryCallWithGatewaysCircuitBreaker() {
         when(razorpay.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("timed out"));
         PaymentGateways gateways = new PaymentGateways(List.of(simulated, razorpay),
                 List.of(GatewayName.RAZORPAY, GatewayName.SIMULATED), bothBreakers());
@@ -75,7 +75,7 @@ class PaymentGatewaysTest {
     }
 
     @Test
-    void aGatewayForNewPaymentsThatIsNotOnIsABug() {
+    void createWhenNewPaymentsGatewayIsOffShouldThrowException() {
         PaymentGateways gateways = new PaymentGateways(List.of(simulated),
                 List.of(GatewayName.SIMULATED, GatewayName.RAZORPAY), bothBreakers());
 
@@ -85,7 +85,7 @@ class PaymentGatewaysTest {
     }
 
     @Test
-    void aGatewayWithoutACircuitBreakerIsABug() {
+    void findWhenGatewayHasNoCircuitBreakerShouldThrowException() {
         PaymentGateways gateways = new PaymentGateways(List.of(simulated, razorpay), List.of(GatewayName.SIMULATED),
                 Map.of(GatewayName.SIMULATED, simulatedBreaker));
 

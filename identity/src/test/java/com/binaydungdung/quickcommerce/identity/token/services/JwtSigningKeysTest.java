@@ -26,7 +26,7 @@ class JwtSigningKeysTest {
     private final JwtSigningKey next = TestKeys.signingKey("2026-11-key-2", NEXT_PAIR, SWITCH_AT);
 
     @Test
-    void oneKeySignsAndIsPublished() {
+    void signingKeyWhenOneKeyShouldSignAndPublishIt() {
         JwtSigningKeys keys = TestKeys.onlyKey("2026-11-key-1", TestKeys.RSA_2048, clock);
 
         assertThat(keys.signingKey().keyId()).isEqualTo("2026-11-key-1");
@@ -34,7 +34,7 @@ class JwtSigningKeysTest {
     }
 
     @Test
-    void theNextKeyIsPublishedBeforeItStartsSigning() {
+    void publicKeysWhenNextKeyNotStartedShouldPublishIt() {
         JwtSigningKeys keys = rotating();
 
         assertThat(keys.signingKey().keyId()).isEqualTo("2026-11-key-1");
@@ -42,7 +42,7 @@ class JwtSigningKeysTest {
     }
 
     @Test
-    void theNextKeySignsFromItsStartTime() {
+    void signingKeyWhenNextKeyStartedShouldUseIt() {
         JwtSigningKeys keys = rotating();
 
         clock.moveBy(Duration.ofHours(1).minusSeconds(1));
@@ -52,7 +52,7 @@ class JwtSigningKeysTest {
     }
 
     @Test
-    void theReplacedKeyStaysPublishedUntilItsLastTokenHasExpired() {
+    void publicKeysWhenKeyReplacedShouldPublishUntilLastTokenExpires() {
         JwtSigningKeys keys = rotating();
 
         clock.moveBy(Duration.ofHours(1).plus(TestKeys.KEEP_AFTER_REPLACED).minusSeconds(1));
@@ -62,7 +62,7 @@ class JwtSigningKeysTest {
     }
 
     @Test
-    void keysCanBeListedInAnyOrder() {
+    void createWhenKeysAreInAnyOrderShouldWork() {
         JwtSigningKeys keys = new JwtSigningKeys(List.of(next, current), TestKeys.KEEP_AFTER_REPLACED, clock);
 
         assertThat(keys.signingKey().keyId()).isEqualTo("2026-11-key-1");
@@ -71,7 +71,7 @@ class JwtSigningKeysTest {
     }
 
     @Test
-    void aKeyThatWasDroppedBeforeStartupIsNotPublished() {
+    void publicKeysWhenKeyDroppedBeforeStartupShouldNotPublishIt() {
         clock.moveBy(Duration.ofDays(1));
 
         JwtSigningKeys keys = rotating();
@@ -81,7 +81,7 @@ class JwtSigningKeysTest {
     }
 
     @Test
-    void theServerDoesNotStartWithoutAKeyThatIsActiveNow() {
+    void createWhenNoKeyIsActiveNowShouldThrowException() {
         JwtSigningKey later = TestKeys.signingKey("2026-11-key-2", NEXT_PAIR, SWITCH_AT);
 
         assertThatThrownBy(() -> new JwtSigningKeys(List.of(later), TestKeys.KEEP_AFTER_REPLACED, clock))
@@ -90,7 +90,7 @@ class JwtSigningKeysTest {
     }
 
     @Test
-    void keyIdsMustBeUnique() {
+    void createWhenKeyIdsRepeatShouldThrowException() {
         JwtSigningKey sameId = TestKeys.signingKey("2026-11-key-1", NEXT_PAIR, SWITCH_AT);
 
         assertThatThrownBy(() -> new JwtSigningKeys(List.of(current, sameId), TestKeys.KEEP_AFTER_REPLACED, clock))
@@ -99,7 +99,7 @@ class JwtSigningKeysTest {
     }
 
     @Test
-    void twoKeysCannotStartAtTheSameTime() {
+    void createWhenTwoKeysStartTogetherShouldThrowException() {
         JwtSigningKey sameStart = TestKeys.signingKey("2026-11-key-2", NEXT_PAIR, null);
 
         assertThatThrownBy(() -> new JwtSigningKeys(List.of(current, sameStart), TestKeys.KEEP_AFTER_REPLACED, clock))
@@ -108,7 +108,7 @@ class JwtSigningKeysTest {
     }
 
     @Test
-    void thePublishedSetHoldsOnlyPublicKeys() throws Exception {
+    void keySetShouldHoldOnlyPublicKeys() throws Exception {
         JWKSet keySet = rotating().publicKeySet();
 
         assertThat(keySet.getKeys()).noneMatch(JWK::isPrivate);

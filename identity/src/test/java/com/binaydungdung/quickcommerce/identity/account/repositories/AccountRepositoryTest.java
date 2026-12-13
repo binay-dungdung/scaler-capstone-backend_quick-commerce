@@ -25,7 +25,7 @@ class AccountRepositoryTest extends PostgresTestBase {
     private EntityManager entityManager;
 
     @Test
-    void savedAccountComesBackExactlyAsItWasStored() {
+    void findByIdShouldReturnAccountExactlyAsSaved() {
         Account account = newAccount("binay@example.com");
 
         repository.save(account);
@@ -41,7 +41,7 @@ class AccountRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void accountIsFoundByEmail() {
+    void findByEmailShouldReturnAccount() {
         Account account = newAccount("binay@example.com");
         repository.save(account);
         flushAndClear();
@@ -53,7 +53,7 @@ class AccountRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void changesToALoadedAccountUpdateTheSameRow() {
+    void saveWhenAccountWasLoadedShouldUpdateSameRow() {
         Account account = newAccount("binay@example.com");
         repository.save(account);
         flushAndClear();
@@ -71,7 +71,7 @@ class AccountRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void secondAccountWithTheSameEmailIsRejectedByTheDatabase() {
+    void saveWhenEmailIsTakenShouldBeRejectedByDatabase() {
         repository.save(newAccount("binay@example.com"));
         flushAndClear();
 
@@ -81,7 +81,7 @@ class AccountRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void migrationHistoryLivesInTheIdentitySchema() {
+    void flywayShouldKeepMigrationHistoryInIdentitySchema() {
         assertThat(count("select count(*) from identity.flyway_schema_history where version is not null and success"))
                 .isEqualTo(9);
     }

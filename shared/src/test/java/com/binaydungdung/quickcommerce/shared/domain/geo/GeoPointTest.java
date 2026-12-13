@@ -8,24 +8,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class GeoPointTest {
 
     @Test
-    void acceptsTheEdgesOfTheValidRange() {
+    void createWhenAtEdgesOfRangeShouldSucceed() {
         assertThatCode(() -> new GeoPoint(-90.0, 180.0)).doesNotThrowAnyException();
     }
 
     @Test
-    void rejectsLatitudePastTheNorthPole() {
+    void createWhenLatitudePastNorthPoleShouldThrowException() {
         assertThatThrownBy(() -> new GeoPoint(90.1, 77.59))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void rejectsLongitudeOutOfRange() {
+    void createWhenLongitudeOutOfRangeShouldThrowException() {
         assertThatThrownBy(() -> new GeoPoint(12.97, 180.5))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void rejectsNaNCoordinates() {
+    void createWhenCoordinateIsNaNShouldThrowException() {
         assertThatThrownBy(() -> new GeoPoint(Double.NaN, 77.59))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new GeoPoint(12.97, Double.NaN))

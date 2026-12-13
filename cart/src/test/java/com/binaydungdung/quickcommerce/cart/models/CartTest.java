@@ -18,7 +18,7 @@ class CartTest {
     private final Cart cart = Cart.start(UUID.randomUUID(), STORE, NOW);
 
     @Test
-    void aNewCartIsEmptyForTheStore() {
+    void createShouldReturnEmptyCartForStore() {
         assertThat(cart.getId()).isNotNull();
         assertThat(cart.getStoreId()).isEqualTo(STORE);
         assertThat(cart.getItems()).isEmpty();
@@ -27,7 +27,7 @@ class CartTest {
     }
 
     @Test
-    void settingAnItemAgainChangesItsQuantityAndPriceButKeepsWhenItWasAdded() {
+    void setItemWhenItemExistsShouldChangeQuantityAndPriceButKeepAddedAt() {
         cart.setItem(MILK, "Toned Milk", "500 ml", 1, rupees("27"), NOW);
         cart.setItem(MILK, "Toned Milk", "1 l", 3, rupees("29.50"), NOW.plus(Duration.ofMinutes(5)));
 
@@ -40,7 +40,7 @@ class CartTest {
     }
 
     @Test
-    void movingToAnotherStoreKeepsTheItems() {
+    void moveToWhenAnotherStoreShouldKeepItems() {
         UUID otherStore = UUID.randomUUID();
         cart.setItem(MILK, "Toned Milk", "500 ml", 2, rupees("27"), NOW);
 
@@ -52,14 +52,14 @@ class CartTest {
     }
 
     @Test
-    void stayingInTheSameStoreChangesNothing() {
+    void moveToWhenSameStoreShouldChangeNothing() {
         cart.moveTo(STORE, NOW.plusSeconds(60));
 
         assertThat(cart.getUpdatedAt()).isEqualTo(NOW);
     }
 
     @Test
-    void removingAnItemThatIsNotThereChangesNothing() {
+    void removeItemWhenItemIsMissingShouldChangeNothing() {
         cart.setItem(MILK, "Toned Milk", "500 ml", 2, rupees("27"), NOW);
 
         assertThat(cart.removeItem(UUID.randomUUID(), NOW.plusSeconds(60))).isFalse();
@@ -70,7 +70,7 @@ class CartTest {
     }
 
     @Test
-    void aFullCartTakesNoNewProductButCanStillChangeOne() {
+    void hasRoomForWhenCartIsFullShouldRefuseNewProductButAllowExistingOne() {
         for (int i = 0; i < Cart.MAX_ITEMS; i++) {
             cart.setItem(i == 0 ? MILK : UUID.randomUUID(), "Product " + i, "1 pc", 1, rupees("10"), NOW);
         }
@@ -85,7 +85,7 @@ class CartTest {
     }
 
     @Test
-    void anItemNeedsAQuantityOfAtLeastOne() {
+    void setItemWhenQuantityIsBelowOneShouldThrowException() {
         assertThatThrownBy(() -> cart.setItem(MILK, "Toned Milk", "500 ml", 0, rupees("27"), NOW))
                 .isInstanceOf(IllegalArgumentException.class);
     }

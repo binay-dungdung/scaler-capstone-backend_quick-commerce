@@ -68,7 +68,7 @@ class AdminStoreControllerTest {
     private StoreOperatorService storeOperatorService;
 
     @Test
-    void addingAStoreAnswers201WithItsLocationAndDetails() throws Exception {
+    void addDarkStoreShouldReturn201WithLocationAndDetails() throws Exception {
         when(storeNetworkService.addDarkStore(any())).thenReturn(STORE);
 
         addStore(validBody())
@@ -91,7 +91,7 @@ class AdminStoreControllerTest {
     }
 
     @Test
-    void missingOrOutOfRangeFieldsAre400() throws Exception {
+    void addDarkStoreWhenFieldsMissingOrOutOfRangeShouldReturn400() throws Exception {
         addStore(validBody().replace("\"name\": \"Koramangala 5th Block\"", "\"name\": \" \""))
                 .andExpect(status().isBadRequest());
         addStore(validBody().replace("12.9352", "91")).andExpect(status().isBadRequest());
@@ -104,7 +104,7 @@ class AdminStoreControllerTest {
     }
 
     @Test
-    void openingHoursMustNameEachDayAtMostOnceAndNotBeEmpty() throws Exception {
+    void addDarkStoreWhenOpeningHoursEmptyOrDayRepeatsShouldReturn400() throws Exception {
         addStore(validBody().replace("\"SUNDAY\"", "\"MONDAY\"")).andExpect(status().isBadRequest());
         addStore(validBody().replaceAll("(?s)\"openingHours\": \\[.*]", "\"openingHours\": []"))
                 .andExpect(status().isBadRequest());
@@ -114,7 +114,7 @@ class AdminStoreControllerTest {
     }
 
     @Test
-    void anUnknownTimeZoneDayOrTimeIs400() throws Exception {
+    void addDarkStoreWhenTimeZoneDayOrTimeIsUnknownShouldReturn400() throws Exception {
         addStore(validBody().replace("Asia/Kolkata", "Asia/Nowhere")).andExpect(status().isBadRequest());
         addStore(validBody().replace("\"SUNDAY\"", "\"FUNDAY\"")).andExpect(status().isBadRequest());
         addStore(validBody().replace("\"06:00\"", "\"25:00\"")).andExpect(status().isBadRequest());
@@ -123,7 +123,7 @@ class AdminStoreControllerTest {
     }
 
     @Test
-    void aStoreIsReadById() throws Exception {
+    void getDarkStoreShouldReturnStore() throws Exception {
         when(storeNetworkService.findDarkStore(new StoreId(STORE_ID))).thenReturn(Optional.of(STORE));
 
         mockMvc.perform(get("/api/v1/admin/stores/{id}", STORE_ID))
@@ -134,7 +134,7 @@ class AdminStoreControllerTest {
     }
 
     @Test
-    void anUnknownStoreIs404WithItsOwnCode() throws Exception {
+    void getDarkStoreWhenUnknownShouldReturn404WithCode() throws Exception {
         when(storeNetworkService.findDarkStore(any())).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/api/v1/admin/stores/{id}", UUID.randomUUID()))
@@ -144,14 +144,14 @@ class AdminStoreControllerTest {
     }
 
     @Test
-    void anIdThatIsNotAUuidIs400() throws Exception {
+    void getDarkStoreWhenIdIsNotUuidShouldReturn400() throws Exception {
         mockMvc.perform(get("/api/v1/admin/stores/not-a-uuid")).andExpect(status().isBadRequest());
 
         verifyNoInteractions(storeNetworkService);
     }
 
     @Test
-    void anOperatorIsAssignedByTheCallingAdmin() throws Exception {
+    void assignOperatorShouldRecordCallingAdmin() throws Exception {
         when(storeOperatorService.assignOperator(any(), any(), any())).thenReturn(Result.success(OPERATOR));
 
         mockMvc.perform(put("/api/v1/admin/stores/{id}/operators/{accountId}", STORE_ID, BINAY.value())
@@ -167,7 +167,7 @@ class AdminStoreControllerTest {
     }
 
     @Test
-    void anOperatorCannotBeAssignedToAnUnknownStoreOrWithoutTheRole() throws Exception {
+    void assignOperatorWhenStoreUnknownOrNoRoleShouldRefuse() throws Exception {
         when(storeOperatorService.assignOperator(any(), any(), any()))
                 .thenReturn(Result.failure(new AssignOperatorFailure.StoreNotFound(new StoreId(STORE_ID))));
         mockMvc.perform(put("/api/v1/admin/stores/{id}/operators/{accountId}", STORE_ID, BINAY.value())
@@ -185,7 +185,7 @@ class AdminStoreControllerTest {
     }
 
     @Test
-    void aStoresOperatorsAreListedAndAnUnknownStoreIs404() throws Exception {
+    void listOperatorsShouldListAndWhenStoreUnknownShouldReturn404() throws Exception {
         when(storeNetworkService.findDarkStore(new StoreId(STORE_ID))).thenReturn(Optional.of(STORE));
         when(storeOperatorService.listOperators(new StoreId(STORE_ID))).thenReturn(List.of(OPERATOR));
 
@@ -200,7 +200,7 @@ class AdminStoreControllerTest {
     }
 
     @Test
-    void removingAnOperatorIs204WhetherOrNotTheyRanTheStore() throws Exception {
+    void removeOperatorShouldReturn204WhetherOrNotAssigned() throws Exception {
         when(storeOperatorService.removeOperator(any(), any())).thenReturn(false);
 
         mockMvc.perform(delete("/api/v1/admin/stores/{id}/operators/{accountId}", STORE_ID, BINAY.value()))

@@ -60,7 +60,7 @@ class ExpiredSessionCleanupTest {
     }
 
     @Test
-    void aSessionEndedLongerAgoThanKeepForIsDeletedWithItsTokens() {
+    void deleteExpiredWhenSessionEndedBeforeKeepForShouldDeleteWithTokens() {
         Session old = endedSession(NOW.minus(Duration.ofDays(8)));
         Session recent = endedSession(NOW.minus(Duration.ofDays(6)));
 
@@ -74,7 +74,7 @@ class ExpiredSessionCleanupTest {
     }
 
     @Test
-    void aSessionThatWasNeverEndedIsDeletedOnceItsLastTokenExpiredLongerAgoThanKeepFor() {
+    void deleteExpiredWhenLastTokenExpiredBeforeKeepForShouldDeleteSession() {
         Session abandoned = usedSession(NOW.minus(REFRESH_TOKEN_TTL).minus(Duration.ofDays(8)));
         Session recentlyExpired = usedSession(NOW.minus(REFRESH_TOKEN_TTL).minus(Duration.ofDays(6)));
         Session inUse = usedSession(NOW.minus(Duration.ofHours(1)));
@@ -88,7 +88,7 @@ class ExpiredSessionCleanupTest {
     }
 
     @Test
-    void aSessionInUseLosesOnlyItsTokensThatExpiredLongerAgoThanKeepFor() {
+    void deleteExpiredWhenSessionInUseShouldDeleteOnlyOldTokens() {
         Instant startedAt = NOW.minus(Duration.ofDays(45));
         Session phone = sessions.save(Session.start(binay, ClientInfo.unknown(), startedAt));
         RefreshTokenRecord expiredLongAgo = token(phone, startedAt);
@@ -107,7 +107,7 @@ class ExpiredSessionCleanupTest {
     }
 
     @Test
-    void moreRowsThanOneBatchAreAllDeletedInOneRun() {
+    void deleteExpiredWhenMoreThanOneBatchShouldDeleteAllInOneRun() {
         for (int i = 0; i < 5; i++) {
             endedSession(NOW.minus(Duration.ofDays(10)));
         }
@@ -120,7 +120,7 @@ class ExpiredSessionCleanupTest {
     }
 
     @Test
-    void nothingIsDeletedWhenEverythingIsStillUsable() {
+    void deleteExpiredWhenEverythingUsableShouldDeleteNothing() {
         usedSession(NOW.minus(Duration.ofDays(2)));
 
         assertThat(cleanup(100).deleteExpired()).isEqualTo(new Deleted(0, 0));

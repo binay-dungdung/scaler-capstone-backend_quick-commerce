@@ -18,7 +18,7 @@ class CheckoutTest {
     private static final Instant EXPIRES_AT = NOW.plus(Duration.ofMinutes(10));
 
     @Test
-    void aNewCheckoutIsOpenUntilItsHoldRunsOut() {
+    void openShouldStayOpenUntilHoldRunsOut() {
         Checkout checkout = open(milk(2), bread(1));
 
         assertThat(checkout.isOpen()).isTrue();
@@ -29,7 +29,7 @@ class CheckoutTest {
     }
 
     @Test
-    void aCheckoutEndsOnceAsOrderedOrReplaced() {
+    void markOrderedAndMarkReplacedShouldEndCheckoutOnce() {
         Checkout ordered = open(milk(1));
         ordered.markOrdered(NOW);
         Checkout replaced = open(milk(1));
@@ -43,7 +43,7 @@ class CheckoutTest {
     }
 
     @Test
-    void aCheckoutNeedsItemsAndAHoldThatEndsLater() {
+    void openWhenItemsOrLaterExpiryMissingShouldThrowException() {
         assertThatThrownBy(() -> Checkout.open(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), List.of(),
                 new Address(HOME), NOW, EXPIRES_AT)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> Checkout.open(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),

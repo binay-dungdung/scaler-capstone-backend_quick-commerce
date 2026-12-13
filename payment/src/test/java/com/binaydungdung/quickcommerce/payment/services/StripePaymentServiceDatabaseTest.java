@@ -81,7 +81,7 @@ class StripePaymentServiceDatabaseTest {
     }
 
     @Test
-    void aNewPaymentIsHeldByStripeAndStripesSuccessEventPaysIt() {
+    void startPaymentWhenStripeShouldBePaidByStripeSuccessEvent() {
         StartPaymentCommand command = newOrderPayment("149.50");
         when(stripe.createOrder(any(), any())).thenReturn(new GatewayOrder("pi_" + command.orderId()));
 
@@ -100,7 +100,7 @@ class StripePaymentServiceDatabaseTest {
     }
 
     @Test
-    void theAppGetsThePublishableKeyAndTheClientSecretToPayThePaymentIntentUntilItIsPaid() {
+    void findByOrderIdWhenStripeShouldGiveKeyAndClientSecretUntilPaid() {
         StartPaymentCommand command = newOrderPayment("149.50");
         String clientSecret = "pi_" + command.orderId() + "_secret_YrKJUKribcBjcG8HVhfZluoGH";
         when(stripe.createOrder(any(), any())).thenReturn(new GatewayOrder("pi_" + command.orderId(), clientSecret));
@@ -118,7 +118,7 @@ class StripePaymentServiceDatabaseTest {
     }
 
     @Test
-    void aRetryAfterATimeoutCreatesThePaymentIntentAgainForTheSamePaymentSoStripeReturnsTheFirstOne() {
+    void startPaymentWhenRetriedAfterTimeoutShouldGetFirstPaymentIntent() {
         StartPaymentCommand command = newOrderPayment("99");
         when(stripe.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("read timed out"))
                 .thenReturn(new GatewayOrder("pi_" + command.orderId()));
@@ -133,7 +133,7 @@ class StripePaymentServiceDatabaseTest {
     }
 
     @Test
-    void anEventSentToStripesWebhookCannotPayAnotherGatewaysOrderWithTheSameId() {
+    void recordGatewayEventWhenStripeEventMatchesOtherGatewaysIdShouldNotPay() {
         StartPaymentCommand command = newOrderPayment("50");
         when(stripe.createOrder(any(), any())).thenReturn(new GatewayOrder("pi_" + command.orderId()));
         PaymentDetails payment = started(paymentService.startPayment(command));

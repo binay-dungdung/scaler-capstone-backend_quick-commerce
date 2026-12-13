@@ -33,7 +33,7 @@ class AuthApiTest extends ServerTestBase {
     private JdbcTemplate jdbc;
 
     @Test
-    void registerAnswersTheSameWhetherOrNotTheEmailHasAnAccount() throws Exception {
+    void registerShouldAnswerSameWhetherOrNotEmailHasAccount() throws Exception {
         register("binay+api-taken@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
 
         MvcResult taken = startRegistration("Binay+Api-Taken@Example.com", PASSWORD, "Binay")
@@ -50,7 +50,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void registerWithBadFieldsListsEveryFieldAndNeverEchoesThePassword() throws Exception {
+    void registerWhenFieldsAreInvalidShouldListThemWithoutEchoingPassword() throws Exception {
         startRegistration("not-an-email", "x".repeat(300), " ")
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -61,7 +61,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void aShortPasswordIsAWeakPasswordAndNoEmailIsSent() throws Exception {
+    void registerWhenPasswordIsShortShouldReturnWeakPasswordAndSendNoEmail() throws Exception {
         startRegistration("binay+api-weak@example.com", "short", "Binay")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("WEAK_PASSWORD"));
@@ -70,7 +70,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void nobodyCanLogInUntilTheLinkIsOpened() throws Exception {
+    void loginWhenLinkNotOpenedShouldFail() throws Exception {
         String token = registrationToken("binay+api-pending@example.com", PASSWORD, "Binay");
 
         login("binay+api-pending@example.com", PASSWORD)
@@ -82,7 +82,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void confirmingARegistrationReturnsATokenPairThatIsNeverCached() throws Exception {
+    void confirmRegistrationShouldReturnTokenPairAndNeverCache() throws Exception {
         register("binay+api-register@example.com", PASSWORD, "Binay")
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -95,7 +95,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void registeringAgainReplacesThePasswordAndOnlyTheNewestLinkWorks() throws Exception {
+    void registerWhenAskedAgainShouldReplacePasswordAndLink() throws Exception {
         String first = registrationToken("binay+api-again@example.com", "first-password", "Binay");
         String second = registrationToken("binay+api-again@example.com", "second-password", "Binay");
 
@@ -109,7 +109,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void aLinkWorksOnlyOnce() throws Exception {
+    void confirmRegistrationWhenLinkUsedShouldWorkOnlyOnce() throws Exception {
         String token = registrationToken("binay+api-once@example.com", PASSWORD, "Binay");
         confirmRegistration(token).andExpect(status().isCreated());
 
@@ -120,14 +120,14 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void aMadeUpTokenIsAnInvalidLink() throws Exception {
+    void confirmRegistrationWhenTokenIsMadeUpShouldReturnInvalidLink() throws Exception {
         confirmRegistration("made-up-token")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REGISTRATION_LINK"));
     }
 
     @Test
-    void confirmWithoutATokenIsAValidationFailure() throws Exception {
+    void confirmRegistrationWhenTokenMissingShouldReturn400() throws Exception {
         confirmRegistration(" ")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -135,7 +135,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void aBodyThatIsNotJsonIsAMalformedRequest() throws Exception {
+    void registerWhenBodyIsNotJsonShouldReturnMalformedRequest() throws Exception {
         mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content("{not json"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -143,7 +143,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void loginReturnsAnAccessTokenThatTheApiAccepts() throws Exception {
+    void loginShouldReturnAccessTokenTheApiAccepts() throws Exception {
         register("binay+api-login@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
 
         String accessToken = field(login("binay+api-login@example.com", PASSWORD)
@@ -155,7 +155,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void wrongPasswordAndUnknownEmailGetTheSameAnswer() throws Exception {
+    void loginWhenPasswordWrongOrEmailUnknownShouldGiveSameAnswer() throws Exception {
         register("binay+api-wrong@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
 
         String wrongPassword = login("binay+api-wrong@example.com", "not-the-password")
@@ -170,7 +170,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void aPasswordLongerThanBcryptAllowsIsJustWrongNotAServerError() throws Exception {
+    void loginWhenPasswordLongerThanBcryptAllowsShouldReturn401() throws Exception {
         register("binay+api-long@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
 
         login("binay+api-long@example.com", "p".repeat(100))
@@ -179,7 +179,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void aLockedAccountCannotLogIn() throws Exception {
+    void loginWhenAccountIsLockedShouldReturn403() throws Exception {
         register("binay+api-locked@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
         jdbc.update("UPDATE identity.accounts SET status = 'LOCKED' WHERE email = ?", "binay+api-locked@example.com");
 
@@ -189,7 +189,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void refreshGivesANewPairAndReusingTheOldTokenEndsTheSession() throws Exception {
+    void refreshShouldGiveNewPairAndWhenOldTokenReusedShouldEndSession() throws Exception {
         MvcResult registered = register("binay+api-refresh@example.com", PASSWORD, "Binay")
                 .andExpect(status().isCreated()).andReturn();
         String firstRefreshToken = field(registered, "$.refreshToken");
@@ -207,14 +207,14 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void anUnknownRefreshTokenIsRejected() throws Exception {
+    void refreshWhenTokenIsUnknownShouldReturn401() throws Exception {
         refresh("made-up-token")
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
     }
 
     @Test
-    void logoutEndsOnlyTheCallersSession() throws Exception {
+    void logoutShouldEndOnlyCallersSession() throws Exception {
         register("binay+api-logout@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
         MvcResult phone = login("binay+api-logout@example.com", PASSWORD).andReturn();
         MvcResult laptop = login("binay+api-logout@example.com", PASSWORD).andReturn();
@@ -228,7 +228,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void logoutAllEndsEverySessionOfTheAccount() throws Exception {
+    void logoutAllShouldEndEverySessionOfAccount() throws Exception {
         register("binay+api-logout-all@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
         MvcResult phone = login("binay+api-logout-all@example.com", PASSWORD).andReturn();
         MvcResult laptop = login("binay+api-logout-all@example.com", PASSWORD).andReturn();
@@ -242,7 +242,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void theEleventhDeviceLogsOutTheDeviceUsedLeastRecently() throws Exception {
+    void loginWhenEleventhDeviceShouldEndLeastRecentlyUsedSession() throws Exception {
         String email = "binay+api-cap@example.com";
         MvcResult phone = register(email, PASSWORD, "Binay").andExpect(status().isCreated()).andReturn();
         MvcResult laptop = login(email, PASSWORD).andExpect(status().isOk()).andReturn();
@@ -260,7 +260,7 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void logoutNeedsAnAccessToken() throws Exception {
+    void logoutWhenNoAccessTokenShouldReturn401() throws Exception {
         mockMvc.perform(post("/api/v1/auth/logout"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
@@ -269,13 +269,13 @@ class AuthApiTest extends ServerTestBase {
     }
 
     @Test
-    void onlyPostIsOpenOnThePublicAuthPaths() throws Exception {
+    void authPathsWhenNotPostShouldNeedToken() throws Exception {
         mockMvc.perform(get("/api/v1/auth/login"))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
-    void theSessionRemembersTheClientsUserAgentAndAddress() throws Exception {
+    void confirmRegistrationShouldRecordClientUserAgentAndAddress() throws Exception {
         String token = registrationToken("binay+api-device@example.com", PASSWORD, "Binay");
 
         mockMvc.perform(post("/api/v1/auth/register/confirm")

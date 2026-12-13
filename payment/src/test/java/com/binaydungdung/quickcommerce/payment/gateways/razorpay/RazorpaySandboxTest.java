@@ -26,7 +26,7 @@ class RazorpaySandboxTest {
             Duration.ofSeconds(5), Duration.ofSeconds(15));
 
     @Test
-    void anOrderOpenedInTestModeIsFoundByItsReceiptAndHasNoCapturedPaymentYet() {
+    void createOrderInTestModeShouldBeFoundByReceiptWithNoCapture() {
         PaymentId paymentId = new PaymentId(UUID.randomUUID());
 
         GatewayOrder order = gateway.createOrder(paymentId, rupees("1.00"));

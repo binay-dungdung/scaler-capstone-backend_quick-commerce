@@ -28,7 +28,7 @@ class RiderApiTest extends ServerTestBase {
     private MockMvc mockMvc;
 
     @Test
-    void anOperatorAddsARiderWhoThenStartsAndEndsAShift() throws Exception {
+    void addRiderShouldLetRiderStartAndEndShift() throws Exception {
         String store = addStore();
         RequestPostProcessor operator = operatorOf(store);
         UUID riderId = staffAccount("RIDER");
@@ -62,7 +62,7 @@ class RiderApiTest extends ServerTestBase {
     }
 
     @Test
-    void aRiderWorksOutOfOneStoreAtATime() throws Exception {
+    void addRiderWhenAtAnotherStoreShouldReturn409() throws Exception {
         String store = addStore();
         String otherStore = addStore();
         UUID riderId = staffAccount("RIDER");
@@ -86,7 +86,7 @@ class RiderApiTest extends ServerTestBase {
     }
 
     @Test
-    void onlyARiderCanBeAddedAndOnlyToAStoreThatExists() throws Exception {
+    void addRiderWhenNotRiderOrUnknownStoreShouldRefuse() throws Exception {
         String store = addStore();
         UUID operatorId = staffAccount("STORE_OPERATOR");
 
@@ -104,7 +104,7 @@ class RiderApiTest extends ServerTestBase {
     }
 
     @Test
-    void takingTheRiderRoleTakesTheRiderOutOfTheStore() throws Exception {
+    void revokeRoleWhenRiderShouldRemoveRiderFromStore() throws Exception {
         String store = addStore();
         UUID riderId = staffAccount("RIDER");
         mockMvc.perform(put("/api/v1/admin/stores/{id}/riders/{accountId}", store, riderId).with(PLATFORM_ADMIN))
@@ -119,7 +119,7 @@ class RiderApiTest extends ServerTestBase {
     }
 
     @Test
-    void anOperatorManagesOnlyTheRidersOfTheirOwnStores() throws Exception {
+    void ridersWhenOperatorDoesNotRunStoreShouldReturn403() throws Exception {
         String store = addStore();
         String otherStore = addStore();
         RequestPostProcessor operator = operatorOf(store);
@@ -134,7 +134,7 @@ class RiderApiTest extends ServerTestBase {
     }
 
     @Test
-    void riderEndpointsAreForTheirRolesOnly() throws Exception {
+    void riderEndpointsWhenRoleIsWrongShouldReturn403() throws Exception {
         String store = addStore();
 
         mockMvc.perform(get("/api/v1/riders/me")).andExpect(status().isUnauthorized());

@@ -103,7 +103,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void anAddedRiderIsOffDutyAtTheStore() {
+    void addRiderShouldBeOffDutyAtStore() {
         RiderDetails added = success(service.addRider(koramangala, binay, OPERATOR));
 
         assertThat(added).isEqualTo(new RiderDetails(binay, koramangala, RiderStatus.OFF_DUTY, TestDelivery.NOW,
@@ -114,7 +114,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void addingTwiceKeepsTheRiderAsTheyAre() {
+    void addRiderWhenAddedTwiceShouldKeepRiderAsIs() {
         RiderDetails first = success(service.addRider(koramangala, binay, OPERATOR));
         service.startShift(binay);
         clock.moveBy(Duration.ofMinutes(5));
@@ -127,7 +127,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void aRiderIsAtOneStoreAtATime() {
+    void addRiderWhenAtAnotherStoreShouldRefuse() {
         success(service.addRider(koramangala, binay, OPERATOR));
 
         assertThat(failure(service.addRider(indiranagar, binay, OPERATOR)))
@@ -139,7 +139,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void onlyAnAccountWithTheRiderRoleCanBeAddedAndOnlyToAStoreThatExists() {
+    void addRiderWhenNoRiderRoleOrUnknownStoreShouldRefuse() {
         AccountId customer = AccountId.newId();
         StoreId unknown = new StoreId(UUID.randomUUID());
 
@@ -152,7 +152,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void startingAndEndingAShiftChangesTheStatusOnce() {
+    void startShiftAndEndShiftShouldChangeStatusOnce() {
         success(service.addRider(koramangala, binay, OPERATOR));
         clock.moveBy(Duration.ofMinutes(10));
 
@@ -174,14 +174,14 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void anAccountThatIsNotARiderHasNoShift() {
+    void startShiftWhenAccountIsNotRiderShouldRefuse() {
         assertThat(service.startShift(binay)).isEmpty();
         assertThat(failure(service.endShift(binay))).isEqualTo(new EndShiftFailure.NotARider(binay));
         assertThat(service.recordLocation(binay, new GeoPoint(12.93, 77.62))).isFalse();
     }
 
     @Test
-    void startingAShiftGivesTheRiderTheOrderThatHasWaitedLongest() {
+    void startShiftShouldGiveRiderOrderWaitingLongest() {
         success(service.addRider(koramangala, binay, OPERATOR));
         OrderId first = pack(koramangala);
         clock.moveBy(Duration.ofMinutes(1));
@@ -194,7 +194,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void aRiderCarryingAnOrderCannotEndTheShiftOrStartItAgain() {
+    void endShiftWhenRiderCarriesOrderShouldRefuse() {
         success(service.addRider(koramangala, binay, OPERATOR));
         service.startShift(binay);
         pack(koramangala);
@@ -204,7 +204,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void aRiderWhoLeavesBeforePickingUpGivesTheOrderToTheNextFreeRider() {
+    void removeRiderWhenBeforePickupShouldGiveOrderToNextFreeRider() {
         AccountId other = AccountId.newId();
         when(accountService.holdsRole(other, Role.RIDER)).thenReturn(true);
         success(service.addRider(koramangala, binay, OPERATOR));
@@ -220,7 +220,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void aRiderWhoLeavesWithNoOneFreeLeavesTheOrderWaiting() {
+    void removeRiderWhenNoOneFreeShouldLeaveOrderWaiting() {
         success(service.addRider(koramangala, binay, OPERATOR));
         service.startShift(binay);
         OrderId order = pack(koramangala);
@@ -236,7 +236,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void losingTheRiderRoleTakesTheRiderOutOfTheStoreButLeavesAPickedUpOrderWithThem() {
+    void roleRevokedShouldRemoveRiderButKeepPickedUpOrder() {
         success(service.addRider(koramangala, binay, OPERATOR));
         service.startShift(binay);
         OrderId order = pack(koramangala);
@@ -253,7 +253,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void aStoresRidersComeEarliestAddedFirst() {
+    void listRidersShouldReturnEarliestAddedFirst() {
         AccountId second = AccountId.newId();
         when(accountService.holdsRole(second, Role.RIDER)).thenReturn(true);
         RiderDetails first = success(service.addRider(koramangala, binay, OPERATOR));
@@ -264,7 +264,7 @@ class RiderServiceDatabaseTest {
     }
 
     @Test
-    void theLastLocationIsKept() {
+    void recordLocationShouldKeepLastLocation() {
         success(service.addRider(koramangala, binay, OPERATOR));
 
         assertThat(service.recordLocation(binay, new GeoPoint(12.93, 77.62))).isTrue();

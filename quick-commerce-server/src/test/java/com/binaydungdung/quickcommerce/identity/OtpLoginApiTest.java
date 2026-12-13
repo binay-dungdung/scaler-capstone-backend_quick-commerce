@@ -38,7 +38,7 @@ class OtpLoginApiTest extends ServerTestBase {
     private RecordingSmsSender sms;
 
     @Test
-    void anAddedNumberLogsInWithTheCodeFromTheSms() throws Exception {
+    void loginWithCodeWhenNumberAddedShouldLogIn() throws Exception {
         String email = "binay+api-otp@example.com";
         MobileNumber number = new MobileNumber("+919800000001");
         String accessToken = registerAndGetAccessToken(email);
@@ -65,7 +65,7 @@ class OtpLoginApiTest extends ServerTestBase {
     }
 
     @Test
-    void aNewNumberSignsUpWithTheCodeAndADisplayName() throws Exception {
+    void loginWithCodeWhenNewNumberShouldSignUpWithDisplayName() throws Exception {
         MobileNumber number = new MobileNumber("+919800000002");
 
         sendLoginCode(number)
@@ -96,7 +96,7 @@ class OtpLoginApiTest extends ServerTestBase {
     }
 
     @Test
-    void aNumberOutsideTheAllowedCountriesGetsNoCode() throws Exception {
+    void sendCodeWhenCountryNotAllowedShouldSendNothing() throws Exception {
         MobileNumber foreign = new MobileNumber("+14155550123");
 
         sendLoginCode(foreign)
@@ -106,7 +106,7 @@ class OtpLoginApiTest extends ServerTestBase {
     }
 
     @Test
-    void addingOrRemovingANumberNeedsAnAccessToken() throws Exception {
+    void mobileNumberEndpointsWhenNoAccessTokenShouldReturn401() throws Exception {
         mockMvc.perform(post("/api/v1/accounts/me/mobile-number/code").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"mobileNumber": "+919800000003"}"""))
@@ -117,7 +117,7 @@ class OtpLoginApiTest extends ServerTestBase {
     }
 
     @Test
-    void aRemovedNumberNoLongerLogsInToTheAccount() throws Exception {
+    void loginWithCodeWhenNumberRemovedShouldNotLogInToAccount() throws Exception {
         MobileNumber number = new MobileNumber("+919800000004");
         String accessToken = registerAndGetAccessToken("binay+api-otp-remove@example.com");
         addNumber(accessToken, number).andExpect(status().isOk());
@@ -133,7 +133,7 @@ class OtpLoginApiTest extends ServerTestBase {
     }
 
     @Test
-    void theSixthCodeForOneNumberInAnHourIsRateLimited() throws Exception {
+    void sendCodeWhenSixthInAnHourShouldReturn429() throws Exception {
         MobileNumber number = new MobileNumber("+919800000005");
         for (int i = 0; i < 5; i++) {
             sendLoginCode(number).andExpect(status().isAccepted());
@@ -146,7 +146,7 @@ class OtpLoginApiTest extends ServerTestBase {
     }
 
     @Test
-    void aNumberWithoutTheCountryCodeIsAValidationError() throws Exception {
+    void sendCodeWhenNoCountryCodeShouldReturn400() throws Exception {
         mockMvc.perform(post("/api/v1/auth/otp").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"mobileNumber": "9800000006"}"""))

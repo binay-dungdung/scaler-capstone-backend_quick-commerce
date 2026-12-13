@@ -74,7 +74,7 @@ class DefaultPasswordResetServiceTest {
     }
 
     @Test
-    void anAccountGetsALinkWhoseTokenIsStoredOnlyAsAHash() {
+    void requestPasswordResetShouldEmailLinkAndStoreOnlyTokenHash() {
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
 
         service.requestPasswordReset(new RequestPasswordResetCommand(" Binay@Example.COM "));
@@ -94,7 +94,7 @@ class DefaultPasswordResetServiceTest {
     }
 
     @Test
-    void anEmailWithoutAnAccountGetsANoteAndNothingIsStored() {
+    void requestPasswordResetWhenNoAccountShouldEmailNoteAndStoreNothing() {
         when(accounts.findByEmail("ghost@example.com")).thenReturn(Optional.empty());
 
         service.requestPasswordReset(new RequestPasswordResetCommand("ghost@example.com"));
@@ -106,7 +106,7 @@ class DefaultPasswordResetServiceTest {
     }
 
     @Test
-    void aLockedAccountGetsANoteAndNothingIsStored() {
+    void requestPasswordResetWhenAccountIsLockedShouldEmailNoteAndStoreNothing() {
         account.lock();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
 
@@ -117,7 +117,7 @@ class DefaultPasswordResetServiceTest {
     }
 
     @Test
-    void aWeakPasswordIsRefusedBeforeTheLinkIsUsed() {
+    void resetPasswordWhenPasswordIsWeakShouldRefuseBeforeUsingLink() {
         Result<Void, AuthenticationFailure> result = service.resetPassword(new ResetPasswordCommand("token", "short"));
 
         assertThat(failureOf(result)).isEqualTo(
@@ -126,7 +126,7 @@ class DefaultPasswordResetServiceTest {
     }
 
     @Test
-    void aBlankOrUnknownTokenIsAnInvalidLink() {
+    void resetPasswordWhenTokenIsBlankOrUnknownShouldReturnInvalidLink() {
         when(passwordResets.findByTokenHash(RandomTokens.hash("made-up"))).thenReturn(Optional.empty());
 
         assertThat(failureOf(service.resetPassword(new ResetPasswordCommand(" ", "new-long-enough"))))
@@ -137,7 +137,7 @@ class DefaultPasswordResetServiceTest {
     }
 
     @Test
-    void aLinkThatIsUsedOrExpiredChangesNothing() {
+    void resetPasswordWhenLinkUsedOrExpiredShouldChangeNothing() {
         PasswordReset reset = storedReset("used-token");
         when(passwordResets.markUsed(reset.getId(), NOW)).thenReturn(0);
 
@@ -147,7 +147,7 @@ class DefaultPasswordResetServiceTest {
     }
 
     @Test
-    void theLinkIsUsedUpThenTheNewPasswordIsSetUnderTheLockAndEverySessionEnds() {
+    void resetPasswordShouldUseLinkSetPasswordUnderLockAndEndSessions() {
         PasswordReset reset = storedReset("good-token");
         when(passwordResets.markUsed(reset.getId(), NOW)).thenReturn(1);
         when(accounts.findById(account.getId())).thenReturn(Optional.of(account));
@@ -170,7 +170,7 @@ class DefaultPasswordResetServiceTest {
     }
 
     @Test
-    void anAccountLockedAfterTheLinkWasSentKeepsItsPassword() {
+    void resetPasswordWhenAccountLockedAfterLinkShouldKeepPassword() {
         PasswordReset reset = storedReset("good-token");
         account.lock();
         when(passwordResets.markUsed(reset.getId(), NOW)).thenReturn(1);

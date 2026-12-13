@@ -61,7 +61,7 @@ class CheckoutCleanupTest {
     }
 
     @Test
-    void checkoutsOlderThanADayAreDeletedWithTheirItems() {
+    void deleteOldWhenCheckoutOlderThanADayShouldDeleteWithItems() {
         UUID old = addCheckout(NOW.minus(Duration.ofHours(25)), "ORDERED");
         addCheckout(NOW.minus(Duration.ofDays(3)), "REPLACED");
         addCheckout(NOW.minus(Duration.ofDays(2)), "OPEN");

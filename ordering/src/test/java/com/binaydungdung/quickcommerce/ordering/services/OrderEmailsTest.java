@@ -73,7 +73,7 @@ class OrderEmailsTest {
     }
 
     @Test
-    void aConfirmedOrderListsItsItemsTheTimeItShouldArriveAndWhatToPay() {
+    void orderStatusChangedWhenConfirmedShouldEmailItemsArrivalTimeAndAmountToPay() {
         orderEmails.orderStatusChanged(order(PaymentMethod.CASH_ON_DELIVERY,
                 change(OrderStatus.CONFIRMED, NOW, StatusChangeSource.CUSTOMER, BINAY)));
 
@@ -91,7 +91,7 @@ class OrderEmailsTest {
     }
 
     @Test
-    void anOrderPaidOnlineSaysItWasPaid() {
+    void orderStatusChangedWhenPaidOnlineShouldSayItWasPaid() {
         orderEmails.orderStatusChanged(order(PaymentMethod.ONLINE,
                 change(OrderStatus.PAYMENT_PENDING, NOW, StatusChangeSource.CUSTOMER, BINAY),
                 change(OrderStatus.CONFIRMED, NOW.plusSeconds(60), StatusChangeSource.PAYMENT, null)));
@@ -100,7 +100,7 @@ class OrderEmailsTest {
     }
 
     @Test
-    void theRiderPickingItUpAndDeliveringItAreEmailed() {
+    void orderStatusChangedWhenOutForDeliveryOrDeliveredShouldEmail() {
         OrderStatusChange confirmed = change(OrderStatus.CONFIRMED, NOW, StatusChangeSource.CUSTOMER, BINAY);
         AccountId rider = AccountId.newId();
         OrderStatusChange pickedUp = change(OrderStatus.OUT_FOR_DELIVERY, NOW.plus(Duration.ofMinutes(6)),
@@ -126,7 +126,7 @@ class OrderEmailsTest {
     }
 
     @Test
-    void aCancelledOrderSaysWhoCancelledItAndWhetherMoneyGoesBack() {
+    void orderStatusChangedWhenCancelledShouldSayWhoAndWhetherMoneyGoesBack() {
         OrderStatusChange placed = change(OrderStatus.PAYMENT_PENDING, NOW, StatusChangeSource.CUSTOMER, BINAY);
         OrderStatusChange paid = change(OrderStatus.CONFIRMED, NOW, StatusChangeSource.PAYMENT, null);
 
@@ -152,7 +152,7 @@ class OrderEmailsTest {
     }
 
     @Test
-    void statusesTheCustomerNeedNotHearAboutSendNothing() {
+    void orderStatusChangedWhenStatusIsInternalShouldSendNothing() {
         OrderStatusChange confirmed = change(OrderStatus.CONFIRMED, NOW, StatusChangeSource.CUSTOMER, BINAY);
 
         orderEmails.orderStatusChanged(order(PaymentMethod.ONLINE,
@@ -166,7 +166,7 @@ class OrderEmailsTest {
     }
 
     @Test
-    void aRefundThatReachedTheCustomerIsEmailed() {
+    void refundReachedCustomerShouldEmail() {
         orderEmails.refundReachedCustomer(new RefundDetails(new RefundId(UUID.randomUUID()),
                 new PaymentId(UUID.randomUUID()), ORDER.value(), rupees("101.00"), RefundReason.ORDER_CANCELLED,
                 RefundStatus.REFUNDED, GatewayName.RAZORPAY, "rfnd_1", 1, 1, null, null, NOW, NOW, null));

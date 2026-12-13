@@ -43,7 +43,7 @@ class RefreshTokenRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void savedTokenIsFoundByItsHash() {
+    void findByTokenHashShouldReturnSavedToken() {
         RefreshTokenRecord token = repository.save(RefreshTokenRecord.issue(binay, session, hash('a'), NOW, EXPIRES));
         flushAndClear();
 
@@ -59,7 +59,7 @@ class RefreshTokenRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void tokenCanBeReplacedOnlyOnce() {
+    void markReplacedWhenAlreadyReplacedShouldChangeNothing() {
         RefreshTokenRecord presented = repository.save(RefreshTokenRecord.issue(binay, session, hash('a'), NOW, EXPIRES));
         flushAndClear();
         RefreshTokenRecord rotated = RefreshTokenRecord.rotateFrom(presented, hash('b'), NOW, EXPIRES);
@@ -77,7 +77,7 @@ class RefreshTokenRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void revokeAllForSessionLeavesOtherSessionsAlone() {
+    void revokeAllForSessionShouldLeaveOtherSessionsAlone() {
         UUID otherSession = saveSession(binay);
         repository.save(RefreshTokenRecord.issue(binay, session, hash('a'), NOW, EXPIRES));
         repository.save(RefreshTokenRecord.issue(binay, session, hash('b'), NOW, EXPIRES));
@@ -89,7 +89,7 @@ class RefreshTokenRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void revokeAllForAccountLeavesOtherAccountsAlone() {
+    void revokeAllForAccountShouldLeaveOtherAccountsAlone() {
         UUID other = saveAccount("other@example.com");
         repository.save(RefreshTokenRecord.issue(binay, session, hash('a'), NOW, EXPIRES));
         repository.save(RefreshTokenRecord.issue(binay, saveSession(binay), hash('b'), NOW, EXPIRES));
@@ -100,7 +100,7 @@ class RefreshTokenRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void sameHashTwiceIsRejectedByTheDatabase() {
+    void saveWhenHashIsTakenShouldBeRejectedByDatabase() {
         repository.save(RefreshTokenRecord.issue(binay, session, hash('a'), NOW, EXPIRES));
         flushAndClear();
 
@@ -110,7 +110,7 @@ class RefreshTokenRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void tokenForUnknownSessionIsRejectedByTheDatabase() {
+    void saveWhenSessionIsUnknownShouldBeRejectedByDatabase() {
         repository.save(RefreshTokenRecord.issue(binay, UUID.randomUUID(), hash('a'), NOW, EXPIRES));
 
         assertThatThrownBy(this::flushAndClear).rootCause().hasMessageContaining("fk_refresh_tokens_session");

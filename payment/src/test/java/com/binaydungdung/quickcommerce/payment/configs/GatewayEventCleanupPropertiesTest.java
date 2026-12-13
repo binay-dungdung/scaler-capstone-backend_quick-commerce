@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class GatewayEventCleanupPropertiesTest {
 
     @Test
-    void leftOutValuesGetTheirDefaults() {
+    void createWhenUnsetShouldUseDefaults() {
         GatewayEventCleanupProperties properties = new GatewayEventCleanupProperties(null, null, null);
 
         assertThat(properties.interval()).isEqualTo(Duration.ofHours(1));
@@ -19,7 +19,7 @@ class GatewayEventCleanupPropertiesTest {
     }
 
     @Test
-    void eventsAreKeptLongerThanAnyGatewaySendsThemAgain() {
+    void createWhenKeepForIsUnderAWeekShouldThrowException() {
         assertThat(new GatewayEventCleanupProperties(null, Duration.ofDays(7), null).keepFor())
                 .isEqualTo(Duration.ofDays(7));
         assertThatThrownBy(() -> new GatewayEventCleanupProperties(null, Duration.ofDays(6), null))
@@ -27,7 +27,7 @@ class GatewayEventCleanupPropertiesTest {
     }
 
     @Test
-    void nonsenseValuesStopTheAppFromStarting() {
+    void createWhenValuesAreInvalidShouldThrowException() {
         assertThatThrownBy(() -> new GatewayEventCleanupProperties(Duration.ZERO, null, null))
                 .hasMessage("payment.gateway-event-cleanup.interval must be positive");
         assertThatThrownBy(() -> new GatewayEventCleanupProperties(null, null, 0))

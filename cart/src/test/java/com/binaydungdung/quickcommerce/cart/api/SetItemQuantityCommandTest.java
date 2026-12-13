@@ -15,7 +15,7 @@ class SetItemQuantityCommandTest {
     private static final ProductId MILK = new ProductId(UUID.randomUUID());
 
     @Test
-    void theQuantityIsOneToFifty() {
+    void createWhenQuantityOutsideOneToFiftyShouldThrowException() {
         assertThat(new SetItemQuantityCommand(newAccountId(), newStoreId(), MILK, 1).quantity()).isEqualTo(1);
         assertThat(new SetItemQuantityCommand(newAccountId(), newStoreId(), MILK, 50).quantity()).isEqualTo(50);
         assertThatThrownBy(() -> new SetItemQuantityCommand(newAccountId(), newStoreId(), MILK, 0))
@@ -25,7 +25,7 @@ class SetItemQuantityCommandTest {
     }
 
     @Test
-    void everyIdIsRequired() {
+    void createWhenAnyIdIsNullShouldThrowException() {
         assertThatThrownBy(() -> new SetItemQuantityCommand(null, newStoreId(), MILK, 1))
                 .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new SetItemQuantityCommand(newAccountId(), null, MILK, 1))

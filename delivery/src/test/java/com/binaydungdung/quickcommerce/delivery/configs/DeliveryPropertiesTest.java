@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class DeliveryPropertiesTest {
 
     @Test
-    void unsetValuesFallBackToTheDefaults() {
+    void createWhenUnsetShouldUseDefaults() {
         DeliveryProperties properties = new DeliveryProperties(null, null, null);
 
         assertThat(properties.riderAssignment().interval()).isEqualTo(Duration.ofSeconds(15));
@@ -21,7 +21,7 @@ class DeliveryPropertiesTest {
     }
 
     @Test
-    void aZeroOrNegativeIntervalStopsTheAppFromStarting() {
+    void createWhenIntervalIsNotPositiveShouldThrowException() {
         assertThatThrownBy(() -> new DeliveryProperties.RiderAssignment(Duration.ZERO))
                 .hasMessage("delivery.rider-assignment.interval must be positive");
         assertThatThrownBy(() -> new DeliveryProperties.RiderAssignment(Duration.ofSeconds(-1)))
@@ -29,7 +29,7 @@ class DeliveryPropertiesTest {
     }
 
     @Test
-    void anEstimateThatCannotBeRightStopsTheAppFromStarting() {
+    void createWhenEstimateIsInvalidShouldThrowException() {
         assertThatThrownBy(() -> new DeliveryProperties.Estimate(Duration.ofMinutes(-1), null, null))
                 .hasMessage("delivery.estimate.pack-time must not be negative");
         assertThatThrownBy(() -> new DeliveryProperties.Estimate(null, Duration.ZERO, null))
@@ -42,7 +42,7 @@ class DeliveryPropertiesTest {
     }
 
     @Test
-    void aCapacityThatTakesNoOrdersStopsTheAppFromStarting() {
+    void createWhenCapacityTakesNoOrdersShouldThrowException() {
         assertThatThrownBy(() -> new DeliveryProperties.Capacity(-1, null))
                 .hasMessage("delivery.capacity.base-orders must not be negative");
         assertThatThrownBy(() -> new DeliveryProperties.Capacity(null, -1))

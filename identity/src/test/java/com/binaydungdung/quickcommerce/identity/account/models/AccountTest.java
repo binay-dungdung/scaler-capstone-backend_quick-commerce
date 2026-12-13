@@ -17,7 +17,7 @@ class AccountTest {
     private static final Instant NOW = Instant.parse("2026-11-17T10:00:00Z");
 
     @Test
-    void newAccountIsAnActiveCustomerWithNormalisedEmail() {
+    void registerShouldCreateActiveCustomerWithNormalisedEmail() {
         Account account = Account.register("  Binay@Example.COM ", HASH, "Binay", NOW);
 
         assertThat(account.getEmail()).isEqualTo("binay@example.com");
@@ -26,7 +26,7 @@ class AccountTest {
     }
 
     @Test
-    void rolesCannotBeChangedFromOutside() {
+    void getRolesShouldNotAllowChanges() {
         Account account = Account.register("binay@example.com", HASH, "Binay", NOW);
 
         Set<Role> roles = account.getRoles();
@@ -36,7 +36,7 @@ class AccountTest {
     }
 
     @Test
-    void aRoleIsGivenAndTakenOnceAndTheAnswerSaysWhetherAnythingChanged() {
+    void grantRoleAndRevokeRoleShouldSayWhetherAnythingChanged() {
         Account account = Account.register("binay@example.com", HASH, "Binay", NOW);
 
         assertThat(account.grantRole(Role.STORE_OPERATOR)).isTrue();
@@ -51,14 +51,14 @@ class AccountTest {
     }
 
     @Test
-    void blankEmailIsRejected() {
+    void registerWhenEmailIsBlankShouldThrowException() {
         assertThatThrownBy(() -> Account.register(" ", HASH, "Binay", NOW))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("email must not be blank");
     }
 
     @Test
-    void emailLongerThanTheColumnIsRejected() {
+    void registerWhenEmailIsTooLongShouldThrowException() {
         String email = "b".repeat(243) + "@example.com";
 
         assertThatThrownBy(() -> Account.register(email, HASH, "Binay", NOW))
@@ -67,7 +67,7 @@ class AccountTest {
     }
 
     @Test
-    void displayNameIsTrimmedAndLimitedTo100Characters() {
+    void registerShouldTrimDisplayNameAndLimitTo100Characters() {
         Account account = Account.register("binay@example.com", HASH, "  Binay  ", NOW);
 
         assertThat(account.getDisplayName()).isEqualTo("Binay");
@@ -77,7 +77,7 @@ class AccountTest {
     }
 
     @Test
-    void anAccountSignedUpWithAMobileNumberHasNoEmailOrPasswordAndKeepsItsNumber() {
+    void signUpWithMobileNumberShouldHaveNoEmailOrPasswordAndKeepNumber() {
         MobileNumber number = new MobileNumber("+919876543210");
 
         Account account = Account.signUpWithMobileNumber(number, " Binay ", NOW);
@@ -94,13 +94,13 @@ class AccountTest {
     }
 
     @Test
-    void anEmailNeedsAPasswordAndAPasswordNeedsAnEmail() {
+    void registerWhenEmailWithoutPasswordOrPasswordWithoutEmailShouldThrowException() {
         assertThatThrownBy(() -> Account.register("binay@example.com", null, "Binay", NOW))
                 .hasMessage("email and passwordHash must both be set or both be null");
     }
 
     @Test
-    void passwordHashIsMaskedInToString() {
+    void toStringShouldMaskPasswordHash() {
         assertThat(HASH.toString()).doesNotContain("hashed");
     }
 }

@@ -43,7 +43,7 @@ class AdminDeliveryControllerTest {
     private StoreOperatorService storeOperators;
 
     @Test
-    void listsTheStoresDeliveriesThatAreNotDone() throws Exception {
+    void listDeliveriesShouldReturnStoresUnfinishedDeliveries() throws Exception {
         when(storeOperators.runsStore(new StoreStaff(OPERATOR, false), STORE)).thenReturn(true);
         OrderId order = new OrderId(UUID.fromString("2b9d4c61-7e0a-4f3b-9c1d-8e5f6a7b0c12"));
         when(deliveryService.listActiveDeliveries(STORE)).thenReturn(List.of(new DeliveryDetails(order, STORE,
@@ -59,7 +59,7 @@ class AdminDeliveryControllerTest {
     }
 
     @Test
-    void anotherStoreIsRefusedAndAMissingStoreIs400() throws Exception {
+    void listDeliveriesWhenOtherStoreOrNoStoreShouldRefuse() throws Exception {
         mockMvc.perform(get("/api/v1/admin/deliveries").principal(CALLER).param("storeId", STORE.value().toString()))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("STORE_NOT_RUN_BY_CALLER"));

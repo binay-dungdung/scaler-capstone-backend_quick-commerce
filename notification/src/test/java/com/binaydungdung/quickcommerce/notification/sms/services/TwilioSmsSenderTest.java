@@ -39,7 +39,7 @@ class TwilioSmsSenderTest {
     }
 
     @Test
-    void anSmsIsPostedAsAFormToTheAccountsMessagesWithBasicAuth() {
+    void sendShouldPostFormToMessagesWithBasicAuth() {
         sender(MESSAGING_SERVICE_SID, null, Duration.ofSeconds(10)).send(MESSAGE);
 
         FakeTwilio.Request request = twilio.lastRequest();
@@ -55,7 +55,7 @@ class TwilioSmsSenderTest {
     }
 
     @Test
-    void withoutAMessagingServiceTheFromNumberIsUsed() {
+    void sendWhenNoMessagingServiceShouldUseFromNumber() {
         sender(null, "+15005550006", Duration.ofSeconds(10)).send(MESSAGE);
 
         assertThat(twilio.lastRequest().form()).containsEntry("From", "+15005550006")
@@ -63,7 +63,7 @@ class TwilioSmsSenderTest {
     }
 
     @Test
-    void aRefusedMessageIsRejectedWithTwilioCodeButNotTheFullNumber() {
+    void sendWhenRefusedShouldRejectWithCodeButNotFullNumber() {
         twilio.answer(400, """
                 {"code": 21211, "message": "The 'To' number +919876543210 is not a valid phone number.",
                  "status": 400}""");
@@ -75,7 +75,7 @@ class TwilioSmsSenderTest {
     }
 
     @Test
-    void tooManyRequestsAndServerErrorsAreNotRejections() {
+    void sendWhenTooManyRequestsOrServerErrorShouldNotReject() {
         twilio.answer(429, "{\"code\": 20429}");
         assertThatThrownBy(() -> sender(MESSAGING_SERVICE_SID, null, Duration.ofSeconds(10)).send(MESSAGE))
                 .isInstanceOf(RestClientResponseException.class);
@@ -87,7 +87,7 @@ class TwilioSmsSenderTest {
     }
 
     @Test
-    void aSlowTwilioIsGivenUpOnAfterTheReadTimeout() {
+    void sendWhenTwilioIsSlowShouldGiveUpAfterReadTimeout() {
         twilio.answerAfter(Duration.ofSeconds(2));
 
         assertThatThrownBy(() -> sender(MESSAGING_SERVICE_SID, null, Duration.ofMillis(200)).send(MESSAGE))

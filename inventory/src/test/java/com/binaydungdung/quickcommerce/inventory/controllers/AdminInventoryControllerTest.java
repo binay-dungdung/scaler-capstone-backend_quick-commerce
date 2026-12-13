@@ -72,7 +72,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void receivingStockAnswersWithTheNewCounts() throws Exception {
+    void receiveStockShouldReturnNewCounts() throws Exception {
         when(inventoryService.receiveStock(any())).thenReturn(Result.success(new StockLevel(STORE, MILK, 30, 4, 26)));
 
         receive(stockBody(24))
@@ -87,7 +87,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void anUnknownStoreOrProductIs400WithItsOwnCode() throws Exception {
+    void receiveStockWhenStoreOrProductIsUnknownShouldReturn400WithCode() throws Exception {
         when(inventoryService.receiveStock(any()))
                 .thenReturn(Result.failure(new ReceiveStockFailure.UnknownStore(STORE)));
         receive(stockBody(24)).andExpect(status().isBadRequest())
@@ -101,7 +101,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void invalidReceiptsAre400() throws Exception {
+    void receiveStockWhenRequestIsInvalidShouldReturn400() throws Exception {
         receive(stockBody(0)).andExpect(status().isBadRequest());
         receive(stockBody(100_001)).andExpect(status().isBadRequest());
         receive("""
@@ -114,7 +114,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void writingOffStockPassesTheReason() throws Exception {
+    void writeOffStockShouldPassReason() throws Exception {
         when(inventoryService.writeOffStock(any())).thenReturn(Result.success(new StockLevel(STORE, MILK, 8, 0, 8)));
 
         writeOff(writeOffBody(2, "EXPIRED"))
@@ -126,7 +126,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void writingOffMoreThanIsAvailableIs409() throws Exception {
+    void writeOffStockWhenMoreThanAvailableShouldReturn409() throws Exception {
         when(inventoryService.writeOffStock(any())).thenReturn(Result.failure(new WriteOffFailure.NotEnoughStock(1)));
 
         writeOff(writeOffBody(2, "DAMAGED"))
@@ -136,7 +136,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void aWriteOffNeedsAKnownReason() throws Exception {
+    void writeOffStockWhenReasonIsUnknownShouldReturn400() throws Exception {
         writeOff(writeOffBody(2, "STOLEN")).andExpect(status().isBadRequest());
         writeOff(stockBody(2)).andExpect(status().isBadRequest());
 
@@ -144,7 +144,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void aStoresStockOfAProductIsShown() throws Exception {
+    void getStockShouldReturnStoresStockOfProduct() throws Exception {
         when(inventoryService.findStockLevel(STORE, MILK))
                 .thenReturn(Optional.of(new StockLevel(STORE, MILK, 5, 2, 3)));
 
@@ -156,7 +156,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void stockTheStoreNeverHadIs404() throws Exception {
+    void getStockWhenStoreNeverHadProductShouldReturn404() throws Exception {
         when(inventoryService.findStockLevel(STORE, MILK)).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/api/v1/admin/inventory/stock").principal(CALLER)
@@ -167,7 +167,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void aStockLookupNeedsBothIds() throws Exception {
+    void getStockWhenIdIsMissingShouldReturn400() throws Exception {
         mockMvc.perform(get("/api/v1/admin/inventory/stock").principal(CALLER)
                         .param("storeId", STORE.value().toString()))
                 .andExpect(status().isBadRequest());
@@ -180,7 +180,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void aStoreTheCallerDoesNotRunIs403AndReachesNoService() throws Exception {
+    void inventoryEndpointsWhenCallerDoesNotRunStoreShouldReturn403BeforeService() throws Exception {
         when(storeOperators.runsStore(new StoreStaff(BINAY, false), STORE)).thenReturn(false);
 
         receive(stockBody(24))
@@ -203,7 +203,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void movementsShowWhoRecordedEachReceiptAndWriteOff() throws Exception {
+    void listMovementsShouldShowWhoRecordedReceiptsAndWriteOffs() throws Exception {
         Instant at = Instant.parse("2026-12-02T04:30:00Z");
         UUID received = UUID.fromString("3e6a1c2b-9d4f-4a87-b1e0-6f2c5d8a9b10");
         UUID reserved = UUID.fromString("7b1d4e9a-2c6f-4d3b-a8e5-0c9f1b2d3e44");
@@ -233,7 +233,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void movementsNeedBothIdsAndAPageInRange() throws Exception {
+    void listMovementsWhenIdMissingOrPageOutOfRangeShouldReturn400() throws Exception {
         mockMvc.perform(get("/api/v1/admin/inventory/movements").principal(CALLER)
                         .param("storeId", STORE.value().toString()))
                 .andExpect(status().isBadRequest());
@@ -247,7 +247,7 @@ class AdminInventoryControllerTest {
     }
 
     @Test
-    void aPlatformAdminIsAskedAboutAsOne() throws Exception {
+    void getStockWhenPlatformAdminShouldPassAdminToStoreCheck() throws Exception {
         when(storeOperators.runsStore(new StoreStaff(BINAY, true), STORE)).thenReturn(true);
         when(inventoryService.findStockLevel(STORE, MILK))
                 .thenReturn(Optional.of(new StockLevel(STORE, MILK, 5, 2, 3)));

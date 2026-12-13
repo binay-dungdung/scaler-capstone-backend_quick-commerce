@@ -16,7 +16,7 @@ class ReservationExpiryTest {
     private final ReservationExpiry expiry = new ReservationExpiry(inventory, 2, meters);
 
     @Test
-    void fullBatchesAreFollowedByAnotherUntilOneIsShort() {
+    void expireRunOutWhenBatchIsFullShouldRunAnotherUntilOneIsShort() {
         when(inventory.expireRunOut(2)).thenReturn(2, 2, 1);
 
         assertThat(expiry.expireRunOut()).isEqualTo(5);
@@ -26,7 +26,7 @@ class ReservationExpiryTest {
     }
 
     @Test
-    void anEmptyFirstBatchEndsTheRun() {
+    void expireRunOutWhenFirstBatchIsEmptyShouldEndRun() {
         when(inventory.expireRunOut(2)).thenReturn(0);
 
         assertThat(expiry.expireRunOut()).isZero();

@@ -104,7 +104,7 @@ class PaymentFailoverDatabaseTest {
     }
 
     @Test
-    void whileRazorpayAnswersStripeIsNeverCalled() {
+    void startPaymentWhenRazorpayAnswersShouldNeverCallStripe() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("149.50")));
 
         assertThat(payment.gateway()).isEqualTo(GatewayName.RAZORPAY);
@@ -113,7 +113,7 @@ class PaymentFailoverDatabaseTest {
     }
 
     @Test
-    void whenRazorpayTimesOutTheNewPaymentGoesToStripe() {
+    void startPaymentWhenRazorpayTimesOutShouldUseStripe() {
         when(razorpay.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("read timed out"));
 
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("149.50")));
@@ -126,7 +126,7 @@ class PaymentFailoverDatabaseTest {
     }
 
     @Test
-    void afterTwoFailuresRazorpayIsNotCalledForThirtySecondsThenOneTrialCallBringsItBack() {
+    void startPaymentWhenRazorpayFailsTwiceShouldSkipItThirtySecondsThenTryOnce() {
         when(razorpay.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("HTTP 503"))
                 .thenThrow(new GatewayUnavailableException("HTTP 503"))
                 .thenAnswer(call -> new GatewayOrder("order_" + UUID.randomUUID()));
@@ -149,7 +149,7 @@ class PaymentFailoverDatabaseTest {
     }
 
     @Test
-    void whenNoGatewayCanOpenTheOrderThePaymentWaitsAndARetryUsesTheOrderATimedOutCallOpened() {
+    void startPaymentWhenNoGatewayOpensOrderShouldWaitAndRetryShouldReuseTimedOutOrder() {
         when(razorpay.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("read timed out"));
         when(stripe.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("read timed out"));
         StartPaymentCommand command = newOrderPayment("99");
@@ -168,7 +168,7 @@ class PaymentFailoverDatabaseTest {
     }
 
     @Test
-    void aPaymentAtStripeStaysThereThroughADeclineAndRazorpayComingBackAndStripePaysIt() {
+    void startPaymentWhenAtStripeShouldStayThroughDeclineAndRazorpayReturn() {
         when(razorpay.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("read timed out"))
                 .thenAnswer(call -> new GatewayOrder("order_" + UUID.randomUUID()));
         StartPaymentCommand command = newOrderPayment("50");
@@ -194,7 +194,7 @@ class PaymentFailoverDatabaseTest {
     }
 
     @Test
-    void expiryAsksOnlyTheGatewayThatHoldsThePaymentAndLeavesItWhenThatGatewayIsDown() {
+    void expireRunOutShouldAskOnlyHoldingGatewayAndLeaveWhenDown() {
         when(razorpay.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("read timed out"));
         PaymentDetails atStripe = started(paymentService.startPayment(newOrderPayment("75")));
         when(stripe.findCapturedPayment(anyString())).thenThrow(new GatewayUnavailableException("read timed out"));

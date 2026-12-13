@@ -30,7 +30,7 @@ class PublicKeyApiTest extends ServerTestBase {
     private MockMvc mockMvc;
 
     @Test
-    void theKeySetIsOpenAndCacheableForAShortTime() throws Exception {
+    void keySetShouldBePublicAndCacheableBriefly() throws Exception {
         mockMvc.perform(get("/.well-known/jwks.json"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("application/jwk-set+json"))
@@ -39,12 +39,12 @@ class PublicKeyApiTest extends ServerTestBase {
     }
 
     @Test
-    void theKeySetAcceptsOnlyGet() throws Exception {
+    void keySetWhenNotGetShouldBeRefused() throws Exception {
         mockMvc.perform(post("/.well-known/jwks.json")).andExpect(status().isUnauthorized());
     }
 
     @Test
-    void theNextKeyIsPublishedNextToTheKeyThatSigns() throws Exception {
+    void keySetShouldPublishNextKeyBesideSigningKey() throws Exception {
         JWKSet keySet = JWKSet.parse(mockMvc.perform(get("/.well-known/jwks.json"))
                 .andReturn().getResponse().getContentAsString());
 
@@ -53,7 +53,7 @@ class PublicKeyApiTest extends ServerTestBase {
     }
 
     @Test
-    void anAccessTokenFromLoginIsCheckedByThePublishedKeyWithTheSameKeyId() throws Exception {
+    void keySetShouldCheckLoginTokenByMatchingKeyId() throws Exception {
         String accessToken = JsonPath.read(register("binay+api-keys@example.com", "long-enough", "Binay")
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString(), "$.accessToken");

@@ -79,13 +79,13 @@ class ConfirmedOrderBacklogTest {
     }
 
     @Test
-    void theGaugesAreUnknownUntilTheFirstCheck() {
+    void gaugesWhenNotCheckedYetShouldBeUnknown() {
         assertThat(stuck()).isNaN();
         assertThat(oldestAgeSeconds()).isNaN();
     }
 
     @Test
-    void ordersConfirmedForMoreThanTenMinutesAreCountedAndTheOldestAgeGrowsBetweenChecks() {
+    void checkShouldCountOrdersConfirmedOverTenMinutesAndGrowOldestAge() {
         addOrder("CONFIRMED", NOW.minus(Duration.ofMinutes(25)));
         addOrder("CONFIRMED", NOW.minus(Duration.ofMinutes(10)));
         addOrder("CONFIRMED", NOW.minus(Duration.ofMinutes(9)));
@@ -101,7 +101,7 @@ class ConfirmedOrderBacklogTest {
     }
 
     @Test
-    void noConfirmedOrderMeansNothingStuckAndAnAgeOfZero() {
+    void checkWhenNoConfirmedOrderShouldReportNoneStuckAndZeroAge() {
         addOrder("DELIVERED", NOW.minus(Duration.ofHours(1)));
 
         backlog.check();
@@ -111,7 +111,7 @@ class ConfirmedOrderBacklogTest {
     }
 
     @Test
-    void theStuckOrdersAreListedLongestWaitingFirst() {
+    void findStuckShouldListLongestWaitingFirst() {
         UUID store = UUID.randomUUID();
         UUID waitingLongest = addOrder("CONFIRMED", NOW.minus(Duration.ofMinutes(40)), store);
         UUID waitingLess = addOrder("CONFIRMED", NOW.minus(Duration.ofMinutes(20)), store);
@@ -123,7 +123,7 @@ class ConfirmedOrderBacklogTest {
     }
 
     @Test
-    void aFailedCheckKeepsTheLastNumbers() {
+    void checkWhenQueryFailsShouldKeepLastNumbers() {
         OrderRepository failing = mock(OrderRepository.class);
         when(failing.findConfirmed(any()))
                 .thenReturn(confirmed(1, NOW.minus(Duration.ofMinutes(15))))

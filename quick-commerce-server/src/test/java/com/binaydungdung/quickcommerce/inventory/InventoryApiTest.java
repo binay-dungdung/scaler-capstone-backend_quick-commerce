@@ -45,7 +45,7 @@ class InventoryApiTest extends ServerTestBase {
     private InventoryService inventoryService;
 
     @Test
-    void aStoreOperatorReceivesStockThatCustomersSeeAsAvailable() throws Exception {
+    void receiveStockShouldShowAsAvailableToCustomers() throws Exception {
         String store = addStore();
         String milk = addProduct("Toned Milk");
         RequestPostProcessor operator = operatorOf(store);
@@ -70,7 +70,7 @@ class InventoryApiTest extends ServerTestBase {
     }
 
     @Test
-    void heldUnitsAreNotSoldTwiceAndCannotBeWrittenOff() throws Exception {
+    void writeOffStockWhenUnitsAreHeldShouldRefuse() throws Exception {
         String store = addStore();
         String milk = addProduct("Curd");
         mockMvc.perform(receive(store, milk, 2).with(PLATFORM_ADMIN)).andExpect(status().isOk());
@@ -95,7 +95,7 @@ class InventoryApiTest extends ServerTestBase {
     }
 
     @Test
-    void theMovementsShowWhoReceivedAndWroteOffStock() throws Exception {
+    void listMovementsShouldShowWhoReceivedAndWroteOff() throws Exception {
         String store = addStore();
         String milk = addProduct("Buttermilk");
         mockMvc.perform(receive(store, milk, 5).with(PLATFORM_ADMIN)).andExpect(status().isOk());
@@ -123,7 +123,7 @@ class InventoryApiTest extends ServerTestBase {
     }
 
     @Test
-    void stockIsReceivedOnlyForAnExistingStoreAndProduct() throws Exception {
+    void receiveStockWhenStoreOrProductUnknownShouldRefuse() throws Exception {
         String store = addStore();
         String milk = addProduct("Paneer");
 
@@ -140,7 +140,7 @@ class InventoryApiTest extends ServerTestBase {
     }
 
     @Test
-    void invalidFieldsAreListed() throws Exception {
+    void inventoryEndpointsWhenFieldsAreInvalidShouldListThem() throws Exception {
         mockMvc.perform(receive(UUID.randomUUID().toString(), UUID.randomUUID().toString(), 0).with(PLATFORM_ADMIN))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -151,7 +151,7 @@ class InventoryApiTest extends ServerTestBase {
     }
 
     @Test
-    void managingStockNeedsAStoreOperatorOrPlatformAdmin() throws Exception {
+    void inventoryEndpointsWhenNotStoreStaffShouldReturn403() throws Exception {
         String store = UUID.randomUUID().toString();
         String product = UUID.randomUUID().toString();
 
@@ -169,7 +169,7 @@ class InventoryApiTest extends ServerTestBase {
     }
 
     @Test
-    void aStoreOperatorReachesOnlyTheStoresTheyRun() throws Exception {
+    void inventoryEndpointsWhenOperatorDoesNotRunStoreShouldReturn403() throws Exception {
         String store = addStore();
         String otherStore = addStore();
         String milk = addProduct("Lassi");
@@ -195,7 +195,7 @@ class InventoryApiTest extends ServerTestBase {
     }
 
     @Test
-    void aStoreOperatorCannotReachOtherAdminPaths() throws Exception {
+    void adminPathsWhenStoreOperatorShouldReturn403() throws Exception {
         mockMvc.perform(get("/api/v1/admin/stores/{id}", UUID.randomUUID()).with(STORE_OPERATOR))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/v1/admin/categories").with(STORE_OPERATOR)
@@ -204,7 +204,7 @@ class InventoryApiTest extends ServerTestBase {
     }
 
     @Test
-    void checkingAvailabilityNeverNeedsAToken() throws Exception {
+    void checkAvailabilityShouldNeverNeedToken() throws Exception {
         mockMvc.perform(availability(UUID.randomUUID().toString(), UUID.randomUUID().toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.products[0].availability").value("OUT_OF_STOCK"));

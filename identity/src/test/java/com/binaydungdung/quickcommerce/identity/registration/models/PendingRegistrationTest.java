@@ -16,7 +16,7 @@ class PendingRegistrationTest {
     private static final PasswordHash HASH = new PasswordHash("$2a$10$hash");
 
     @Test
-    void theEmailIsNormalisedAndTheDisplayNameTrimmed() {
+    void createShouldNormaliseEmailAndTrimDisplayName() {
         PendingRegistration registration =
                 PendingRegistration.create(" Binay@Example.COM ", HASH, "  Binay ", "a".repeat(64), NOW, EXPIRES);
 
@@ -27,7 +27,7 @@ class PendingRegistrationTest {
     }
 
     @Test
-    void theDisplayNameMustNotBeBlankOrTooLong() {
+    void createWhenDisplayNameIsBlankOrTooLongShouldThrowException() {
         assertThatThrownBy(() -> PendingRegistration.create("binay@example.com", HASH, " ", "a".repeat(64), NOW,
                 EXPIRES)).hasMessage("displayName must not be blank");
         assertThatThrownBy(() -> PendingRegistration.create("binay@example.com", HASH, "b".repeat(101),
@@ -35,7 +35,7 @@ class PendingRegistrationTest {
     }
 
     @Test
-    void itMustExpireAfterItIsCreated() {
+    void createWhenExpiryIsNotAfterCreationShouldThrowException() {
         assertThatThrownBy(() -> PendingRegistration.create("binay@example.com", HASH, "Binay", "a".repeat(64), NOW,
                 NOW)).hasMessage("expiresAt must be after createdAt");
     }

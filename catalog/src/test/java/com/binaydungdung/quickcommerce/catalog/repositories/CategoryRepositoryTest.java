@@ -35,7 +35,7 @@ class CategoryRepositoryTest {
     }
 
     @Test
-    void aSavedCategoryIsFound() {
+    void findByIdWhenSavedShouldReturnCategory() {
         Category dairy = save(Category.topLevel("Dairy, Bread and Eggs", NOW));
         Category milk = save(Category.subcategoryOf(dairy, "Milk", NOW));
 
@@ -48,7 +48,7 @@ class CategoryRepositoryTest {
     }
 
     @Test
-    void namesAreCheckedUnderOneParentIgnoringLetterCase() {
+    void existsByNameShouldCheckUnderOneParentIgnoringCase() {
         Category dairy = save(Category.topLevel("Dairy, Bread and Eggs", NOW));
         save(Category.subcategoryOf(dairy, "Milk", NOW));
 
@@ -59,7 +59,7 @@ class CategoryRepositoryTest {
     }
 
     @Test
-    void theDatabaseRejectsTwoTopLevelCategoriesWithOneName() {
+    void saveWhenTopLevelNameIsTakenShouldBeRejectedByDatabase() {
         save(Category.topLevel("Snacks", NOW));
 
         assertThatThrownBy(() -> save(Category.topLevel("SNACKS", NOW)))
@@ -68,7 +68,7 @@ class CategoryRepositoryTest {
     }
 
     @Test
-    void theDatabaseRejectsTwoSubcategoriesWithOneNameUnderOneParent() {
+    void saveWhenSubcategoryNameIsTakenUnderParentShouldBeRejectedByDatabase() {
         Category dairy = save(Category.topLevel("Dairy, Bread and Eggs", NOW));
         save(Category.subcategoryOf(dairy, "Milk", NOW));
 
@@ -77,7 +77,7 @@ class CategoryRepositoryTest {
     }
 
     @Test
-    void oneNameMayBeUsedUnderDifferentParents() {
+    void saveWhenNameIsUsedUnderDifferentParentsShouldSucceed() {
         Category dairy = save(Category.topLevel("Dairy, Bread and Eggs", NOW));
         Category vegan = save(Category.topLevel("Vegan", NOW));
 
@@ -88,7 +88,7 @@ class CategoryRepositoryTest {
     }
 
     @Test
-    void activeIdsWithinACategoryAreItAndItsActiveSubcategories() {
+    void findActiveIdsWithinShouldReturnCategoryAndActiveSubcategories() {
         Category dairy = save(Category.topLevel("Dairy, Bread and Eggs", NOW));
         Category milk = save(Category.subcategoryOf(dairy, "Milk", NOW));
         Category curd = save(Category.subcategoryOf(dairy, "Curd", NOW));
@@ -103,7 +103,7 @@ class CategoryRepositoryTest {
     }
 
     @Test
-    void anInactiveParentHidesItsSubcategoriesToo() {
+    void findActiveIdsWithinWhenParentIsInactiveShouldReturnNothing() {
         Category dairy = save(Category.topLevel("Dairy, Bread and Eggs", NOW));
         save(Category.subcategoryOf(dairy, "Milk", NOW));
         deactivate(dairy);
@@ -113,7 +113,7 @@ class CategoryRepositoryTest {
     }
 
     @Test
-    void theDatabaseRejectsACategoryThatIsItsOwnParent() {
+    void saveWhenCategoryIsItsOwnParentShouldBeRejectedByDatabase() {
         Category dairy = save(Category.topLevel("Dairy, Bread and Eggs", NOW));
 
         assertThatThrownBy(() -> jdbc.update("UPDATE catalog.categories SET parent_id = id WHERE id = ?",

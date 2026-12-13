@@ -23,7 +23,7 @@ class PendingRegistrationRepositoryTest extends PostgresTestBase {
     private EntityManager entityManager;
 
     @Test
-    void aSavedRegistrationIsFoundByItsTokenHash() {
+    void findByTokenHashShouldReturnSavedRegistration() {
         PendingRegistration saved = save("binay@example.com", "first-password", "Binay", hash('a'), NOW);
 
         PendingRegistration found = repository.findByTokenHash(hash('a')).orElseThrow();
@@ -38,7 +38,7 @@ class PendingRegistrationRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void registeringAgainReplacesTheUnconfirmedRegistrationSoOnlyTheNewestLinkWorks() {
+    void saveWhenRegisteringAgainShouldReplaceUnconfirmedRegistration() {
         PendingRegistration first = save("binay@example.com", "first-password", "Binay", hash('a'), NOW);
         save("binay@example.com", "second-password", "Binay D", hash('b'), NOW.plusSeconds(60));
 
@@ -53,7 +53,7 @@ class PendingRegistrationRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void aConfirmedRegistrationIsNotReplaced() {
+    void saveWhenRegistrationConfirmedShouldNotReplaceIt() {
         PendingRegistration first = save("binay@example.com", "first-password", "Binay", hash('a'), NOW);
         repository.markConfirmed(first.getId(), NOW.plusSeconds(30));
 
@@ -65,7 +65,7 @@ class PendingRegistrationRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void aRegistrationCanBeConfirmedOnlyOnce() {
+    void markConfirmedWhenAlreadyConfirmedShouldChangeNothing() {
         PendingRegistration saved = save("binay@example.com", "first-password", "Binay", hash('a'), NOW);
 
         assertThat(repository.markConfirmed(saved.getId(), NOW.plusSeconds(60))).isOne();
@@ -75,7 +75,7 @@ class PendingRegistrationRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void anExpiredRegistrationCannotBeConfirmed() {
+    void markConfirmedWhenExpiredShouldChangeNothing() {
         PendingRegistration saved = save("binay@example.com", "first-password", "Binay", hash('a'), NOW);
 
         assertThat(repository.markConfirmed(saved.getId(), EXPIRES)).isZero();
@@ -83,7 +83,7 @@ class PendingRegistrationRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void deleteExpiredBeforeRemovesOnlyRegistrationsThatExpiredBeforeTheCutoff() {
+    void deleteExpiredBeforeShouldRemoveOnlyRegistrationsExpiredBeforeCutoff() {
         save("binay@example.com", "first-password", "Binay", hash('a'), NOW.minus(Duration.ofDays(9)));
         PendingRegistration recent = save("binay+recent@example.com", "first-password", "Binay", hash('b'),
                 NOW.minus(Duration.ofDays(2)));

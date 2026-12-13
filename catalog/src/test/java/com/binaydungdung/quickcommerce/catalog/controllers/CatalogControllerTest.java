@@ -51,7 +51,7 @@ class CatalogControllerTest {
     private CatalogService catalogService;
 
     @Test
-    void categoriesAreListedAsATree() throws Exception {
+    void listCategoriesShouldReturnTree() throws Exception {
         when(catalogService.listCategories()).thenReturn(List.of(
                 new TopCategory(DAIRY, "Dairy, Bread and Eggs", List.of(new CategoryDetails(MILK, "Milk", DAIRY)))));
 
@@ -66,7 +66,7 @@ class CatalogControllerTest {
     }
 
     @Test
-    void aCategoryListsOnePageOfProducts() throws Exception {
+    void listProductsShouldReturnOnePage() throws Exception {
         when(catalogService.listProducts(any(), any()))
                 .thenReturn(Optional.of(new ProductPage(List.of(TONED_MILK), 2, 10, true)));
 
@@ -88,7 +88,7 @@ class CatalogControllerTest {
     }
 
     @Test
-    void theFirstPageOfTwentyIsTheDefault() throws Exception {
+    void listProductsWhenNoPageGivenShouldReturnFirstPageOfTwenty() throws Exception {
         when(catalogService.listProducts(any(), any()))
                 .thenReturn(Optional.of(new ProductPage(List.of(), 0, 20, false)));
 
@@ -98,7 +98,7 @@ class CatalogControllerTest {
     }
 
     @Test
-    void anUnknownCategoryIs404WithItsOwnCode() throws Exception {
+    void listProductsWhenCategoryIsUnknownShouldReturn404WithCode() throws Exception {
         when(catalogService.listProducts(any(), any())).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/api/v1/categories/{id}/products", MILK.value()))
@@ -108,7 +108,7 @@ class CatalogControllerTest {
     }
 
     @Test
-    void anInvalidPageOrSizeIs400() throws Exception {
+    void listProductsWhenPageOrSizeIsInvalidShouldReturn400() throws Exception {
         String path = "/api/v1/categories/" + MILK.value() + "/products";
         mockMvc.perform(get(path).param("page", "-1")).andExpect(status().isBadRequest());
         mockMvc.perform(get(path).param("page", "1001")).andExpect(status().isBadRequest());
@@ -121,7 +121,7 @@ class CatalogControllerTest {
     }
 
     @Test
-    void searchPassesTheTextAndPage() throws Exception {
+    void searchShouldPassTextAndPage() throws Exception {
         when(catalogService.searchProducts(any(), any()))
                 .thenReturn(new ProductPage(List.of(TONED_MILK), 0, 5, false));
 
@@ -135,7 +135,7 @@ class CatalogControllerTest {
     }
 
     @Test
-    void searchNeedsShortNonBlankText() throws Exception {
+    void searchWhenTextIsBlankOrTooLongShouldReturn400() throws Exception {
         mockMvc.perform(get("/api/v1/products/search")).andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/products/search").param("q", " ")).andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/products/search").param("q", "x".repeat(101))).andExpect(status().isBadRequest());
@@ -144,7 +144,7 @@ class CatalogControllerTest {
     }
 
     @Test
-    void aProductIsReadById() throws Exception {
+    void getProductShouldReturnProduct() throws Exception {
         when(catalogService.findProduct(PRODUCT_ID)).thenReturn(Optional.of(new ProductDetails(PRODUCT_ID,
                 "Taaza Toned Milk", null, "Keep refrigerated.", "500 ml", MILK, rupees("29"), rupees("27.50"), 5,
                 Instant.parse("2026-12-02T04:30:00Z"))));
@@ -160,7 +160,7 @@ class CatalogControllerTest {
     }
 
     @Test
-    void anUnknownProductIs404WithItsOwnCode() throws Exception {
+    void getProductWhenUnknownShouldReturn404WithCode() throws Exception {
         when(catalogService.findProduct(any())).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/api/v1/products/{id}", UUID.randomUUID()))

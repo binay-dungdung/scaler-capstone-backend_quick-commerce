@@ -94,7 +94,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void startingAPaymentOpensAnOrderAtTheGatewayForNewPaymentsAndStartingItAgainReturnsTheSamePayment() {
+    void startPaymentShouldOpenGatewayOrderAndWhenAgainShouldReturnSamePayment() {
         StartPaymentCommand command = newOrderPayment("149.50");
 
         PaymentDetails first = started(paymentService.startPayment(command));
@@ -114,7 +114,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void aPaymentHasACheckoutForTheAppOnlyWhileItCanBePaid() {
+    void findByOrderIdShouldShowCheckoutOnlyWhilePayable() {
         StartPaymentCommand command = newOrderPayment("149.50");
         StartPaymentCommand cancelled = newOrderPayment("20");
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
@@ -136,7 +136,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void aPaymentCreatedInTheOrdersTransactionIsOpenedAtTheGatewayWithoutLookingForAnEarlierOrder() {
+    void startPaymentWhenCreatedInOrderTransactionShouldSkipLookingForEarlierOrder() {
         StartPaymentCommand command = newOrderPayment("120");
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
@@ -156,7 +156,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void aPaymentIsCreatedOnlyInsideTheCallersTransactionAndGoesIfThatRollsBack() {
+    void createPaymentShouldNeedCallersTransactionAndRollBackWithIt() {
         StartPaymentCommand command = newOrderPayment("10");
 
         assertThatThrownBy(() -> paymentService.createPayment(command))
@@ -170,7 +170,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void thePaymentsOfManyOrdersAreReadTogether() {
+    void findByOrderIdsShouldReadManyPayments() {
         PaymentDetails one = started(paymentService.startPayment(newOrderPayment("10")));
         PaymentDetails two = started(paymentService.startPayment(newOrderPayment("20")));
 
@@ -180,7 +180,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void whenTheGatewayIsDownThePaymentIsKeptAndStartingItAgainOpensTheGatewayOrder() {
+    void startPaymentWhenGatewayIsDownShouldKeepPaymentAndOpenOrderOnRetry() {
         StartPaymentCommand command = newOrderPayment("99");
         when(gateway.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("timed out"))
                 .thenReturn(new GatewayOrder("order_after_retry_" + command.orderId()));
@@ -199,7 +199,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void aRetryUsesTheOrderThatACallWhichTimedOutDidOpenInsteadOfOpeningAnother() {
+    void startPaymentWhenEarlierCallTimedOutShouldReuseItsOrder() {
         StartPaymentCommand command = newOrderPayment("99");
         when(gateway.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("read timed out"));
         paymentService.startPayment(command);
@@ -213,7 +213,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void whenTheGatewayCannotBeAskedForAnEarlierOrderTheRetryFailsAndOpensNothing() {
+    void startPaymentWhenFindOrderFailsShouldOpenNothing() {
         StartPaymentCommand command = newOrderPayment("99");
         when(gateway.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("timed out"));
         paymentService.startPayment(command);
@@ -227,7 +227,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void twoStartsOfTheSameOrderAtTheSameMomentMakeOnePayment() throws Exception {
+    void startPaymentWhenSameOrderAtOnceShouldMakeOnePayment() throws Exception {
         StartPaymentCommand command = newOrderPayment("75");
         CountDownLatch start = new CountDownLatch(1);
         Callable<PaymentDetails> starting = () -> {
@@ -253,7 +253,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void anOrderIsPaidForOneAmountByOneCustomer() {
+    void startPaymentWhenAmountOrCustomerDiffersShouldRefuse() {
         StartPaymentCommand command = newOrderPayment("75");
         started(paymentService.startPayment(command));
 
@@ -263,7 +263,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void startingAPaymentInsideATransactionIsRefused() {
+    void startPaymentWhenInTransactionShouldThrowException() {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
         assertThatThrownBy(() -> transaction.executeWithoutResult(
@@ -272,7 +272,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void aCaptureFromTheGatewayPaysThePaymentAndTellsTheListeners() {
+    void recordGatewayEventWhenCapturedShouldPayAndTellListeners() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("149.50")));
         clock.moveBy(Duration.ofMinutes(2));
 
@@ -288,7 +288,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void theSameEventSentTwiceIsAppliedOnce() {
+    void recordGatewayEventWhenSentTwiceShouldApplyOnce() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
         GatewayEvent event = captured(payment, "50");
 
@@ -299,7 +299,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void aFailedAttemptKeepsThePaymentPendingSoTheCustomerCanTryAgain() {
+    void recordGatewayEventWhenAttemptFailedShouldKeepPending() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
 
         GatewayEventOutcome outcome = record(new GatewayEvent.PaymentAttemptFailed(
@@ -314,7 +314,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void aCaptureOfAnotherAmountIsNotTakenAsPayment() {
+    void recordGatewayEventWhenAmountDiffersShouldNotPay() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
 
         GatewayEventOutcome outcome = record(captured(payment, "5"));
@@ -326,7 +326,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void aCaptureAfterTheOrderWasCancelledIsKeptSoTheMoneyCanGoBack() {
+    void recordGatewayEventWhenCancelledShouldKeepCaptureForRefund() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
         paymentService.cancelPayment(payment.orderId());
 
@@ -341,7 +341,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void anEventFromAnotherGatewayIsNotTakenForThisGatewaysOrderOrEvent() {
+    void recordGatewayEventWhenFromOtherGatewayShouldIgnore() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
         GatewayEvent event = captured(payment, "50");
 
@@ -354,7 +354,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void anEventForAGatewayOrderNoPaymentHasIsIgnored() {
+    void recordGatewayEventWhenNoPaymentHasOrderShouldIgnore() {
         GatewayEventOutcome outcome = record(
                 new GatewayEvent.PaymentCaptured(newEventId(), "order_nobody_knows", "pay_1", rupees("10")));
 
@@ -362,7 +362,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void aPendingPaymentCanBeCancelledOnceAndAPaidOneCannot() {
+    void cancelPaymentShouldCancelPendingOnceAndRefusePaid() {
         PaymentDetails pending = started(paymentService.startPayment(newOrderPayment("50")));
         PaymentDetails paid = started(paymentService.startPayment(newOrderPayment("60")));
         record(captured(paid, "60"));
@@ -380,7 +380,7 @@ class PaymentServiceDatabaseTest {
     }
 
     @Test
-    void whenAListenerFailsThePaymentStaysPendingAndTheGatewayCanSendTheEventAgain() {
+    void recordGatewayEventWhenListenerFailsShouldStayPendingForResend() {
         PaymentDetails payment = started(paymentService.startPayment(newOrderPayment("50")));
         GatewayEvent event = captured(payment, "50");
         listener.failFromNowOn(true);

@@ -65,7 +65,7 @@ public class OrderingApiTest extends ServerTestBase {
     private JdbcTemplate jdbc;
 
     @Test
-    void aCustomerChecksOutPlacesAnOrderAndTheStorePacksIt() throws Exception {
+    void placeOrderShouldLetStorePackIt() throws Exception {
         RequestPostProcessor binay = newCustomer();
         Place place = addStore();
         String milk = addProduct("Toned Milk", "28", 5);
@@ -136,7 +136,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void aPackedOrderGoesToARiderWhoDeliversItWhileTheCustomerFollowsIt() throws Exception {
+    void changeStatusWhenPackedShouldGoToRiderWhileCustomerTracksIt() throws Exception {
         UUID customerId = staffAccount("CUSTOMER");
         RequestPostProcessor binay = user(customerId.toString()).roles("CUSTOMER");
         Place place = addStore();
@@ -220,7 +220,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void aPackedOrderWaitsForARiderAndTheStoreSeesIt() throws Exception {
+    void listDeliveriesWhenNoRiderShouldShowOrderWaiting() throws Exception {
         RequestPostProcessor binay = newCustomer();
         Place place = addStore();
         String milk = addProduct("Toned Milk", "28", 5);
@@ -252,7 +252,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void theAppShowsHowSoonAnOrderArrivesAndABusyStoreTakesNoCheckoutUntilARiderStarts() throws Exception {
+    void startCheckoutWhenStoreBusyShouldRefuseUntilRiderStarts() throws Exception {
         Place place = addStore();
         String milk = addProduct("Toned Milk", "28", 5);
         receive(place.store, milk, 20);
@@ -301,7 +301,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void aLocationNoStoreServesHasNoEstimate() throws Exception {
+    void estimateWhenNoStoreServesShouldHaveNoEstimate() throws Exception {
         mockMvc.perform(get("/api/v1/deliveries/estimate").param("latitude", "-80.0").param("longitude", "0.0"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.serviceable").value(false))
@@ -312,7 +312,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void anOnlineOrderWaitsForItsPaymentAndTheGatewaysSignedWebhookConfirmsIt() throws Exception {
+    void placeOrderWhenOnlineShouldWaitUntilSignedWebhookConfirms() throws Exception {
         RequestPostProcessor binay = newCustomer();
         Place place = addStore();
         String lassi = addProduct("Sweet Lassi", "40", 5);
@@ -368,7 +368,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void aPaidOnlineOrderThatIsCancelledIsRefundedAndTheGatewaysWebhookSaysWhenTheMoneyWentBack() throws Exception {
+    void cancelOrderWhenPaidOnlineShouldRefundAndWebhookShouldMarkRefunded() throws Exception {
         UUID customerId = staffAccount("CUSTOMER");
         RequestPostProcessor binay = user(customerId.toString()).roles("CUSTOMER");
         Place place = addStore();
@@ -425,7 +425,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void anUnpaidOnlineOrderIsCancelledWhenTheCustomerCancelsItOrItsTimeRunsOutAndItsItemsGoBack() throws Exception {
+    void cancelOrderWhenUnpaidOnlineOrTimeRanOutShouldReturnItems() throws Exception {
         RequestPostProcessor binay = newCustomer();
         Place place = addStore();
         String buttermilk = addProduct("Buttermilk", "15", 5);
@@ -471,7 +471,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void whenTheStoreHasTooFewTheCheckoutListsTheShortageAndHoldsNothing() throws Exception {
+    void startCheckoutWhenStockIsShortShouldListShortageAndHoldNothing() throws Exception {
         RequestPostProcessor binay = newCustomer();
         Place place = addStore();
         String milk = addProduct("Curd", "35", 5);
@@ -494,7 +494,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void aCustomerCancelsBeforePickingAndTheItemsGoBackToTheStore() throws Exception {
+    void cancelOrderWhenBeforePickingShouldReturnItemsToStore() throws Exception {
         RequestPostProcessor binay = newCustomer();
         Place place = addStore();
         String milk = addProduct("Butter", "56", 5);
@@ -519,7 +519,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void aCheckoutIsRefusedWhenNoStoreServesTheAddressOrTheCartIsEmpty() throws Exception {
+    void startCheckoutWhenNoStoreServesOrCartEmptyShouldRefuse() throws Exception {
         RequestPostProcessor binay = newCustomer();
         Place place = addStore();
 
@@ -542,7 +542,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void aCustomerSeesAndChangesOnlyTheirOwnOrders() throws Exception {
+    void ordersWhenNotOwnOrderShouldReturn404() throws Exception {
         RequestPostProcessor binay = newCustomer();
         RequestPostProcessor someoneElse = newCustomer();
         Place place = addStore();
@@ -568,7 +568,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void aStoreOperatorSeesAndMovesOnlyTheOrdersOfTheStoresTheyRun() throws Exception {
+    void storeOrdersWhenOperatorDoesNotRunStoreShouldRefuse() throws Exception {
         RequestPostProcessor binay = newCustomer();
         Place place = addStore();
         Place otherPlace = addStore();
@@ -600,7 +600,7 @@ public class OrderingApiTest extends ServerTestBase {
     }
 
     @Test
-    void ordersAreForCustomersAndTheStoreSideForStoreStaff() throws Exception {
+    void orderEndpointsWhenRoleIsWrongShouldReturn403() throws Exception {
         String order = UUID.randomUUID().toString();
 
         mockMvc.perform(get("/api/v1/orders")).andExpect(status().isUnauthorized());

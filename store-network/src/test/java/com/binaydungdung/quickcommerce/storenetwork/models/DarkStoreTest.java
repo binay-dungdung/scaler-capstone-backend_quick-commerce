@@ -24,7 +24,7 @@ class DarkStoreTest {
     private static final Instant WEDNESDAY_10_00_IST = Instant.parse("2026-12-02T04:30:00Z");
 
     @Test
-    void aNewStoreIsActiveAndKeepsWhatItWasGiven() {
+    void createShouldBeActiveAndKeepGivenValues() {
         DarkStore store = store(3000, everyDay("06:00", "23:00"));
 
         assertThat(store.getId()).isNotNull();
@@ -39,7 +39,7 @@ class DarkStoreTest {
     }
 
     @Test
-    void nameAndAddressAreTrimmedAndMustNotBeBlank() {
+    void createShouldTrimNameAndAddressAndRefuseBlank() {
         DarkStore store = DarkStore.create("  Koramangala  ", " 80 Feet Road ", KORAMANGALA, 3000, KOLKATA,
                 everyDay("06:00", "23:00"), WEDNESDAY_10_00_IST);
 
@@ -50,7 +50,7 @@ class DarkStoreTest {
     }
 
     @Test
-    void theServiceRadiusMustBeBetween100MetersAnd15Kilometers() {
+    void createWhenRadiusOutside100MetersTo15KilometersShouldThrowException() {
         assertThat(store(100, everyDay("06:00", "23:00")).getServiceRadiusMeters()).isEqualTo(100);
         assertThat(store(15_000, everyDay("06:00", "23:00")).getServiceRadiusMeters()).isEqualTo(15_000);
         assertThatIllegalArgumentException().isThrownBy(() -> store(99, everyDay("06:00", "23:00")));
@@ -58,7 +58,7 @@ class DarkStoreTest {
     }
 
     @Test
-    void openingHoursNeedAtLeastOneDayAndAtMostOneWindowPerDay() {
+    void createWhenNoOpeningHoursOrDayRepeatsShouldThrowException() {
         assertThatIllegalArgumentException().isThrownBy(() -> store(3000, List.of()));
         assertThatIllegalArgumentException().isThrownBy(() -> store(3000, List.of(
                 hours(DayOfWeek.MONDAY, "06:00", "12:00"),
@@ -66,7 +66,7 @@ class DarkStoreTest {
     }
 
     @Test
-    void openingHoursAreListedFromMondayToSunday() {
+    void getOpeningHoursShouldListMondayToSunday() {
         DarkStore store = store(3000, List.of(
                 hours(DayOfWeek.SUNDAY, "08:00", "22:00"),
                 hours(DayOfWeek.MONDAY, "06:00", "23:00")));
@@ -76,7 +76,7 @@ class DarkStoreTest {
     }
 
     @Test
-    void itCoversLocationsWithinItsServiceRadiusOnly() {
+    void coversShouldBeTrueOnlyWithinServiceRadius() {
         DarkStore store = store(3000, everyDay("06:00", "23:00"));
 
         assertThat(store.covers(KORAMANGALA)).isTrue();
@@ -85,7 +85,7 @@ class DarkStoreTest {
     }
 
     @Test
-    void itIsOpenFromOpeningTimeUntilJustBeforeClosingTimeInItsOwnTimeZone() {
+    void isOpenAtShouldBeTrueFromOpeningUntilJustBeforeClosingInStoreTimeZone() {
         DarkStore store = store(3000, everyDay("06:00", "23:00"));
 
         assertThat(store.isOpenAt(ist("2026-12-02T05:59:59"))).isFalse();
@@ -95,7 +95,7 @@ class DarkStoreTest {
     }
 
     @Test
-    void theSameInstantCanBeOpenInOneTimeZoneAndClosedInAnother() {
+    void isOpenAtWhenTimeZonesDifferShouldDependOnStoreTimeZone() {
         DarkStore bengaluru = store(3000, everyDay("06:00", "23:00"));
         DarkStore london = DarkStore.create("London", "Old Street", KORAMANGALA, 3000, ZoneId.of("Europe/London"),
                 everyDay("06:00", "23:00"), WEDNESDAY_10_00_IST);
@@ -105,7 +105,7 @@ class DarkStoreTest {
     }
 
     @Test
-    void hoursThatCloseAfterMidnightKeepTheStoreOpenIntoTheNextDay() {
+    void isOpenAtWhenClosingAfterMidnightShouldStayOpenIntoNextDay() {
         DarkStore store = store(3000, List.of(hours(DayOfWeek.WEDNESDAY, "18:00", "02:00")));
 
         assertThat(store.isOpenAt(ist("2026-12-02T17:59:59"))).isFalse();
@@ -116,7 +116,7 @@ class DarkStoreTest {
     }
 
     @Test
-    void midnightToMidnightIsOpenAllDay() {
+    void isOpenAtWhenMidnightToMidnightShouldBeOpenAllDay() {
         DarkStore store = store(3000, List.of(hours(DayOfWeek.WEDNESDAY, "00:00", "00:00")));
 
         assertThat(store.isOpenAt(ist("2026-12-01T23:59:59"))).isFalse();
@@ -126,21 +126,21 @@ class DarkStoreTest {
     }
 
     @Test
-    void aDayWithoutHoursIsClosed() {
+    void isOpenAtWhenDayHasNoHoursShouldBeFalse() {
         DarkStore store = store(3000, List.of(hours(DayOfWeek.MONDAY, "06:00", "23:00")));
 
         assertThat(store.isOpenAt(WEDNESDAY_10_00_IST)).isFalse();
     }
 
     @Test
-    void theNextOpeningIsLaterTheSameDayWhenItHasNotOpenedYet() {
+    void nextOpeningAfterWhenNotOpenedYetShouldReturnSameDay() {
         DarkStore store = store(3000, everyDay("06:00", "23:00"));
 
         assertThat(store.nextOpeningAfter(ist("2026-12-02T05:00:00"))).contains(ist("2026-12-02T06:00:00"));
     }
 
     @Test
-    void theNextOpeningIsTheNextDayWithHoursAfterClosing() {
+    void nextOpeningAfterWhenClosedShouldReturnNextDayWithHours() {
         DarkStore store = store(3000, List.of(
                 hours(DayOfWeek.WEDNESDAY, "06:00", "23:00"),
                 hours(DayOfWeek.SATURDAY, "08:00", "20:00")));
@@ -149,7 +149,7 @@ class DarkStoreTest {
     }
 
     @Test
-    void theNextOpeningCanBeAWeekAway() {
+    void nextOpeningAfterWhenOnlyOneDayHasHoursShouldReturnAWeekLater() {
         DarkStore store = store(3000, List.of(hours(DayOfWeek.WEDNESDAY, "06:00", "08:00")));
 
         assertThat(store.nextOpeningAfter(ist("2026-12-02T09:00:00"))).contains(ist("2026-12-09T06:00:00"));

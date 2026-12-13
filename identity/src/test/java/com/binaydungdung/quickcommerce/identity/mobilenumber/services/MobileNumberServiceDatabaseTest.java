@@ -54,7 +54,7 @@ import static org.assertj.core.api.Assertions.assertThat;
     "identity.jwt.issuer=https://auth.binaydungdung.test",
     "identity.jwt.audience=quick-commerce-api"
 })
-class MobileNumberDatabaseTest {
+class MobileNumberServiceDatabaseTest {
 
     private static final ClientInfo PHONE = new ClientInfo("QuickCommerce-Android/3.2", "203.0.113.7");
     private static final String EMAIL = "binay@example.com";
@@ -67,7 +67,7 @@ class MobileNumberDatabaseTest {
         TestPostgres.register(registry, "notification", "identity");
         TestRedis.register(registry);
         registry.add("identity.jwt.signing-keys[0].key-id", () -> "test-key");
-        registry.add("identity.jwt.signing-keys[0].private-key", MobileNumberDatabaseTest::newPrivateKeyPem);
+        registry.add("identity.jwt.signing-keys[0].private-key", MobileNumberServiceDatabaseTest::newPrivateKeyPem);
     }
 
     @Autowired
@@ -102,7 +102,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void theRightCodeAddsTheNumberAndItCanThenLogIn() {
+    void verifyMobileNumberWhenCodeIsRightShouldAddNumberForLogin() {
         service.sendVerificationCode(binay, NUMBER);
         String code = sms.firstCode(NUMBER);
 
@@ -121,7 +121,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void aWrongCodeAddsNothing() {
+    void verifyMobileNumberWhenCodeIsWrongShouldAddNothing() {
         service.sendVerificationCode(binay, NUMBER);
         String wrong = sms.firstCode(NUMBER).equals("000000") ? "111111" : "000000";
 
@@ -131,7 +131,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void aCodeSentToOneNumberDoesNotAddAnother() {
+    void verifyMobileNumberWhenCodeWasForAnotherNumberShouldAddNothing() {
         service.sendVerificationCode(binay, NUMBER);
         String code = sms.firstCode(NUMBER);
 
@@ -141,7 +141,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void aCodeForAddingANumberDoesNotLogIn() {
+    void loginWithCodeWhenCodeIsForAddingNumberShouldFail() {
         addNumber(binay, NUMBER);
         clock.moveBy(Duration.ofMinutes(1));
         service.sendVerificationCode(binay, NUMBER);
@@ -152,7 +152,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void aNumberVerifiedByAnotherAccountMovesThereAndTheOldAccountIsEmailed() {
+    void verifyMobileNumberWhenNumberBelongsToAnotherAccountShouldMoveItAndEmailOldAccount() {
         AccountId oldPhoneOwner = register(OTHER_EMAIL);
         addNumber(oldPhoneOwner, NUMBER);
         otpLoginService.sendLoginCode(NUMBER);
@@ -173,7 +173,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void afterChangingTheNumberTheOldNumberSignsUpInsteadOfLoggingIn() {
+    void loginWithCodeWhenNumberWasChangedShouldSignUpOldNumber() {
         addNumber(binay, NUMBER);
         otpLoginService.sendLoginCode(NUMBER);
         String oldNumberCode = sms.codeNumber(2, NUMBER);
@@ -186,7 +186,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void aNumberThatSignedUpItsOwnAccountStaysThere() {
+    void verifyMobileNumberWhenNumberHasOwnAccountShouldRefuse() {
         AccountId phoneOnly = signUp(NUMBER);
 
         service.sendVerificationCode(binay, NUMBER);
@@ -199,7 +199,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void aSignedUpAccountKeepsItsOnlyNumberButCanSwitchToAnother() {
+    void removeMobileNumberWhenAccountHasNoEmailShouldRefuse() {
         AccountId phoneOnly = signUp(NUMBER);
 
         assertThat(failureOf(service.removeMobileNumber(phoneOnly)))
@@ -211,7 +211,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void aNumberOutsideTheAllowedCountriesGetsNoCode() {
+    void sendVerificationCodeWhenCountryNotAllowedShouldSendNothing() {
         MobileNumber foreign = new MobileNumber("+14155550123");
 
         assertThat(failureOf(service.sendVerificationCode(binay, foreign)))
@@ -220,7 +220,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void verifyingTheSameNumberAgainSendsNoNewEmail() {
+    void verifyMobileNumberWhenSameNumberAgainShouldSendNoEmail() {
         addNumber(binay, NUMBER);
         int emailsBefore = sentTo(EMAIL).size();
         clock.moveBy(Duration.ofMinutes(1));
@@ -232,7 +232,7 @@ class MobileNumberDatabaseTest {
     }
 
     @Test
-    void removingTheNumberStopsOtpLoginToTheAccountAndEmailsIt() {
+    void removeMobileNumberShouldStopOtpLoginAndEmailAccount() {
         addNumber(binay, NUMBER);
         otpLoginService.sendLoginCode(NUMBER);
         String loginCode = sms.codeNumber(2, NUMBER);

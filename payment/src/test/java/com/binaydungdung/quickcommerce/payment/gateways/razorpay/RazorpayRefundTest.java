@@ -47,7 +47,7 @@ class RazorpayRefundTest {
     }
 
     @Test
-    void aNormalRefundOfTheWholeAmountGoesWithOurReferenceAndItsIdempotencyKey() throws Exception {
+    void refundShouldSendWholeAmountWithReferenceAndIdempotencyKey() throws Exception {
         razorpay.answer(200, PENDING);
 
         GatewayRefund refund = gateway.refund("pay_29QQoUBi66xm2f", rupees("149.50"), REFERENCE);
@@ -65,7 +65,7 @@ class RazorpayRefundTest {
     }
 
     @Test
-    void aRefundIsReadByItsIdAndItsStatusBecomesOurs() {
+    void findRefundShouldMapStatusToOurs() {
         razorpay.answer(200, PENDING.replace("\"pending\"", "\"processed\""));
         assertThat(gateway.findRefund("rfnd_FP8QHiV938haTz"))
                 .isEqualTo(new GatewayRefund("rfnd_FP8QHiV938haTz", GatewayRefund.Status.REFUNDED, null));
@@ -77,7 +77,7 @@ class RazorpayRefundTest {
     }
 
     @Test
-    void aRefundRazorpaySaysNoToIsRefusedWithItsReason() {
+    void refundWhenRazorpayRefusesShouldReturnRefusedWithReason() {
         razorpay.answer(400, """
                 {"error": {"code": "BAD_REQUEST_ERROR",
                  "description": "Your account does not have enough balance to carry out the refund operation."}}""");
@@ -87,7 +87,7 @@ class RazorpayRefundTest {
     }
 
     @Test
-    void aCallStillRunningWithTheSameKeyOrAServerErrorIsNoAnswer() {
+    void refundWhenKeyInUseOrServerErrorShouldThrowGatewayUnavailable() {
         razorpay.answer(409, """
                 {"error": {"code": "BAD_REQUEST_ERROR",
                  "description": "Another request with the same idempotency key is still in progress"}}""");
@@ -103,7 +103,7 @@ class RazorpayRefundTest {
     }
 
     @Test
-    void anAnswerWithoutARefundIdIsNoAnswer() {
+    void refundWhenAnswerHasNoRefundIdShouldThrowGatewayUnavailable() {
         razorpay.answer(200, "{}");
 
         assertThatThrownBy(() -> gateway.refund("pay_29QQoUBi66xm2f", rupees("149.50"), REFERENCE))

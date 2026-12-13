@@ -57,7 +57,7 @@ import static org.assertj.core.api.Assertions.assertThat;
     "identity.jwt.issuer=https://auth.binaydungdung.test",
     "identity.jwt.audience=quick-commerce-api"
 })
-class OtpLoginDatabaseTest {
+class OtpLoginServiceDatabaseTest {
 
     private static final ClientInfo PHONE = new ClientInfo("QuickCommerce-Android/3.2", "203.0.113.7");
     private static final String EMAIL = "binay@example.com";
@@ -68,7 +68,7 @@ class OtpLoginDatabaseTest {
         TestPostgres.register(registry, "notification", "identity");
         TestRedis.register(registry);
         registry.add("identity.jwt.signing-keys[0].key-id", () -> "test-key");
-        registry.add("identity.jwt.signing-keys[0].private-key", OtpLoginDatabaseTest::newPrivateKeyPem);
+        registry.add("identity.jwt.signing-keys[0].private-key", OtpLoginServiceDatabaseTest::newPrivateKeyPem);
     }
 
     @Autowired
@@ -107,7 +107,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void theCodeFromTheSmsLogsInOnceAndStartsASession() {
+    void loginWithCodeShouldLogInOnceAndStartSession() {
         CodeSent sent = successOf(service.sendLoginCode(NUMBER));
         String code = sms.firstCode(NUMBER);
 
@@ -125,7 +125,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void aNumberWithoutAnAccountGetsACodeThatSignsUpOnceADisplayNameIsGiven() {
+    void loginWithCodeWhenNumberHasNoAccountShouldSignUpOnceNameIsGiven() {
         MobileNumber newNumber = new MobileNumber("+919999900000");
         successOf(service.sendLoginCode(newNumber));
         String code = sms.firstCode(newNumber);
@@ -154,7 +154,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void theNextCodeToASignedUpNumberLogsInToTheSameAccount() {
+    void loginWithCodeWhenNumberSignedUpShouldLogInToSameAccount() {
         MobileNumber newNumber = new MobileNumber("+919999900000");
         successOf(service.sendLoginCode(newNumber));
         successOf(service.loginWithCode(new OtpLoginCommand(newNumber, sms.firstCode(newNumber), "Binay", PHONE)));
@@ -170,12 +170,12 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void askingForACodeAnswersTheSameWhetherOrNotTheNumberHasAnAccount() {
+    void sendLoginCodeShouldAnswerSameWhetherOrNotNumberHasAccount() {
         assertThat(service.sendLoginCode(NUMBER)).isEqualTo(service.sendLoginCode(new MobileNumber("+919999900001")));
     }
 
     @Test
-    void aNumberOutsideTheAllowedCountriesGetsNoCode() {
+    void sendLoginCodeWhenCountryNotAllowedShouldSendNothing() {
         MobileNumber foreign = new MobileNumber("+14155550123");
 
         assertThat(failureOf(service.sendLoginCode(foreign)))
@@ -185,7 +185,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void aWrongCodeForANewNumberCountsATryAndSignsNothingUp() {
+    void loginWithCodeWhenCodeIsWrongForNewNumberShouldCountTryAndSignUpNothing() {
         MobileNumber newNumber = new MobileNumber("+919999900000");
         successOf(service.sendLoginCode(newNumber));
         String code = sms.firstCode(newNumber);
@@ -198,7 +198,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void aSignedUpAccountHasNoEmailSoEmailsToItAreSkipped() {
+    void emailAccountWhenAccountHasNoEmailShouldSkipEmail() {
         MobileNumber newNumber = new MobileNumber("+919999900000");
         successOf(service.sendLoginCode(newNumber));
         successOf(service.loginWithCode(new OtpLoginCommand(newNumber, sms.firstCode(newNumber), "Binay", PHONE)));
@@ -214,7 +214,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void twoSignUpsWithTheSameCodeMakeOneAccount() throws Exception {
+    void loginWithCodeWhenTwoSignUpsUseSameCodeShouldMakeOneAccount() throws Exception {
         MobileNumber newNumber = new MobileNumber("+919999900000");
         successOf(service.sendLoginCode(newNumber));
         String code = sms.firstCode(newNumber);
@@ -234,7 +234,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void wrongTriesAreSavedAndTheFifthEndsTheCode() {
+    void loginWithCodeWhenFifthTryIsWrongShouldEndCode() {
         service.sendLoginCode(NUMBER);
         String code = sms.firstCode(NUMBER);
         String wrong = code.equals("000000") ? "111111" : "000000";
@@ -252,7 +252,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void askingAgainAfterTheWaitReplacesTheCodeAndOnlyTheNewestWorks() {
+    void sendLoginCodeWhenAskedAgainAfterWaitShouldReplaceCode() {
         service.sendLoginCode(NUMBER);
         String first = sms.firstCode(NUMBER);
         clock.moveBy(Duration.ofSeconds(30));
@@ -268,7 +268,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void askingAgainTooSoonSendsNothingAndTheFirstCodeKeepsWorking() {
+    void sendLoginCodeWhenAskedAgainTooSoonShouldSendNothing() {
         service.sendLoginCode(NUMBER);
         String first = sms.firstCode(NUMBER);
         clock.moveBy(Duration.ofSeconds(29));
@@ -280,7 +280,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void atMostFiveCodesAnHourAreSentEvenWithoutTheRateLimiter() {
+    void sendLoginCodeShouldSendAtMostFiveCodesAnHour() {
         for (int i = 0; i < 6; i++) {
             service.sendLoginCode(NUMBER);
             clock.moveBy(Duration.ofMinutes(1));
@@ -293,7 +293,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void anExpiredCodeIsRefusedWithoutCountingATry() {
+    void loginWithCodeWhenCodeExpiredShouldRefuseWithoutCountingTry() {
         service.sendLoginCode(NUMBER);
         String code = sms.firstCode(NUMBER);
         clock.moveBy(Duration.ofMinutes(5));
@@ -304,7 +304,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void aLockedAccountGetsACodeButHearsItIsLockedOnlyWithTheRightCode() {
+    void loginWithCodeWhenAccountIsLockedShouldSayLockedOnlyWithRightCode() {
         jdbc.update("UPDATE identity.accounts SET status = 'LOCKED' WHERE id = ?", accountId);
         service.sendLoginCode(NUMBER);
         String code = sms.firstCode(NUMBER);
@@ -318,7 +318,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void theStoredHashIsKeyedSoTheCodeCannotBeFoundFromTheTableAlone() {
+    void sendLoginCodeShouldStoreKeyedHash() {
         service.sendLoginCode(NUMBER);
         String code = sms.firstCode(NUMBER);
 
@@ -329,7 +329,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void twoLoginsWithTheSameCodeStartOneSession() throws Exception {
+    void loginWithCodeWhenSameCodeUsedTwiceAtOnceShouldStartOneSession() throws Exception {
         service.sendLoginCode(NUMBER);
         String code = sms.firstCode(NUMBER);
 
@@ -349,7 +349,7 @@ class OtpLoginDatabaseTest {
     }
 
     @Test
-    void theCleanupDeletesCodesADayAfterTheyExpired() {
+    void deleteExpiredShouldDeleteCodesOneDayAfterExpiry() {
         service.sendLoginCode(NUMBER);
         sms.firstCode(NUMBER);
         clock.moveBy(Duration.ofMinutes(5).plus(Duration.ofDays(1)).minusSeconds(1));

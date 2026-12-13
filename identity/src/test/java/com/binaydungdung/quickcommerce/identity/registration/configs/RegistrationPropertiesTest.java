@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class RegistrationPropertiesTest {
 
     @Test
-    void unsetValuesFallBackToTheDefaults() {
+    void createWhenUnsetShouldUseDefaults() {
         RegistrationProperties properties = new RegistrationProperties(null, null, null);
 
         assertThat(properties.linkUrl()).isEqualTo(URI.create("http://localhost:3000/register/confirm"));
@@ -21,7 +21,7 @@ class RegistrationPropertiesTest {
     }
 
     @Test
-    void theLinkUrlMustBeAnAbsoluteWebAddressWithoutAFragment() {
+    void createWhenLinkUrlIsNotAbsoluteOrHasFragmentShouldThrowException() {
         assertThatThrownBy(() -> new RegistrationProperties(URI.create("/register/confirm"), null, null))
                 .hasMessage("identity.registration.link-url must be an absolute http or https URL");
         assertThatThrownBy(() -> new RegistrationProperties(URI.create("ftp://binaydungdung.example/x"), null, null))
@@ -32,13 +32,13 @@ class RegistrationPropertiesTest {
     }
 
     @Test
-    void aLinkMustWorkForAtLeastAMinute() {
+    void createWhenLinkValidForIsUnderAMinuteShouldThrowException() {
         assertThatThrownBy(() -> new RegistrationProperties(null, Duration.ofSeconds(59), null))
                 .hasMessage("identity.registration.link-valid-for must be at least 1 minute");
     }
 
     @Test
-    void theCleanupNeedsAPositiveIntervalAndBatchSize() {
+    void createCleanupWhenIntervalOrBatchSizeNotPositiveShouldThrowException() {
         assertThatThrownBy(() -> new Cleanup(Duration.ZERO, null, null))
                 .hasMessage("identity.registration.cleanup.interval must be positive");
         assertThatThrownBy(() -> new Cleanup(null, Duration.ofDays(-1), null))

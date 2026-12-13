@@ -72,13 +72,13 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theDocsAreOpenApi3WithoutAnAccessToken() {
+    void apiDocsShouldBeOpenApi3WithoutAccessToken() {
         assertThat(docs.path("openapi").asText()).startsWith("3.0");
         assertThat(docs.at("/info/title").asText()).isEqualTo("Quick Commerce API");
     }
 
     @Test
-    void theSwaggerUiIsServedWithoutAnAccessToken() throws Exception {
+    void swaggerUiShouldBeServedWithoutAccessToken() throws Exception {
         mockMvc.perform(get("/swagger-ui.html"))
                 .andExpect(status().isFound())
                 .andExpect(redirectedUrl("/swagger-ui/index.html"));
@@ -89,7 +89,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void everyAuthEndpointAndThePublicKeySetAreListed() {
+    void apiDocsShouldListEveryAuthEndpointAndPublicKeySet() {
         assertThat(operations()).containsKeys(
                 "POST /api/v1/auth/register",
                 "POST /api/v1/auth/register/confirm",
@@ -108,7 +108,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theStoreEndpointsAreListed() {
+    void apiDocsShouldListStoreEndpoints() {
         assertThat(operations()).containsKeys(
                 "POST /api/v1/admin/stores",
                 "GET /api/v1/admin/stores/{id}",
@@ -117,7 +117,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theServingStoreLocationIsTwoRequiredQueryParameters() {
+    void apiDocsShouldListServingStoreLocationAsTwoRequiredParameters() {
         JsonNode parameters = operations().get("GET /api/v1/stores/serving").path("parameters");
 
         assertThat(parameters).hasSize(2);
@@ -130,7 +130,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theCatalogEndpointsAreListed() {
+    void apiDocsShouldListCatalogEndpoints() {
         assertThat(operations()).containsKeys(
                 "POST /api/v1/admin/categories",
                 "POST /api/v1/admin/products",
@@ -141,7 +141,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void searchAndPagingAreOptionalQueryParametersExceptTheSearchText() {
+    void apiDocsShouldListPagingAsOptionalAndSearchTextAsRequired() {
         JsonNode search = operations().get("GET /api/v1/products/search").path("parameters");
         JsonNode list = operations().get("GET /api/v1/categories/{id}/products").path("parameters");
 
@@ -154,7 +154,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theInventoryEndpointsAreListedWithoutAnyReservationEndpoint() {
+    void apiDocsShouldListInventoryEndpointsWithoutReservationEndpoints() {
         assertThat(operations()).containsKeys(
                 "POST /api/v1/admin/inventory/receipts",
                 "POST /api/v1/admin/inventory/write-offs",
@@ -164,7 +164,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theStockLookupAndAvailabilityTakeRequiredParameters() {
+    void apiDocsShouldListStockAndAvailabilityParametersAsRequired() {
         JsonNode stock = operations().get("GET /api/v1/admin/inventory/stock").path("parameters");
         JsonNode availability = operations().get("GET /api/v1/stores/{storeId}/availability").path("parameters");
 
@@ -177,7 +177,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theCartEndpointsAreListedWithoutAnAccountIdAnywhere() {
+    void apiDocsShouldListCartEndpointsWithoutAccountId() {
         assertThat(operations()).containsKeys(
                 "GET /api/v1/cart",
                 "DELETE /api/v1/cart",
@@ -192,7 +192,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theOrderEndpointsAreListedWithoutAnAccountIdAnywhere() {
+    void apiDocsShouldListOrderEndpointsWithoutAccountId() {
         assertThat(operations()).containsKeys(
                 "POST /api/v1/checkouts",
                 "POST /api/v1/orders",
@@ -216,7 +216,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void thePaymentEndpointsAreListedWithoutAPathToStartAPayment() {
+    void apiDocsShouldListPaymentEndpointsWithoutStartPaymentPath() {
         assertThat(operations()).containsKeys(
                 "POST /api/v1/payments/webhooks/simulated",
                 "POST /api/v1/payments/webhooks/razorpay",
@@ -231,12 +231,12 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void actuatorEndpointsAreNotListed() {
+    void apiDocsShouldNotListActuatorEndpoints() {
         assertThat(operations().keySet()).noneMatch(operation -> operation.contains("/actuator"));
     }
 
     @Test
-    void accessTokensAreSentAsABearerJwt() {
+    void apiDocsShouldDescribeBearerJwt() {
         JsonNode scheme = docs.at("/components/securitySchemes/bearerToken");
 
         assertThat(scheme.path("type").asText()).isEqualTo("http");
@@ -246,7 +246,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void onlyThePublicEndpointsAreDocumentedWithoutAToken() {
+    void apiDocsShouldMarkOnlyPublicEndpointsWithoutToken() {
         operations().forEach((name, operation) -> {
             boolean documentedAsPublic = operation.has("security") && operation.path("security").isEmpty();
             assertThat(documentedAsPublic).as(name).isEqualTo(PUBLIC_OPERATIONS.contains(name));
@@ -254,7 +254,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void everyOperationHasASummaryATagAndA500() {
+    void apiDocsShouldGiveEveryOperationSummaryTagAnd500() {
         operations().forEach((name, operation) -> {
             assertThat(operation.path("summary").asText()).as(name).isNotBlank();
             assertThat(operation.path("tags").isEmpty()).as(name).isFalse();
@@ -264,7 +264,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void operationsThatNeedATokenDocumentThe401() {
+    void apiDocsWhenOperationNeedsTokenShouldList401() {
         operations().forEach((name, operation) -> {
             if (!PUBLIC_OPERATIONS.contains(name)) {
                 assertThat(operation.at("/responses/401/headers/WWW-Authenticate").isMissingNode())
@@ -274,7 +274,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void operationsWithABodyDocumentThe400() {
+    void apiDocsWhenOperationHasBodyShouldList400() {
         operations().forEach((name, operation) -> {
             if (operation.has("requestBody")) {
                 assertThat(operation.at("/responses/400/content/application~1problem+json").isMissingNode())
@@ -284,7 +284,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void registerAnswers202WithoutABody() {
+    void apiDocsShouldListRegisterAs202WithoutBody() {
         JsonNode accepted = operations().get("POST /api/v1/auth/register").at("/responses/202");
 
         assertThat(accepted.isMissingNode()).isFalse();
@@ -292,7 +292,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void confirmingARegistrationLoginAndRefreshReturnATokenPair() {
+    void apiDocsShouldListTokenPairForConfirmLoginAndRefresh() {
         String tokenResponse = "#/components/schemas/TokenResponse";
 
         assertThat(responseSchema("POST /api/v1/auth/register/confirm", "201")).isEqualTo(tokenResponse);
@@ -305,7 +305,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theErrorCodesOfEachEndpointAreDocumented() {
+    void apiDocsShouldListErrorCodesOfEachEndpoint() {
         assertThat(operations().get("POST /api/v1/auth/register").at("/responses/409").isMissingNode()).isTrue();
         assertThat(description("POST /api/v1/auth/register", "400")).contains("WEAK_PASSWORD");
         assertThat(description("POST /api/v1/auth/register/confirm", "400")).contains("INVALID_REGISTRATION_LINK");
@@ -368,7 +368,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void rateLimitedEndpointsDocumentThe429WithRetryAfter() {
+    void apiDocsWhenRateLimitedShouldList429WithRetryAfter() {
         for (String name : RATE_LIMITED_OPERATIONS) {
             JsonNode tooMany = operations().get(name).at("/responses/429");
             assertThat(tooMany.path("description").asText()).as(name).contains("TOO_MANY_ATTEMPTS");
@@ -377,7 +377,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void requestFieldsAreMarkedRequired() {
+    void apiDocsShouldMarkRequestFieldsRequired() {
         assertThat(fieldNames(docs.at("/components/schemas/RegisterRequest/required")))
                 .containsExactlyInAnyOrder("email", "password", "displayName");
         assertThat(fieldNames(docs.at("/components/schemas/ConfirmRegistrationRequest/required")))
@@ -420,7 +420,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void theProblemSchemaHasTheStableCode() {
+    void apiDocsShouldGiveProblemSchemaCode() {
         JsonNode problem = docs.at("/components/schemas/Problem");
 
         assertThat(fieldNames(problem.path("required"))).contains("code", "status");
@@ -428,7 +428,7 @@ class ApiDocsApiTest extends ServerTestBase {
     }
 
     @Test
-    void everySchemaReferenceResolves() {
+    void apiDocsShouldResolveEverySchemaReference() {
         List<String> references = new ArrayList<>();
         collectReferences(docs, references);
 

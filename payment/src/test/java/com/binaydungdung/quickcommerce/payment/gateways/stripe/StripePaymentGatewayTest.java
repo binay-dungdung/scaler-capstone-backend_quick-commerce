@@ -47,7 +47,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void aPaymentIntentIsCreatedForTheAmountInPaiseWithOurPaymentIdAsItsIdempotencyKeyAndMetadata() {
+    void createOrderShouldCreatePaymentIntentInPaiseWithIdempotencyKeyAndMetadata() {
         stripe.answer(200, """
                 {"id": "pi_3MtwBwLkdIwHu7ix28a3tqPa", "object": "payment_intent", "amount": 14950,
                  "amount_received": 0, "currency": "inr", "status": "requires_payment_method",
@@ -74,7 +74,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void creatingThePaymentIntentAgainForTheSamePaymentSendsTheSameIdempotencyKey() {
+    void createOrderWhenSamePaymentAgainShouldSendSameIdempotencyKey() {
         stripe.answer(200, SUCCEEDED);
 
         gateway.createOrder(PAYMENT_ID, rupees("149.50"));
@@ -86,7 +86,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void aPaymentIntentAnsweredWithoutItsClientSecretCannotBePaidSoTheGatewayIsUnavailable() {
+    void createOrderWhenNoClientSecretShouldThrowGatewayUnavailable() {
         stripe.answer(200, """
                 {"id": "pi_3MtwBwLkdIwHu7ix28a3tqPa", "amount": 14950, "amount_received": 0, "currency": "inr",
                  "status": "requires_payment_method", "client_secret": null}""");
@@ -97,7 +97,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void closingAnOrderCancelsThePaymentIntentAsAbandoned() {
+    void closeOrderShouldCancelPaymentIntentAsAbandoned() {
         stripe.answer(200, """
                 {"id": "pi_3MtwBwLkdIwHu7ix28a3tqPa", "object": "payment_intent", "status": "canceled",
                  "cancellation_reason": "abandoned"}""");
@@ -113,7 +113,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void aPaymentIntentThatIsAlreadyCanceledOrSucceededIsLeftAsItIs() {
+    void closeOrderWhenAlreadyCanceledOrSucceededShouldLeaveIt() {
         stripe.answer(400, """
                 {"error": {"type": "invalid_request_error", "code": "payment_intent_unexpected_state",
                  "message": "You cannot cancel this PaymentIntent because it has a status of succeeded."}}""");
@@ -124,7 +124,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void aPaymentIntentThatCannotBeCancelledForAnotherReasonIsTriedAgainLater() {
+    void closeOrderWhenCancelRefusedForOtherReasonShouldThrowGatewayUnavailable() {
         stripe.answer(404, """
                 {"error": {"type": "invalid_request_error", "code": "resource_missing",
                  "message": "No such payment_intent: 'pi_1'"}}""");
@@ -145,7 +145,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void aSucceededPaymentIntentHasItsLatestChargeAsTheCapturedPayment() {
+    void findCapturedPaymentWhenSucceededShouldReturnLatestCharge() {
         stripe.answer(200, SUCCEEDED);
 
         assertThat(gateway.findCapturedPayment("pi_3MtwBwLkdIwHu7ix28a3tqPa"))
@@ -156,7 +156,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void aPaymentIntentThatFailedOrIsStillBeingPaidHasNoCapturedPayment() {
+    void findCapturedPaymentWhenFailedOrInProgressShouldReturnEmpty() {
         stripe.answer(200, """
                 {"id": "pi_1", "amount": 14950, "amount_received": 0, "currency": "inr",
                  "status": "requires_payment_method", "latest_charge": "ch_1",
@@ -171,7 +171,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void aServerErrorAWrongKeyABusyKeyOrAnAnswerWithoutAnIdMeanTheGatewayIsUnavailable() {
+    void callsWhenServerErrorWrongOrBusyKeyOrNoIdShouldThrowGatewayUnavailable() {
         stripe.answer(500, """
                 {"error": {"type": "api_error", "message": "An unknown error occurred"}}""");
         assertThatThrownBy(() -> gateway.createOrder(PAYMENT_ID, rupees("10")))
@@ -201,7 +201,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void aSucceededPaymentIntentWithoutItsChargeIsNotTakenAsPaid() {
+    void findCapturedPaymentWhenSucceededWithoutChargeShouldReturnEmpty() {
         stripe.answer(200, """
                 {"id": "pi_1", "amount": 14950, "amount_received": 14950, "currency": "inr", "status": "succeeded",
                  "latest_charge": null}""");
@@ -211,7 +211,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void aSlowAnswerIsGivenUpOnAfterTheReadTimeout() {
+    void createOrderWhenAnswerIsSlowShouldGiveUpAfterReadTimeout() {
         stripe.answerAfter(Duration.ofSeconds(2));
         stripe.answer(200, SUCCEEDED);
 
@@ -222,7 +222,7 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    void aStripeThatCannotBeReachedIsUnavailable() throws IOException {
+    void findCapturedPaymentWhenUnreachableShouldThrowGatewayUnavailable() throws IOException {
         int closedPort;
         try (ServerSocket socket = new ServerSocket(0)) {
             closedPort = socket.getLocalPort();

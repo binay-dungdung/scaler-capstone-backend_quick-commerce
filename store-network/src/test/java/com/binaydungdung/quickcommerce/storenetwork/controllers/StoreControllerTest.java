@@ -38,7 +38,7 @@ class StoreControllerTest {
     private StoreNetworkService storeNetworkService;
 
     @Test
-    void aServedLocationGetsTheStoreAndItsDistance() throws Exception {
+    void findServingStoreWhenServedShouldReturnStoreAndDistance() throws Exception {
         when(storeNetworkService.findServingStore(any()))
                 .thenReturn(Result.success(new ServingStore(STORE_ID, "Koramangala", 1200)));
 
@@ -56,7 +56,7 @@ class StoreControllerTest {
     }
 
     @Test
-    void aLocationNoStoreCoversIsNotServiceable() throws Exception {
+    void findServingStoreWhenNoStoreCoversShouldReturnNotServiceable() throws Exception {
         when(storeNetworkService.findServingStore(any()))
                 .thenReturn(Result.failure(new ServiceabilityFailure.NotServiceable()));
 
@@ -69,7 +69,7 @@ class StoreControllerTest {
     }
 
     @Test
-    void aLocationWhoseStoresAreClosedSaysWhenTheFirstOpens() throws Exception {
+    void findServingStoreWhenStoresClosedShouldSayWhenFirstOpens() throws Exception {
         when(storeNetworkService.findServingStore(any())).thenReturn(Result.failure(
                 new ServiceabilityFailure.StoreClosed(STORE_ID, "Koramangala", Instant.parse("2026-12-03T00:30:00Z"))));
 
@@ -84,7 +84,7 @@ class StoreControllerTest {
     }
 
     @Test
-    void aMissingNonNumericOrOutOfRangeCoordinateIs400() throws Exception {
+    void findServingStoreWhenCoordinateMissingNonNumericOrOutOfRangeShouldReturn400() throws Exception {
         mockMvc.perform(get("/api/v1/stores/serving").param("latitude", "12.9352"))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/v1/stores/serving").param("latitude", "abc").param("longitude", "77.6245"))

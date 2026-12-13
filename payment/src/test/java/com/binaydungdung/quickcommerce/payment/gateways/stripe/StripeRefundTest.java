@@ -46,7 +46,7 @@ class StripeRefundTest {
     }
 
     @Test
-    void theWholeChargeIsRefundedWithOurReferenceAsMetadataAndItsIdempotencyKey() {
+    void refundShouldRefundWholeChargeWithReferenceAndIdempotencyKey() {
         stripe.answer(200, PENDING);
 
         GatewayRefund refund = gateway.refund("ch_3MtwBwLkdIwHu7ix28a3tqPb", rupees("149.50"), REFERENCE);
@@ -66,7 +66,7 @@ class StripeRefundTest {
     }
 
     @Test
-    void aRefundIsReadByItsIdAndEveryStripeStatusBecomesOneOfOurs() {
+    void findRefundShouldMapEveryStripeStatusToOurs() {
         stripe.answer(200, PENDING.replace("\"pending\"", "\"succeeded\""));
         assertThat(gateway.findRefund("re_3MtwBwLkdIwHu7ix0vZmRzLq").status())
                 .isEqualTo(GatewayRefund.Status.REFUNDED);
@@ -87,7 +87,7 @@ class StripeRefundTest {
     }
 
     @Test
-    void aRefundStripeSaysNoToIsRefusedWithItsMessage() {
+    void refundWhenStripeRefusesShouldReturnRefusedWithMessage() {
         stripe.answer(400, """
                 {"error": {"type": "invalid_request_error", "code": "charge_already_refunded",
                  "message": "Charge ch_3MtwBwLkdIwHu7ix28a3tqPb has already been refunded."}}""");
@@ -97,7 +97,7 @@ class StripeRefundTest {
     }
 
     @Test
-    void aCallStillRunningWithTheSameKeyTooManyRequestsOrAServerErrorIsNoAnswer() {
+    void refundWhenKeyInUseTooManyRequestsOrServerErrorShouldThrowGatewayUnavailable() {
         for (int status : new int[] {409, 429, 500}) {
             stripe.answer(status, "{\"error\": {\"type\": \"api_error\"}}");
 

@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class InventoryPropertiesTest {
 
     @Test
-    void unsetValuesFallBackToFiveLeftAndAnExpiryRunEveryThirtySeconds() {
+    void createWhenUnsetShouldUseFiveLeftAndExpiryEveryThirtySeconds() {
         InventoryProperties properties = new InventoryProperties(null, null, null);
 
         assertThat(properties.fewLeftAt()).isEqualTo(5);
@@ -22,26 +22,26 @@ class InventoryPropertiesTest {
     }
 
     @Test
-    void aNegativeFewLeftAtIsRejectedButZeroTurnsItOff() {
+    void createWhenFewLeftAtIsNegativeShouldThrowExceptionButAllowZero() {
         assertThatThrownBy(() -> new InventoryProperties(-1, null, null))
                 .hasMessage("inventory.few-left-at must not be negative");
         assertThat(new InventoryProperties(0, null, null).fewLeftAt()).isZero();
     }
 
     @Test
-    void aZeroIntervalIsRejected() {
+    void createWhenIntervalIsZeroShouldThrowException() {
         assertThatThrownBy(() -> new InventoryProperties.ReservationExpiry(Duration.ZERO, null))
                 .hasMessage("inventory.reservation-expiry.interval must be positive");
     }
 
     @Test
-    void anEmptyBatchIsRejected() {
+    void createWhenBatchSizeIsZeroShouldThrowException() {
         assertThatThrownBy(() -> new InventoryProperties.ReservationExpiry(null, 0))
                 .hasMessage("inventory.reservation-expiry.batch-size must be at least 1");
     }
 
     @Test
-    void nonsenseCleanupValuesStopTheAppFromStarting() {
+    void createWhenCleanupValuesAreInvalidShouldThrowException() {
         assertThatThrownBy(() -> new InventoryProperties.ReservationCleanup(Duration.ZERO, null, null))
                 .hasMessage("inventory.reservation-cleanup.interval must be positive");
         assertThatThrownBy(() -> new InventoryProperties.ReservationCleanup(null, Duration.ofHours(23), null))

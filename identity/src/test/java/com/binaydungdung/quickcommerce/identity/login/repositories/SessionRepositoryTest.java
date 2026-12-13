@@ -38,7 +38,7 @@ class SessionRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void savedSessionIsStoredWithItsClientDetails() {
+    void findByIdShouldReturnSessionWithClientDetails() {
         Session session = repository.save(Session.start(binay, new ClientInfo("Firefox/133", "203.0.113.7"), NOW));
         flushAndClear();
 
@@ -54,7 +54,7 @@ class SessionRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void revokeOnlyMatchesTheOwningAccountAndAnActiveSession() {
+    void revokeShouldMatchOnlyOwningAccountAndActiveSession() {
         UUID other = saveAccount("other@example.com");
         Session session = repository.save(Session.start(binay, ClientInfo.unknown(), NOW));
         flushAndClear();
@@ -69,7 +69,7 @@ class SessionRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void revokeAllForAccountCountsOnlyActiveSessionsOfThatAccount() {
+    void revokeAllForAccountShouldCountOnlyActiveSessionsOfAccount() {
         UUID other = saveAccount("other@example.com");
         repository.save(Session.start(binay, ClientInfo.unknown(), NOW));
         repository.save(Session.start(binay, ClientInfo.unknown(), NOW));
@@ -82,7 +82,7 @@ class SessionRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void lastUsedAtOnlyMovesForwardAndIgnoresRevokedSessions() {
+    void updateLastUsedAtShouldOnlyMoveForwardAndIgnoreRevokedSessions() {
         Session session = repository.save(Session.start(binay, ClientInfo.unknown(), NOW));
         Instant later = NOW.plus(Duration.ofMinutes(10));
 
@@ -96,7 +96,7 @@ class SessionRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void activeSessionsAreListedMostRecentlyUsedFirst() {
+    void findActiveIdsMostRecentFirstShouldListMostRecentlyUsedFirst() {
         UUID other = saveAccount("other@example.com");
         Session phone = repository.save(Session.start(binay, ClientInfo.unknown(), NOW));
         Session laptop = repository.save(Session.start(binay, ClientInfo.unknown(), NOW.plusSeconds(60)));
@@ -113,7 +113,7 @@ class SessionRepositoryTest extends PostgresTestBase {
     }
 
     @Test
-    void sessionForUnknownAccountIsRejectedByTheDatabase() {
+    void saveWhenAccountIsUnknownShouldBeRejectedByDatabase() {
         repository.save(Session.start(UUID.randomUUID(), ClientInfo.unknown(), NOW));
 
         assertThatThrownBy(this::flushAndClear).rootCause().hasMessageContaining("fk_sessions_account");

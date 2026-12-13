@@ -61,7 +61,7 @@ class CartCleanupTest {
     }
 
     @Test
-    void cartsNotChangedForThirtyDaysAreDeletedWithTheirItems() {
+    void deleteOldWhenCartUnchangedForThirtyDaysShouldDeleteItWithItems() {
         UUID old = addCart(NOW.minus(Duration.ofDays(31)));
         addCart(NOW.minus(Duration.ofDays(40)));
         addCart(NOW.minus(Duration.ofDays(35)));

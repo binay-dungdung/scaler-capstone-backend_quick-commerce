@@ -24,7 +24,7 @@ class RateLimitApiTest extends ServerTestBase {
     private MockMvc mockMvc;
 
     @Test
-    void theEleventhLoginForOneEmailIsRejectedWhateverTheIpAndCase() throws Exception {
+    void loginWhenEleventhForOneEmailShouldReturn429WhateverIpOrCase() throws Exception {
         for (int i = 0; i < 10; i++) {
             login("binay+limit-login@example.com", "198.51.100." + i).andExpect(status().isUnauthorized());
         }
@@ -38,7 +38,7 @@ class RateLimitApiTest extends ServerTestBase {
     }
 
     @Test
-    void theSixthRegisterForOneEmailIsRejectedSoNobodyCanFloodAnInbox() throws Exception {
+    void registerWhenSixthForOneEmailShouldReturn429() throws Exception {
         for (int i = 0; i < 5; i++) {
             startRegistration("binay+limit-register@example.com", "long-enough", "Binay")
                     .andExpect(status().isAccepted());
@@ -51,7 +51,7 @@ class RateLimitApiTest extends ServerTestBase {
     }
 
     @Test
-    void refreshIsLimitedPerIp() throws Exception {
+    void refreshWhenOverIpLimitShouldReturn429() throws Exception {
         for (int i = 0; i < 60; i++) {
             refresh("203.0.113.61").andExpect(status().isUnauthorized());
         }

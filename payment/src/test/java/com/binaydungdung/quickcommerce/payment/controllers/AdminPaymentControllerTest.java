@@ -53,7 +53,7 @@ class AdminPaymentControllerTest {
     private PaymentService paymentService;
 
     @Test
-    void anOrdersPaymentIsShownWithItsGatewayAndWhetherItsMoneyHasToGoBack() throws Exception {
+    void findPaymentShouldReturnGatewayAndRefundState() throws Exception {
         when(paymentService.findByOrderId(ORDER)).thenReturn(Optional.of(PAYMENT));
 
         mockMvc.perform(get(AdminPaymentController.PATH).param("orderId", ORDER.toString()))
@@ -76,7 +76,7 @@ class AdminPaymentControllerTest {
     }
 
     @Test
-    void anOrderWithoutAPaymentAnswers404AndAMissingOrderIdAnswers400() throws Exception {
+    void findPaymentWhenNoPaymentShouldReturn404AndWhenNoOrderIdShouldReturn400() throws Exception {
         when(paymentService.findByOrderId(any())).thenReturn(Optional.empty());
 
         mockMvc.perform(get(AdminPaymentController.PATH).param("orderId", ORDER.toString()))

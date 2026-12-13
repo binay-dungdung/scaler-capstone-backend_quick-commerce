@@ -38,7 +38,7 @@ class EmailOutboxCleanupTest {
     private EntityManager entityManager;
 
     @Test
-    void onlyEmailsGivenUpOnLongerAgoThanKeepForAreDeleted() {
+    void deleteOldShouldDeleteOnlyEmailsGivenUpBeforeKeepFor() {
         failed(NOW.minus(Duration.ofDays(8)));
         OutboxEmail recentlyFailed = failed(NOW.minus(Duration.ofDays(6)));
         OutboxEmail waiting = queued(NOW.minus(Duration.ofDays(30)));
@@ -51,7 +51,7 @@ class EmailOutboxCleanupTest {
     }
 
     @Test
-    void theCleanupKeepsDeletingBatchesUntilNothingIsLeft() {
+    void deleteOldShouldKeepDeletingBatchesUntilNothingLeft() {
         for (int i = 0; i < 5; i++) {
             failed(NOW.minus(Duration.ofDays(10)));
         }

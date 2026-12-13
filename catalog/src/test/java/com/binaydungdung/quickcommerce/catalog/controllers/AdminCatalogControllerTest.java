@@ -49,7 +49,7 @@ class AdminCatalogControllerTest {
     private CatalogService catalogService;
 
     @Test
-    void addingACategoryAnswers201WithIt() throws Exception {
+    void addCategoryShouldReturn201WithCategory() throws Exception {
         when(catalogService.addCategory(any())).thenReturn(Result.success(new CategoryDetails(MILK, "Milk", DAIRY)));
 
         addCategory("""
@@ -63,7 +63,7 @@ class AdminCatalogControllerTest {
     }
 
     @Test
-    void aTopLevelCategoryHasNoParentInTheAnswer() throws Exception {
+    void addCategoryWhenTopLevelShouldReturnNoParent() throws Exception {
         when(catalogService.addCategory(any()))
                 .thenReturn(Result.success(new CategoryDetails(DAIRY, "Dairy, Bread and Eggs", null)));
 
@@ -76,7 +76,7 @@ class AdminCatalogControllerTest {
     }
 
     @Test
-    void eachCategoryFailureHasItsOwnStatusAndCode() throws Exception {
+    void addCategoryWhenServiceFailsShouldReturnEachFailuresStatusAndCode() throws Exception {
         String body = """
                 {"name": "Milk", "parentId": "%s"}""".formatted(DAIRY.value());
 
@@ -96,7 +96,7 @@ class AdminCatalogControllerTest {
     }
 
     @Test
-    void aBlankLongOrMissingCategoryNameIs400() throws Exception {
+    void addCategoryWhenNameIsBlankTooLongOrMissingShouldReturn400() throws Exception {
         addCategory("""
                 {"name": " "}""").andExpect(status().isBadRequest());
         addCategory("""
@@ -109,7 +109,7 @@ class AdminCatalogControllerTest {
     }
 
     @Test
-    void addingAProductAnswers201WithItsPublicLocation() throws Exception {
+    void addProductShouldReturn201WithPublicLocation() throws Exception {
         when(catalogService.addProduct(any())).thenReturn(Result.success(new ProductDetails(PRODUCT_ID,
                 "Taaza Toned Milk", "Amul", "Keep refrigerated.", "500 ml", MILK, rupees("29"), rupees("27.50"), 5,
                 Instant.parse("2026-12-02T04:30:00Z"))));
@@ -134,7 +134,7 @@ class AdminCatalogControllerTest {
     }
 
     @Test
-    void eachProductFailureHasItsOwnCode() throws Exception {
+    void addProductWhenServiceFailsShouldReturnEachFailuresCode() throws Exception {
         when(catalogService.addProduct(any())).thenReturn(Result.failure(new AddProductFailure.UnknownCategory(MILK)));
         addProduct(validProduct()).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("UNKNOWN_CATEGORY"));
@@ -146,7 +146,7 @@ class AdminCatalogControllerTest {
     }
 
     @Test
-    void invalidProductFieldsAre400() throws Exception {
+    void addProductWhenFieldsAreInvalidShouldReturn400() throws Exception {
         addProduct(validProduct().replace("\"name\": \"Taaza Toned Milk\",", "")).andExpect(status().isBadRequest());
         addProduct(validProduct().replace("\"500 ml\"", "\" \"")).andExpect(status().isBadRequest());
         addProduct(validProduct().replace("29.00", "0")).andExpect(status().isBadRequest());
@@ -165,7 +165,7 @@ class AdminCatalogControllerTest {
     }
 
     @Test
-    void brandAndDescriptionMayBeLeftOut() throws Exception {
+    void addProductWhenBrandAndDescriptionMissingShouldSucceed() throws Exception {
         when(catalogService.addProduct(any())).thenReturn(Result.success(new ProductDetails(PRODUCT_ID,
                 "Taaza Toned Milk", null, null, "500 ml", MILK, rupees("29"), rupees("27.50"), 5,
                 Instant.parse("2026-12-02T04:30:00Z"))));

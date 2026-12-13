@@ -20,7 +20,7 @@ class StripeWebhookSignatureTest {
             new StripeWebhookSignature(STRIPE_WEBHOOK_SECRET, Duration.ofMinutes(5), clock);
 
     @Test
-    void aBodySignedWithOurSecretJustNowIsValid() {
+    void isValidWhenSignedJustNowShouldReturnTrue() {
         String header = signature.sign(NOW, BODY);
 
         assertThat(header).matches("t=" + NOW.getEpochSecond() + ",v1=[0-9a-f]{64}");
@@ -29,7 +29,7 @@ class StripeWebhookSignatureTest {
 
     /** The expected value was worked out apart from this code: printf '1492774577.{}' | openssl dgst -sha256 -hmac. */
     @Test
-    void theSignatureIsTheHmacOfTheTimestampADotAndTheBodyWithTheWholeSecret() {
+    void signShouldBeHmacOfTimestampDotBodyWithWholeSecret() {
         Instant sent = Instant.ofEpochSecond(1492774577);
         StripeWebhookSignature stripes =
                 new StripeWebhookSignature("whsec_test_secret", Duration.ofMinutes(5), new MovableClock(sent));
@@ -40,7 +40,7 @@ class StripeWebhookSignatureTest {
     }
 
     @Test
-    void anyOfSeveralV1SignaturesMayMatchWhileTheSecretIsRolled() {
+    void isValidWhenAnyOfSeveralV1SignaturesMatchesShouldReturnTrue() {
         String ours = signature.sign(NOW, BODY).substring(("t=" + NOW.getEpochSecond() + ",").length());
         StripeWebhookSignature old =
                 new StripeWebhookSignature("whsec_the-old-secret-of-at-least-32-chars", Duration.ofMinutes(5), clock);
@@ -51,7 +51,7 @@ class StripeWebhookSignatureTest {
     }
 
     @Test
-    void aChangedBodyAnotherTimestampOrOnlyAV0SignatureIsRefused() {
+    void isValidWhenBodyOrTimestampChangedOrOnlyV0ShouldReturnFalse() {
         String header = signature.sign(NOW, BODY);
         String hex = header.substring(header.indexOf("v1=") + 3);
 
@@ -61,7 +61,7 @@ class StripeWebhookSignatureTest {
     }
 
     @Test
-    void aRequestRecordedEarlierCannotBeSentAgainLater() {
+    void isValidWhenTimestampIsOldShouldReturnFalse() {
         String header = signature.sign(NOW, BODY);
 
         clock.moveBy(Duration.ofMinutes(5));
@@ -71,12 +71,12 @@ class StripeWebhookSignatureTest {
     }
 
     @Test
-    void aTimestampFarAheadOfOurClockIsRefused() {
+    void isValidWhenTimestampFarAheadShouldReturnFalse() {
         assertThat(signature.isValid(signature.sign(NOW.plus(Duration.ofMinutes(6)), BODY), BODY)).isFalse();
     }
 
     @Test
-    void missingOrMalformedHeadersAreRefused() {
+    void isValidWhenHeadersMissingOrMalformedShouldReturnFalse() {
         String header = signature.sign(NOW, BODY);
         String hex = header.substring(header.indexOf("v1=") + 3);
 

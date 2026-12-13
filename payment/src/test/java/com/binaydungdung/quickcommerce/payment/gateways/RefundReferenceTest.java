@@ -14,7 +14,7 @@ class RefundReferenceTest {
     private static final RefundId REFUND_ID = new RefundId(UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"));
 
     @Test
-    void theReferenceGoesToTheGatewayAsNotesAndComesBackTheSame() {
+    void asNotesAndReadShouldRoundTrip() {
         RefundReference reference = new RefundReference(REFUND_ID, 2);
 
         assertThat(reference.asNotes()).containsExactlyInAnyOrderEntriesOf(Map.of(
@@ -23,7 +23,7 @@ class RefundReferenceTest {
     }
 
     @Test
-    void eachRoundHasItsOwnIdempotencyKey() {
+    void idempotencyKeyShouldDifferPerRound() {
         assertThat(new RefundReference(REFUND_ID, 1).idempotencyKey())
                 .isEqualTo("refund-1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e-1");
         assertThat(new RefundReference(REFUND_ID, 2).idempotencyKey())
@@ -31,7 +31,7 @@ class RefundReferenceTest {
     }
 
     @Test
-    void notesWithoutOurRefundIdAreNotOursAndBrokenOnesAreRefused() {
+    void readWhenNoRefundIdShouldReturnEmptyAndWhenBrokenShouldThrowException() {
         assertThat(RefundReference.read(Map.of())).isEmpty();
         assertThat(RefundReference.read(null)).isEmpty();
         assertThat(RefundReference.read(Map.of("comment", "made in the dashboard"))).isEmpty();

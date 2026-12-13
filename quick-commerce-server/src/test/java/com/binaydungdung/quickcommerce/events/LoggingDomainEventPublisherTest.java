@@ -19,7 +19,7 @@ class LoggingDomainEventPublisherTest {
     private final LoggingDomainEventPublisher publisher = new LoggingDomainEventPublisher();
 
     @Test
-    void logsTypeAndIdsOfThePublishedEvent(CapturedOutput output) {
+    void publishShouldLogEventTypeAndIds(CapturedOutput output) {
         UUID orderId = UUID.randomUUID();
         StockReserved event = new StockReserved(
                 UUID.randomUUID(), Instant.parse("2026-11-17T10:15:30Z"), orderId, Optional.empty(), "+919800000000");
@@ -35,7 +35,7 @@ class LoggingDomainEventPublisherTest {
     }
 
     @Test
-    void neverWritesTheEventPayloadToTheLog(CapturedOutput output) {
+    void publishShouldNeverLogPayload(CapturedOutput output) {
         StockReserved event = new StockReserved(
                 UUID.randomUUID(), Instant.now(), UUID.randomUUID(), Optional.of(UUID.randomUUID()), "+919800000000");
 
@@ -45,7 +45,7 @@ class LoggingDomainEventPublisherTest {
     }
 
     @Test
-    void rejectsNullEvent() {
+    void publishWhenEventIsNullShouldThrowException() {
         assertThatThrownBy(() -> publisher.publish(null))
                 .isInstanceOf(NullPointerException.class);
     }

@@ -20,7 +20,7 @@ class InventoryCommandsTest {
     private static final ProductId MILK = newProductId();
 
     @Test
-    void receivedAndWrittenOffQuantitiesAreOneToAHundredThousand() {
+    void createWhenQuantityOutsideOneToHundredThousandShouldThrowException() {
         assertThat(new ReceiveStockCommand(STORE, MILK, 100_000, STAFF).quantity()).isEqualTo(100_000);
         assertThatThrownBy(() -> new ReceiveStockCommand(STORE, MILK, 0, STAFF))
                 .hasMessage("quantity must be between 1 and 100000, was 0");
@@ -31,7 +31,7 @@ class InventoryCommandsTest {
     }
 
     @Test
-    void receiptsAndWriteOffsNameWhoRecordedThem() {
+    void createWhenRecordedByIsMissingShouldThrowException() {
         assertThatThrownBy(() -> new ReceiveStockCommand(STORE, MILK, 1, null))
                 .hasMessage("recordedBy must not be null");
         assertThatThrownBy(() -> new WriteOffStockCommand(STORE, MILK, 1, WriteOffReason.LOST, null))
@@ -39,7 +39,7 @@ class InventoryCommandsTest {
     }
 
     @Test
-    void anItemHoldsOneToAThousandUnits() {
+    void createItemWhenQuantityOutsideOneToThousandShouldThrowException() {
         assertThat(new ReservationItem(MILK, 1000).quantity()).isEqualTo(1000);
         assertThatThrownBy(() -> new ReservationItem(MILK, 0))
                 .hasMessage("quantity must be between 1 and 1000, was 0");
@@ -48,7 +48,7 @@ class InventoryCommandsTest {
     }
 
     @Test
-    void aReservationHasOneToAHundredItems() {
+    void createReservationWhenItemsOutsideOneToHundredShouldThrowException() {
         assertThatThrownBy(() -> new ReserveStockCommand(STORE, List.of(), Duration.ofMinutes(15)))
                 .hasMessage("items must have 1 to 100 entries, had 0");
         List<ReservationItem> tooMany = new ArrayList<>();
@@ -60,14 +60,14 @@ class InventoryCommandsTest {
     }
 
     @Test
-    void eachProductAppearsOnce() {
+    void createReservationWhenProductRepeatsShouldThrowException() {
         assertThatThrownBy(() -> new ReserveStockCommand(STORE,
                 List.of(new ReservationItem(MILK, 1), new ReservationItem(MILK, 2)), Duration.ofMinutes(15)))
                 .hasMessage("product " + MILK.value() + " appears more than once");
     }
 
     @Test
-    void theHoldIsMoreThanZeroAndAtMostAnHour() {
+    void createReservationWhenHoldIsNotPositiveOrOverAnHourShouldThrowException() {
         List<ReservationItem> items = List.of(new ReservationItem(MILK, 1));
 
         assertThat(new ReserveStockCommand(STORE, items, Duration.ofHours(1)).holdFor()).isEqualTo(Duration.ofHours(1));
@@ -78,7 +78,7 @@ class InventoryCommandsTest {
     }
 
     @Test
-    void theItemsAreCopied() {
+    void createReservationShouldCopyItems() {
         List<ReservationItem> items = new ArrayList<>(List.of(new ReservationItem(MILK, 1)));
         ReserveStockCommand command = new ReserveStockCommand(STORE, items, Duration.ofMinutes(15));
 

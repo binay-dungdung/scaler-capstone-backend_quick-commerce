@@ -64,7 +64,7 @@ class MobileNumberControllerTest {
     }
 
     @Test
-    void askingForACodeSendsItForTheCallersAccount() throws Exception {
+    void sendCodeShouldSendForCallersAccount() throws Exception {
         when(mobileNumberService.sendVerificationCode(BINAY, NUMBER))
                 .thenReturn(Result.success(new CodeSent(Duration.ofMinutes(5), Duration.ofSeconds(30))));
 
@@ -76,7 +76,7 @@ class MobileNumberControllerTest {
     }
 
     @Test
-    void theRightCodeAnswersWithTheAccountAndItsNumber() throws Exception {
+    void verifyMobileNumberWhenCodeIsRightShouldReturnAccountWithNumber() throws Exception {
         when(mobileNumberService.verifyMobileNumber(new VerifyMobileNumberCommand(BINAY, NUMBER, "041977")))
                 .thenReturn(Result.success(new AccountDetails(BINAY, "binay@example.com", "Binay", NUMBER.value(),
                         Set.of(Role.CUSTOMER), false, Instant.parse("2026-12-01T10:00:00Z"))));
@@ -89,7 +89,7 @@ class MobileNumberControllerTest {
     }
 
     @Test
-    void aWrongCodeIs400NotAnAuthFailureTheAppWouldTryToRefresh() throws Exception {
+    void verifyMobileNumberWhenCodeIsWrongShouldReturn400Not401() throws Exception {
         when(mobileNumberService.verifyMobileNumber(any()))
                 .thenReturn(Result.failure(new AuthenticationFailure.InvalidOrExpiredCode()));
 
@@ -99,7 +99,7 @@ class MobileNumberControllerTest {
     }
 
     @Test
-    void aNumberThatSignedUpItsOwnAccountIs409() throws Exception {
+    void verifyMobileNumberWhenNumberHasOwnAccountShouldReturn409() throws Exception {
         when(mobileNumberService.verifyMobileNumber(any()))
                 .thenReturn(Result.failure(new AuthenticationFailure.MobileNumberHasOwnAccount()));
 
@@ -109,7 +109,7 @@ class MobileNumberControllerTest {
     }
 
     @Test
-    void removingAnswers204() throws Exception {
+    void removeMobileNumberShouldReturn204() throws Exception {
         when(mobileNumberService.removeMobileNumber(BINAY)).thenReturn(Result.success(true));
 
         mockMvc.perform(delete("/api/v1/accounts/me/mobile-number").principal(CALLER))
@@ -119,7 +119,7 @@ class MobileNumberControllerTest {
     }
 
     @Test
-    void anAccountWithoutAnEmailCannotRemoveItsNumber() throws Exception {
+    void removeMobileNumberWhenAccountHasNoEmailShouldReturn409() throws Exception {
         when(mobileNumberService.removeMobileNumber(BINAY))
                 .thenReturn(Result.failure(new AuthenticationFailure.MobileNumberNeededToLogIn()));
 
@@ -129,7 +129,7 @@ class MobileNumberControllerTest {
     }
 
     @Test
-    void aRateLimitedRequestGets429AndNeverReachesTheService() throws Exception {
+    void verifyMobileNumberWhenRateLimitedShouldReturn429BeforeService() throws Exception {
         when(rateLimits.checkCode(any(), any())).thenReturn(Decision.denied(Duration.ofSeconds(90)));
 
         mockMvc.perform(json(put("/api/v1/accounts/me/mobile-number"), VERIFY_BODY).principal(CALLER))

@@ -26,7 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Giving and taking roles and putting store operators in stores, through the whole app with real access tokens: the
  * account registers like a person, and its tokens show the roles a platform admin gave it.
  */
-class AccountAdminApiTest extends ServerTestBase {
+class AdminAccountApiTest extends ServerTestBase {
 
     private static final String PASSWORD = "long-enough";
     private static final String ADMIN_ID = "4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01";
@@ -35,7 +35,7 @@ class AccountAdminApiTest extends ServerTestBase {
     private MockMvc mockMvc;
 
     @Test
-    void aPlatformAdminMakesAnAccountAStoreOperatorWhoThenRunsTheStore() throws Exception {
+    void grantRoleWhenStoreOperatorShouldLetAccountRunAssignedStore() throws Exception {
         MvcResult registered = register("binay+operator@example.com", PASSWORD, "Binay")
                 .andExpect(status().isCreated()).andReturn();
         String account = accountIdOf("binay+operator@example.com");
@@ -79,7 +79,7 @@ class AccountAdminApiTest extends ServerTestBase {
     }
 
     @Test
-    void takingTheRoleEndsTheSessionsAndTakesTheStores() throws Exception {
+    void revokeRoleShouldEndSessionsAndRemoveStores() throws Exception {
         MvcResult registered = register("binay+former-operator@example.com", PASSWORD, "Binay")
                 .andExpect(status().isCreated()).andReturn();
         String account = accountIdOf("binay+former-operator@example.com");
@@ -111,7 +111,7 @@ class AccountAdminApiTest extends ServerTestBase {
     }
 
     @Test
-    void onlyAStoreOperatorCanBePutInAStore() throws Exception {
+    void assignOperatorWhenAccountIsNotStoreOperatorShouldRefuse() throws Exception {
         register("binay+customer-only@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
         String account = accountIdOf("binay+customer-only@example.com");
         String store = addStore();
@@ -133,7 +133,7 @@ class AccountAdminApiTest extends ServerTestBase {
     }
 
     @Test
-    void accountsAreFoundByIdOrEmailAndUnknownOnesAre404() throws Exception {
+    void getAccountShouldFindByIdOrEmailAndWhenUnknownShouldReturn404() throws Exception {
         register("binay+lookup@example.com", PASSWORD, "Binay").andExpect(status().isCreated());
         String account = accountIdOf("Binay+Lookup@Example.com");
 
@@ -154,7 +154,7 @@ class AccountAdminApiTest extends ServerTestBase {
     }
 
     @Test
-    void anAccountReadsItselfAndSeesANewRoleBeforeItsTokenDoes() throws Exception {
+    void getMyAccountShouldShowNewRoleBeforeToken() throws Exception {
         MvcResult registered = register("binay+me@example.com", PASSWORD, "Binay")
                 .andExpect(status().isCreated()).andReturn();
         String account = accountIdOf("binay+me@example.com");
@@ -179,14 +179,14 @@ class AccountAdminApiTest extends ServerTestBase {
     }
 
     @Test
-    void aPlatformAdminCannotTakeTheirOwnAdminRole() throws Exception {
+    void revokeRoleWhenOwnAdminRoleShouldReturn409() throws Exception {
         mockMvc.perform(delete("/api/v1/admin/accounts/{id}/roles/PLATFORM_ADMIN", ADMIN_ID).with(PLATFORM_ADMIN))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CANNOT_REVOKE_OWN_ADMIN_ROLE"));
     }
 
     @Test
-    void rolesAndStoresAreForPlatformAdminsOnly() throws Exception {
+    void adminAccountEndpointsWhenNotPlatformAdminShouldReturn403() throws Exception {
         String account = UUID.randomUUID().toString();
         String store = UUID.randomUUID().toString();
 

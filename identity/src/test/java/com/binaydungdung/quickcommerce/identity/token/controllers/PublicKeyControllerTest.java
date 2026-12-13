@@ -51,7 +51,7 @@ class PublicKeyControllerTest {
     private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new PublicKeyController(ONE_KEY)).build();
 
     @Test
-    void publishesThePublicKeyWithItsIdAlgorithmAndUse() throws Exception {
+    void keySetShouldPublishPublicKeyWithIdAlgorithmAndUse() throws Exception {
         RSAPublicKey publicKey = SIGNING_KEY.publicKey();
 
         mockMvc.perform(get("/.well-known/jwks.json"))
@@ -68,7 +68,7 @@ class PublicKeyControllerTest {
     }
 
     @Test
-    void duringARotationPublishesTheNextKeyNextToTheCurrentOne() throws Exception {
+    void keySetWhenRotatingShouldPublishNextKeyBesideCurrent() throws Exception {
         JwtSigningKey next = signingKey("2026-11-key-2", NOW.plus(Duration.ofHours(1)));
         JwtSigningKeys rotating = new JwtSigningKeys(List.of(SIGNING_KEY, next), KEEP_AFTER_REPLACED, CLOCK);
         MockMvc rotatingMvc = MockMvcBuilders.standaloneSetup(new PublicKeyController(rotating)).build();
@@ -81,7 +81,7 @@ class PublicKeyControllerTest {
     }
 
     @Test
-    void neverPublishesAnyPartOfThePrivateKey() throws Exception {
+    void keySetShouldNeverPublishPrivateKey() throws Exception {
         mockMvc.perform(get("/.well-known/jwks.json"))
                 .andExpect(jsonPath("$.keys[0].d").doesNotExist())
                 .andExpect(jsonPath("$.keys[0].p").doesNotExist())
@@ -92,7 +92,7 @@ class PublicKeyControllerTest {
     }
 
     @Test
-    void aTokenWeIssueCanBeCheckedWithOnlyThePublishedKeySet() throws Exception {
+    void keySetShouldBeEnoughToCheckIssuedToken() throws Exception {
         String body = mockMvc.perform(get("/.well-known/jwks.json")).andReturn().getResponse().getContentAsString();
         Account account = Account.register("binay@example.com", new PasswordHash("$2a$10$hash"), "Binay", NOW);
         String token = issuer().issueAccessToken(account, SessionId.newId()).token();

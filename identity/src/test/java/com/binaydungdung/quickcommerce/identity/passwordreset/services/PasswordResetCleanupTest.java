@@ -44,7 +44,7 @@ class PasswordResetCleanupTest {
     private int count;
 
     @Test
-    void resetsThatExpiredLongerAgoThanKeepForAreDeletedWhetherUsedOrNot() {
+    void deleteExpiredShouldDeleteResetsExpiredBeforeKeepForWhetherUsedOrNot() {
         reset(NOW.minus(Duration.ofDays(8)));
         PasswordReset oldUsed = reset(NOW.minus(Duration.ofDays(9)));
         passwordResets.markUsed(oldUsed.getId(), oldUsed.getCreatedAt().plusSeconds(60));
@@ -59,7 +59,7 @@ class PasswordResetCleanupTest {
     }
 
     @Test
-    void theCleanupKeepsDeletingBatchesUntilNothingIsLeft() {
+    void deleteExpiredShouldKeepDeletingBatchesUntilNothingLeft() {
         for (int i = 0; i < 5; i++) {
             reset(NOW.minus(Duration.ofDays(10)));
         }

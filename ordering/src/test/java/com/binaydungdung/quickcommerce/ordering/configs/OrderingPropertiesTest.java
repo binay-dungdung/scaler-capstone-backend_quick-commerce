@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class OrderingPropertiesTest {
 
     @Test
-    void aCheckoutHoldsForTenMinutesAndIsKeptADayByDefault() {
+    void createWhenUnsetShouldHoldTenMinutesAndKeepADay() {
         OrderingProperties properties = new OrderingProperties(null, null, null);
 
         assertThat(properties.checkoutHoldFor()).isEqualTo(Duration.ofMinutes(10));
@@ -22,7 +22,7 @@ class OrderingPropertiesTest {
     }
 
     @Test
-    void aHoldMustFitWhatTheInventoryAllows() {
+    void createWhenHoldExceedsInventoryLimitShouldThrowException() {
         assertThat(new OrderingProperties(Duration.ofHours(1), null, null).checkoutHoldFor())
                 .isEqualTo(Duration.ofHours(1));
 
@@ -33,7 +33,7 @@ class OrderingPropertiesTest {
     }
 
     @Test
-    void nonsenseCleanupValuesStopTheAppFromStarting() {
+    void createWhenCleanupValuesAreInvalidShouldThrowException() {
         assertThatThrownBy(() -> new OrderingProperties.Cleanup(Duration.ZERO, null, null))
                 .hasMessageContaining("ordering.checkout-cleanup.interval");
         assertThatThrownBy(() -> new OrderingProperties.Cleanup(null, Duration.ofHours(23), null))
@@ -43,7 +43,7 @@ class OrderingPropertiesTest {
     }
 
     @Test
-    void anOrderIsStuckAfterAMinuteToADay() {
+    void createWhenStuckAfterOutsideMinuteToDayShouldThrowException() {
         assertThat(new OrderingProperties.ConfirmedBacklog(null, Duration.ofMinutes(1)).stuckAfter())
                 .isEqualTo(Duration.ofMinutes(1));
         assertThat(new OrderingProperties.ConfirmedBacklog(null, Duration.ofDays(1)).stuckAfter())

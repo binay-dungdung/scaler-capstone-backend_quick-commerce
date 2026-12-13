@@ -60,7 +60,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void dueEmailsAreSentAndThenDeleted() {
+    void sendDueShouldSendDueEmailsAndDeleteThem() {
         queue("binay@example.com", NOW);
         queue("binay+2@example.com", NOW.minusSeconds(60));
 
@@ -74,7 +74,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void anEmailThatIsNotDueYetIsLeftAlone() {
+    void sendDueWhenEmailNotDueShouldLeaveIt() {
         OutboxEmail later = queue("binay@example.com", NOW.plusSeconds(1));
 
         assertThat(sender(20, 8).sendDue()).isZero();
@@ -85,7 +85,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void noConnectionIsOpenedWhenNothingIsDue() {
+    void sendDueWhenNothingDueShouldOpenNoConnection() {
         queue("binay@example.com", NOW.plusSeconds(1));
 
         sender(20, 8).sendDue();
@@ -94,7 +94,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void moreEmailsThanOneBatchAreAllSentInOneRunOverOneConnection() {
+    void sendDueWhenMoreThanOneBatchShouldSendAllOverOneConnection() {
         for (int i = 0; i < 5; i++) {
             queue("binay+" + i + "@example.com", NOW);
         }
@@ -106,7 +106,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void aFailedSendIsTriedAgainLaterWithALongerWaitEachTime() {
+    void sendDueWhenSendFailsShouldRetryWithLongerWaits() {
         OutboxEmail email = queue("binay@example.com", NOW);
         emailSender.failNext(2);
         EmailOutboxSender sender = sender(20, 8);
@@ -135,7 +135,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void oneFailedEmailDoesNotStopTheOthersInTheBatch() {
+    void sendDueWhenOneEmailFailsShouldSendOthers() {
         queue("binay@example.com", NOW.minusSeconds(1));
         queue("binay+2@example.com", NOW);
         emailSender.failNext(1);
@@ -147,7 +147,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void afterTheLastAttemptTheOutboxGivesUpAndErasesTheBody() {
+    void sendDueWhenLastAttemptFailsShouldGiveUpAndEraseBody() {
         OutboxEmail email = queue("binay@example.com", NOW);
         emailSender.failNext(Integer.MAX_VALUE);
         EmailOutboxSender sender = sender(20, 2);
@@ -171,7 +171,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void anEmailTheServerRejectedIsGivenUpOnAtOnce() {
+    void sendDueWhenServerRejectsShouldGiveUpAtOnce() {
         OutboxEmail email = queue("binay@example.com", NOW);
         emailSender.rejectNext();
         EmailOutboxSender sender = sender(20, 8);
@@ -192,7 +192,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void whenTheProviderCannotBeReachedTheEmailsArePutBackWithoutUsingAnAttempt() {
+    void sendDueWhenProviderUnreachableShouldPutBackWithoutUsingAttempt() {
         OutboxEmail first = queue("binay@example.com", NOW);
         OutboxEmail second = queue("binay+2@example.com", NOW);
         emailSender.failToConnectNext(1);
@@ -214,7 +214,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void afterAPauseTheSenderClaimsNothingUntilThePauseEnds() {
+    void sendDueWhenPausedShouldClaimNothingUntilPauseEnds() {
         queue("binay@example.com", NOW);
         emailSender.failToConnectNext(1);
         EmailOutboxSender sender = sender(20, 8);
@@ -231,7 +231,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void whenTheConnectionClosesTheEmailsNotTriedYetArePutBack() {
+    void sendDueWhenConnectionClosesShouldPutBackUntriedEmails() {
         OutboxEmail first = queue("binay@example.com", NOW.minusSeconds(2));
         OutboxEmail second = queue("binay+2@example.com", NOW.minusSeconds(1));
         OutboxEmail third = queue("binay+3@example.com", NOW);
@@ -253,7 +253,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void aConnectionThatClosesOnTheLastEmailStillPausesTheSender() {
+    void sendDueWhenConnectionClosesOnLastEmailShouldStillPause() {
         queue("binay@example.com", NOW);
         emailSender.closeConnectionOnNextFailure();
         emailSender.failNext(1);
@@ -267,7 +267,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void anotherSenderSkipsAnEmailThatIsBeingSent() {
+    void sendDueWhenEmailIsBeingSentShouldSkipIt() {
         queue("binay@example.com", NOW);
         EmailOutboxSender other = sender(20, 8);
         List<Integer> sentByOther = new ArrayList<>();
@@ -280,7 +280,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void anEmailClaimedByASenderThatStoppedIsSentAgainWhenTheLeaseEnds() {
+    void sendDueWhenLeaseEndedShouldSendClaimedEmailAgain() {
         OutboxEmail email = queue("binay@example.com", NOW);
         EmailOutboxSender stopped = sender(20, 8);
         assertThat(stopped.claimDue()).hasSize(1);
@@ -295,7 +295,7 @@ class EmailOutboxSenderTest {
     }
 
     @Test
-    void aLateResultFromASenderWhoseLeaseEndedChangesNothing() {
+    void outboxUpdatesWhenLeaseEndedShouldChangeNothing() {
         OutboxEmail email = queue("binay@example.com", NOW);
         sender(20, 8).claimDue();
         clock.moveBy(LEASE);

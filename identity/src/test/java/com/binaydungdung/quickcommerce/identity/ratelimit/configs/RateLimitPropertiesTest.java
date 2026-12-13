@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class RateLimitPropertiesTest {
 
     @Test
-    void unsetLimitsFallBackToTheDefaults() {
+    void createWhenUnsetShouldUseDefaults() {
         RateLimitProperties properties = new RateLimitProperties(null, null, null, null, null, null, null, null, null,
             null, null, null, null, null);
 
@@ -32,14 +32,14 @@ class RateLimitPropertiesTest {
     }
 
     @Test
-    void aZeroPauseIsRejected() {
+    void createWhenPauseIsZeroShouldThrowException() {
         assertThatThrownBy(() -> new RateLimitProperties(null, null, null, null, null, null, null, null, null,
                 null, null, null, null, Duration.ZERO))
                 .hasMessage("identity.rate-limit.pause-after-failure must be positive");
     }
 
     @Test
-    void aLimitNeedsAtLeastOneRequestAndAPeriod() {
+    void createRateLimitWhenNoRequestsOrPeriodShouldThrowException() {
         assertThatThrownBy(() -> new RateLimit(0, Duration.ofMinutes(1)))
                 .hasMessage("requests must be at least 1");
         assertThatThrownBy(() -> new RateLimit(10, null))

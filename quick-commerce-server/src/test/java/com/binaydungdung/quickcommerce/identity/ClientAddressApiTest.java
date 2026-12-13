@@ -27,21 +27,21 @@ class ClientAddressApiTest extends ServerTestBase {
     private JdbcTemplate jdbc;
 
     @Test
-    void withoutAProxyHeaderTheClientIsTheConnectingAddress() throws Exception {
+    void clientAddressWhenNoProxyHeaderShouldBeConnectingAddress() throws Exception {
         register("binay+address-direct@example.com", null);
 
         assertThat(sessionIp("binay+address-direct@example.com")).isEqualTo("127.0.0.1");
     }
 
     @Test
-    void behindATrustedProxyTheClientIsTheAddressTheProxyAdded() throws Exception {
+    void clientAddressWhenBehindTrustedProxyShouldBeAddressProxyAdded() throws Exception {
         register("binay+address-proxied@example.com", "203.0.113.9");
 
         assertThat(sessionIp("binay+address-proxied@example.com")).isEqualTo("203.0.113.9");
     }
 
     @Test
-    void addressesTheClientPutInFrontOfTheProxysEntryAreIgnored() throws Exception {
+    void clientAddressWhenClientAddsForwardedAddressesShouldIgnoreThem() throws Exception {
         register("binay+address-spoofed@example.com", "198.51.100.1, 203.0.113.10");
 
         assertThat(sessionIp("binay+address-spoofed@example.com")).isEqualTo("203.0.113.10");

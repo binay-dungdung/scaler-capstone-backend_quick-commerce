@@ -44,7 +44,7 @@ class OrderDeliveryControllerTest {
     private DeliveryService deliveryService;
 
     @Test
-    void theCustomerSeesWhereTheRiderIsButNotWhoTheyAre() throws Exception {
+    void trackDeliveryShouldShowRiderLocationButNotIdentity() throws Exception {
         DeliveryDetails delivery = new DeliveryDetails(ORDER, STORE, DeliveryStatus.PICKED_UP, RIDER,
                 Instant.parse("2026-12-09T04:30:00Z"), Instant.parse("2026-12-09T04:31:00Z"),
                 Instant.parse("2026-12-09T04:36:00Z"), null);
@@ -64,7 +64,7 @@ class OrderDeliveryControllerTest {
     }
 
     @Test
-    void anOrderWithNoDeliveryIs404() throws Exception {
+    void trackDeliveryWhenOrderHasNoDeliveryShouldReturn404() throws Exception {
         when(deliveryService.trackDelivery(BINAY, ORDER)).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/api/v1/orders/{orderId}/delivery", ORDER.value()).principal(CALLER))

@@ -45,7 +45,7 @@ class DarkStoreRepositoryTest {
     }
 
     @Test
-    void aSavedStoreIsFoundWithItsOpeningHoursAndTimeZone() {
+    void findByIdShouldReturnStoreWithOpeningHoursAndTimeZone() {
         DarkStore saved = save("Koramangala", KORAMANGALA, 3000);
 
         DarkStore found = repository.findById(saved.getId()).orElseThrow();
@@ -59,7 +59,7 @@ class DarkStoreRepositoryTest {
     }
 
     @Test
-    void findActiveNearReturnsStoresInsideTheSearchBoxOnce() {
+    void findActiveNearShouldReturnStoresInSearchBoxOnce() {
         DarkStore koramangala = save("Koramangala", KORAMANGALA, 3000);
         DarkStore indiranagar = save("Indiranagar", INDIRANAGAR, 3000);
         save("Mysuru", MYSURU, 3000);
@@ -71,7 +71,7 @@ class DarkStoreRepositoryTest {
     }
 
     @Test
-    void theSearchBoxReachesTheDistanceInEveryDirection() {
+    void findActiveNearShouldReachDistanceInEveryDirection() {
         DarkStore north = save("North", north(KORAMANGALA, 14_900), 3000);
         DarkStore east = save("East", new GeoPoint(KORAMANGALA.latitude(), KORAMANGALA.longitude() + 0.137), 3000);
 
@@ -80,7 +80,7 @@ class DarkStoreRepositoryTest {
     }
 
     @Test
-    void inactiveStoresAreNotFound() {
+    void findActiveNearWhenStoreInactiveShouldNotReturnIt() {
         DarkStore store = save("Koramangala", KORAMANGALA, 3000);
         jdbc.update("UPDATE storenetwork.dark_stores SET status = 'INACTIVE' WHERE id = ?", store.getId());
 
@@ -88,7 +88,7 @@ class DarkStoreRepositoryTest {
     }
 
     @Test
-    void nearTheAntimeridianEveryLongitudeIsSearched() {
+    void findActiveNearWhenNearAntimeridianShouldSearchEveryLongitude() {
         DarkStore fiji = save("Suva", new GeoPoint(-18.1416, 179.99), 3000);
 
         assertThat(repository.findActiveNear(new GeoPoint(-18.1416, -179.99), 15_000)).extracting(DarkStore::getId)
@@ -96,7 +96,7 @@ class DarkStoreRepositoryTest {
     }
 
     @Test
-    void theDatabaseRejectsARadiusOutsideTheLimits() {
+    void saveWhenRadiusOutsideLimitsShouldBeRejectedByDatabase() {
         DarkStore store = save("Koramangala", KORAMANGALA, 3000);
 
         assertThatThrownBy(() -> jdbc.update(
@@ -105,7 +105,7 @@ class DarkStoreRepositoryTest {
     }
 
     @Test
-    void theDatabaseRejectsTwoWindowsOnOneDay() {
+    void saveWhenTwoWindowsOnOneDayShouldBeRejectedByDatabase() {
         DarkStore store = save("Koramangala", KORAMANGALA, 3000);
 
         assertThatThrownBy(() -> jdbc.update("""
@@ -115,7 +115,7 @@ class DarkStoreRepositoryTest {
     }
 
     @Test
-    void anUnknownIdIsNotFound() {
+    void findByIdWhenUnknownShouldReturnEmpty() {
         assertThat(repository.findById(UUID.randomUUID())).isEmpty();
     }
 

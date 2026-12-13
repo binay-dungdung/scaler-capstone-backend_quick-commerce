@@ -53,7 +53,7 @@ class RiderDeliveryControllerTest {
     private DeliveryService deliveryService;
 
     @Test
-    void theCurrentDeliveryShowsWhereToGoWhatToHandOverAndTheCashToCollect() throws Exception {
+    void currentDeliveryShouldShowAddressItemsAndCashToCollect() throws Exception {
         OrderDetails order = TestDelivery.order(ORDER, STORE, AccountId.newId(), OrderStatus.PACKED);
         when(deliveryService.findCurrentDelivery(BINAY)).thenReturn(Optional.of(new RiderDelivery(
                 delivery(DeliveryStatus.ASSIGNED, null), order)));
@@ -75,7 +75,7 @@ class RiderDeliveryControllerTest {
     }
 
     @Test
-    void anOrderPaidOnlineHasNoCashToCollect() throws Exception {
+    void currentDeliveryWhenPaidOnlineShouldHaveNoCashToCollect() throws Exception {
         OrderDetails cash = TestDelivery.order(ORDER, STORE, AccountId.newId(), OrderStatus.PACKED);
         OrderDetails online = new OrderDetails(cash.id(), cash.storeId(), cash.status(), cash.items(), cash.total(),
                 PaymentMethod.ONLINE, cash.deliveryAddress(), cash.placedAt(), cash.promisedBy(), cash.history(),
@@ -90,7 +90,7 @@ class RiderDeliveryControllerTest {
     }
 
     @Test
-    void aRiderWithNoOrderGets404() throws Exception {
+    void currentDeliveryWhenRiderHasNoOrderShouldReturn404() throws Exception {
         when(deliveryService.findCurrentDelivery(BINAY)).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/api/v1/riders/me/delivery").principal(CALLER))
@@ -100,7 +100,7 @@ class RiderDeliveryControllerTest {
     }
 
     @Test
-    void pickingUpAndDeliveringAnswerWithTheDelivery() throws Exception {
+    void pickUpAndDeliverShouldReturnDelivery() throws Exception {
         when(deliveryService.pickUp(BINAY, ORDER))
                 .thenReturn(Result.success(delivery(DeliveryStatus.PICKED_UP, PICKED_UP_AT)));
         when(deliveryService.deliver(BINAY, ORDER))
@@ -117,7 +117,7 @@ class RiderDeliveryControllerTest {
     }
 
     @Test
-    void eachFailureHasItsOwnCode() throws Exception {
+    void pickUpAndDeliverWhenServiceFailsShouldReturnEachFailuresCode() throws Exception {
         when(deliveryService.pickUp(BINAY, ORDER))
                 .thenReturn(Result.failure(new DeliveryChangeFailure.DeliveryNotFound(ORDER)));
         when(deliveryService.deliver(BINAY, ORDER)).thenReturn(Result.failure(

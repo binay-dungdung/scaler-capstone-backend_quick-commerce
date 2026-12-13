@@ -44,7 +44,7 @@ class AccessTokenDecoderTest {
     private final SessionId sessionId = SessionId.newId();
 
     @Test
-    void acceptsATokenWeIssuedForAnActiveSession() {
+    void decodeWhenIssuedForActiveSessionShouldAccept() {
         when(authenticationService.isSessionActive(sessionId)).thenReturn(true);
 
         Jwt jwt = decoderAt(NOW).decode(tokenFor(issuer));
@@ -56,7 +56,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void acceptsATokenThatExpiredWithinTheClockSkew() {
+    void decodeWhenExpiredWithinClockSkewShouldAccept() {
         when(authenticationService.isSessionActive(sessionId)).thenReturn(true);
         Instant justAfterExpiry = NOW.plus(Duration.ofMinutes(15)).plus(AccessTokenDecoder.CLOCK_SKEW).minusSeconds(1);
 
@@ -65,7 +65,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsAnExpiredTokenWithoutCheckingTheSession() {
+    void decodeWhenExpiredShouldRejectWithoutCheckingSession() {
         Instant afterExpiry = NOW.plus(Duration.ofMinutes(15)).plus(AccessTokenDecoder.CLOCK_SKEW).plusSeconds(1);
 
         assertThatThrownBy(() -> decoderAt(afterExpiry).decode(tokenFor(issuer)))
@@ -75,7 +75,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsATokenUsedBeforeItsStartTime() {
+    void decodeWhenUsedBeforeStartTimeShouldReject() {
         Instant tooEarly = NOW.minus(AccessTokenDecoder.CLOCK_SKEW).minusSeconds(1);
 
         assertThatThrownBy(() -> decoderAt(tooEarly).decode(tokenFor(issuer)))
@@ -84,7 +84,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsATokenFromAnotherIssuer() {
+    void decodeWhenIssuerDiffersShouldReject() {
         JwtTokenIssuer otherIssuer = issuerFor(properties("https://auth.someone-else.test", "quick-commerce-api"),
                 TestKeys.RSA_2048);
 
@@ -95,7 +95,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsATokenMeantForAnotherApi() {
+    void decodeWhenAudienceDiffersShouldReject() {
         JwtTokenIssuer otherAudience = issuerFor(properties("https://auth.binaydungdung.test", "some-other-api"),
                 TestKeys.RSA_2048);
 
@@ -106,7 +106,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsATokenSignedWithAnotherKeyUnderOurKeyId() {
+    void decodeWhenSignedWithAnotherKeyUnderOurKeyIdShouldReject() {
         JwtTokenIssuer otherKey = issuerFor(PROPERTIES, TestKeys.generate(2048));
 
         assertThatThrownBy(() -> decoderAt(NOW).decode(tokenFor(otherKey)))
@@ -116,7 +116,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsATokenWithAKeyIdWeDoNotKnow() {
+    void decodeWhenKeyIdIsUnknownShouldReject() {
         String token = Jwts.builder().header().keyId("someone-elses-key").and()
                 .subject(account.getId().toString())
                 .signWith(TestKeys.RSA_2048.getPrivate(), Jwts.SIG.RS256)
@@ -129,7 +129,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsATokenWithoutAKeyId() {
+    void decodeWhenKeyIdIsMissingShouldReject() {
         String token = Jwts.builder()
                 .subject(account.getId().toString())
                 .signWith(TestKeys.RSA_2048.getPrivate(), Jwts.SIG.RS256)
@@ -142,7 +142,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void duringARotationTokensFromTheOldAndTheNewKeyAreBothAccepted() {
+    void decodeWhenRotatingShouldAcceptOldAndNewKeys() {
         when(authenticationService.isSessionActive(sessionId)).thenReturn(true);
         KeyPair nextPair = TestKeys.generate(2048);
         MovableClock clock = new MovableClock(NOW.minusSeconds(1));
@@ -160,7 +160,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void aDroppedKeyIsRejectedEvenForATokenThatHasNotExpired() {
+    void decodeWhenKeyWasDroppedShouldRejectUnexpiredToken() {
         MovableClock clock = new MovableClock(NOW);
         JwtSigningKeys keys = rotatingKeys(TestKeys.generate(2048), clock);
         JwtDecoder decoder = AccessTokenDecoder.create(PROPERTIES, keys, clock, authenticationService);
@@ -182,7 +182,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsAnUnsignedToken() {
+    void decodeWhenUnsignedShouldReject() {
         String header = base64Url("{\"alg\":\"none\"}");
         String payload = base64Url("{\"iss\":\"https://auth.binaydungdung.test\",\"aud\":\"quick-commerce-api\","
                 + "\"sub\":\"" + account.getId() + "\",\"sid\":\"" + sessionId.value() + "\",\"exp\":"
@@ -194,7 +194,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsATokenWhoseSessionHasEnded() {
+    void decodeWhenSessionEndedShouldReject() {
         when(authenticationService.isSessionActive(any())).thenReturn(false);
 
         assertThatThrownBy(() -> decoderAt(NOW).decode(tokenFor(issuer)))
@@ -203,7 +203,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsATokenWithoutAValidSessionId() {
+    void decodeWhenSessionIdIsMissingOrInvalidShouldReject() {
         String noSession = signed(null);
         String badSession = signed("not-a-uuid");
 
@@ -217,7 +217,7 @@ class AccessTokenDecoderTest {
     }
 
     @Test
-    void rejectsATokenWithoutAnExpiry() {
+    void decodeWhenExpiryIsMissingShouldReject() {
         String noExpiry = Jwts.builder().header().keyId(KEY_ID).and()
                 .issuer("https://auth.binaydungdung.test")
                 .audience().add("quick-commerce-api").and()

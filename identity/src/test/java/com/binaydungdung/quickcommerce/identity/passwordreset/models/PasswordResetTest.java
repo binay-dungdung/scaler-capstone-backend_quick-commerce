@@ -16,7 +16,7 @@ class PasswordResetTest {
     private static final String TOKEN_HASH = "a".repeat(64);
 
     @Test
-    void aNewResetIsUnusedAndBelongsToTheAccount() {
+    void createShouldBeUnusedAndBelongToAccount() {
         PasswordReset reset = PasswordReset.create(ACCOUNT_ID, TOKEN_HASH, NOW, NOW.plus(Duration.ofMinutes(30)));
 
         assertThat(reset.getId()).isNotNull();
@@ -28,7 +28,7 @@ class PasswordResetTest {
     }
 
     @Test
-    void eachResetGetsItsOwnId() {
+    void createShouldGiveEachResetItsOwnId() {
         PasswordReset first = PasswordReset.create(ACCOUNT_ID, TOKEN_HASH, NOW, NOW.plusSeconds(60));
         PasswordReset second = PasswordReset.create(ACCOUNT_ID, TOKEN_HASH, NOW, NOW.plusSeconds(60));
 
@@ -36,7 +36,7 @@ class PasswordResetTest {
     }
 
     @Test
-    void aResetMustExpireAfterItIsCreated() {
+    void createWhenExpiryIsNotAfterCreationShouldThrowException() {
         assertThatThrownBy(() -> PasswordReset.create(ACCOUNT_ID, TOKEN_HASH, NOW, NOW))
                 .hasMessage("expiresAt must be after createdAt");
         assertThatThrownBy(() -> PasswordReset.create(null, TOKEN_HASH, NOW, NOW.plusSeconds(60)))

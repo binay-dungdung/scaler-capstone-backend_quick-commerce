@@ -40,7 +40,7 @@ class AvailabilityControllerTest {
     private InventoryService inventoryService;
 
     @Test
-    void eachProductGetsABandAndTheAnswerIsNeverCached() throws Exception {
+    void checkAvailabilityShouldReturnBandPerProductAndNeverCache() throws Exception {
         when(inventoryService.checkAvailability(STORE, List.of(MILK, BREAD))).thenReturn(List.of(
                 new ProductAvailability(MILK, Availability.FEW_LEFT),
                 new ProductAvailability(BREAD, Availability.OUT_OF_STOCK)));
@@ -57,7 +57,7 @@ class AvailabilityControllerTest {
     }
 
     @Test
-    void theParameterMayAlsoBeRepeated() throws Exception {
+    void checkAvailabilityWhenParameterRepeatsShouldAcceptIt() throws Exception {
         when(inventoryService.checkAvailability(STORE, List.of(MILK, BREAD))).thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/stores/{storeId}/availability", STORE.value())
@@ -69,7 +69,7 @@ class AvailabilityControllerTest {
     }
 
     @Test
-    void missingInvalidOrTooManyProductIdsAre400() throws Exception {
+    void checkAvailabilityWhenProductIdsMissingInvalidOrTooManyShouldReturn400() throws Exception {
         String fiftyOne = IntStream.range(0, 51).mapToObj(i -> UUID.randomUUID().toString())
                 .collect(Collectors.joining(","));
 

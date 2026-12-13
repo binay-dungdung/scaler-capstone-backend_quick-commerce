@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class MinorUnitsTest {
 
     @Test
-    void rupeesGoToTheGatewayAsPaiseAndComeBackTheSame() {
+    void ofAndToMoneyWhenRupeesShouldUsePaiseBothWays() {
         assertThat(MinorUnits.of(rupees("149.50"))).isEqualTo(14950);
         assertThat(MinorUnits.of(rupees("1"))).isEqualTo(100);
         assertThat(MinorUnits.toMoney(14950, "INR")).isEqualTo(rupees("149.50"));
@@ -21,7 +21,7 @@ class MinorUnitsTest {
     }
 
     @Test
-    void aCurrencyWithoutDecimalPlacesIsSentAsItIs() {
+    void ofWhenCurrencyHasNoDecimalsShouldSendAmountAsIs() {
         Money yen = new Money(new BigDecimal("500"), Currency.getInstance("JPY"));
 
         assertThat(MinorUnits.of(yen)).isEqualTo(500);
@@ -29,7 +29,7 @@ class MinorUnitsTest {
     }
 
     @Test
-    void aNegativeAmountOrUnknownCurrencyFromTheGatewayIsRefused() {
+    void toMoneyWhenAmountNegativeOrCurrencyUnknownShouldThrowException() {
         assertThatThrownBy(() -> MinorUnits.toMoney(-1, "INR")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> MinorUnits.toMoney(100, "RUPEES")).isInstanceOf(IllegalArgumentException.class);
     }

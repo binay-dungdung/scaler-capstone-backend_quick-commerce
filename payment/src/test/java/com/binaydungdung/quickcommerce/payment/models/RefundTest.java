@@ -20,7 +20,7 @@ class RefundTest {
     private static final Instant LEASE_ENDS = LATER.plus(Duration.ofMinutes(2));
 
     @Test
-    void aRefundIsForTheWholePaymentAtItsGatewayAndIsDueAtOnce() {
+    void requestShouldRefundWholePaymentAtItsGatewayAndBeDueNow() {
         Payment payment = paid();
 
         Refund refund = Refund.request(payment, RefundReason.ORDER_CANCELLED, LATER);
@@ -38,7 +38,7 @@ class RefundTest {
     }
 
     @Test
-    void onlyMoneyTheGatewayCapturedIsRefundedAndForTheRightReason() {
+    void requestWhenNothingCapturedOrWrongReasonShouldThrowException() {
         Payment pending = withGatewayOrder();
         Payment paid = paid();
         Payment paidAfterEnd = withGatewayOrder();
@@ -56,7 +56,7 @@ class RefundTest {
     }
 
     @Test
-    void aClaimCountsAnAttemptAndHoldsTheRefundUntilTheLeaseEnds() {
+    void claimShouldCountAttemptAndHoldUntilLeaseEnds() {
         Refund refund = Refund.request(paid(), RefundReason.ORDER_CANCELLED, NOW);
 
         refund.claim(LATER, LEASE_ENDS);
@@ -69,7 +69,7 @@ class RefundTest {
     }
 
     @Test
-    void theGatewayTakesTheRefundThenTheMoneyArrives() {
+    void markProcessingThenMarkRefundedShouldFollowGatewayThenBank() {
         Refund refund = Refund.request(paid(), RefundReason.ORDER_CANCELLED, NOW);
         refund.claim(NOW, LEASE_ENDS);
         refund.retryLater("timed out", LATER, NOW);
@@ -90,7 +90,7 @@ class RefundTest {
     }
 
     @Test
-    void aRefundKeepsTheGatewayRefundItWasGivenInARound() {
+    void markRefundedShouldKeepGatewayRefundOfRound() {
         Refund refund = Refund.request(paid(), RefundReason.ORDER_CANCELLED, NOW);
         refund.markProcessing("rfnd_1", LATER, NOW);
 
@@ -100,7 +100,7 @@ class RefundTest {
     }
 
     @Test
-    void aRefusedRefundFailsWithoutAGatewayRefundAndItsReasonIsKept() {
+    void markFailedWhenRefusedShouldKeepReasonWithoutGatewayRefund() {
         Refund refund = Refund.request(paid(), RefundReason.ORDER_CANCELLED, NOW);
 
         refund.markFailed(null, " Your account does not have enough balance ", LATER);
@@ -116,7 +116,7 @@ class RefundTest {
     }
 
     @Test
-    void aRefundedRefundCanStillFailWhenTheBankSendsTheMoneyBack() {
+    void markFailedWhenRefundedShouldFail() {
         Refund refund = Refund.request(paid(), RefundReason.ORDER_CANCELLED, NOW);
         refund.markRefunded("re_1", NOW);
 
@@ -128,7 +128,7 @@ class RefundTest {
     }
 
     @Test
-    void aFailedRefundIsSentAgainAsTheNextRoundWithTheFailureKept() {
+    void sendAgainWhenFailedShouldStartNextRoundKeepingFailure() {
         Refund refund = Refund.request(paid(), RefundReason.ORDER_CANCELLED, NOW);
         refund.claim(NOW, LEASE_ENDS);
         refund.markProcessing("rfnd_1", LATER, NOW);
@@ -148,7 +148,7 @@ class RefundTest {
     }
 
     @Test
-    void longErrorsAndReasonsAreCutToFitTheirColumns() {
+    void retryLaterAndMarkFailedShouldCutLongTextToColumnSize() {
         Refund refund = Refund.request(paid(), RefundReason.ORDER_CANCELLED, NOW);
 
         refund.retryLater("e".repeat(600), LATER, NOW);

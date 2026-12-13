@@ -77,7 +77,7 @@ class StoreOperatorServiceDatabaseTest {
     }
 
     @Test
-    void anAssignedOperatorRunsOnlyThatStore() {
+    void assignOperatorShouldRunOnlyThatStore() {
         StoreOperatorDetails assigned = success(service.assignOperator(koramangala, binay, ADMIN));
 
         assertThat(assigned).isEqualTo(new StoreOperatorDetails(koramangala, binay, ADMIN, NOW));
@@ -88,14 +88,14 @@ class StoreOperatorServiceDatabaseTest {
     }
 
     @Test
-    void aPlatformAdminRunsEveryStoreWithoutBeingAssigned() {
+    void runsStoreWhenPlatformAdminShouldReturnTrueForEveryStore() {
         assertThat(service.runsStore(new StoreStaff(ADMIN, true), koramangala)).isTrue();
         assertThat(service.runsStore(new StoreStaff(ADMIN, true), new StoreId(UUID.randomUUID()))).isTrue();
         assertThat(service.listStoresRunBy(ADMIN)).isEmpty();
     }
 
     @Test
-    void assigningTwiceKeepsTheFirstAssignment() {
+    void assignOperatorWhenTwiceShouldKeepFirstAssignment() {
         StoreOperatorDetails first = success(service.assignOperator(koramangala, binay, ADMIN));
         AccountId otherAdmin = AccountId.newId();
 
@@ -106,7 +106,7 @@ class StoreOperatorServiceDatabaseTest {
     }
 
     @Test
-    void onlyAStoreOperatorCanBeAssignedAndOnlyToAStoreThatExists() {
+    void assignOperatorWhenNotStoreOperatorOrUnknownStoreShouldRefuse() {
         AccountId customer = AccountId.newId();
         when(accountService.holdsRole(any(), any())).thenReturn(false);
         when(accountService.holdsRole(binay, Role.STORE_OPERATOR)).thenReturn(true);
@@ -120,7 +120,7 @@ class StoreOperatorServiceDatabaseTest {
     }
 
     @Test
-    void aRemovedOperatorNoLongerRunsTheStore() {
+    void removeOperatorShouldStopRunningStore() {
         success(service.assignOperator(koramangala, binay, ADMIN));
         success(service.assignOperator(indiranagar, binay, ADMIN));
 
@@ -132,7 +132,7 @@ class StoreOperatorServiceDatabaseTest {
     }
 
     @Test
-    void losingTheStoreOperatorRoleTakesEveryStore() {
+    void roleRevokedWhenStoreOperatorShouldRemoveEveryStore() {
         success(service.assignOperator(koramangala, binay, ADMIN));
         success(service.assignOperator(indiranagar, binay, ADMIN));
         AccountId otherOperator = AccountId.newId();

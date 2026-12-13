@@ -71,7 +71,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void aNewEmailIsStoredAsPendingAndALinkIsQueuedWhoseTokenIsStoredOnlyAsAHash() {
+    void startRegistrationWhenEmailIsNewShouldStorePendingAndQueueLinkWithHashedToken() {
         when(passwordHasher.hash("long-enough")).thenReturn(HASH);
         when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
 
@@ -97,7 +97,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void eachRequestGetsItsOwnToken() {
+    void startRegistrationShouldGiveEachRequestItsOwnToken() {
         when(passwordHasher.hash("long-enough")).thenReturn(HASH);
         when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
 
@@ -110,7 +110,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void aRegisteredEmailIsQueuedANoteInsteadOfALinkAndThePasswordIsStillHashed() {
+    void startRegistrationWhenEmailIsRegisteredShouldQueueNoteAndStillHashPassword() {
         when(passwordHasher.hash("long-enough")).thenReturn(HASH);
         when(accounts.existsByEmail("binay@example.com")).thenReturn(true);
 
@@ -127,7 +127,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void aWeakPasswordIsRejectedBeforeTheEmailIsLookedUp() {
+    void startRegistrationWhenPasswordIsWeakShouldRefuseBeforeLookingUpEmail() {
         Result<Void, AuthenticationFailure> result =
                 service.startRegistration(new StartRegistrationCommand("binay@example.com", "short", "Binay"));
 
@@ -137,7 +137,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void aShortLinkLifetimeIsDescribedInMinutes() {
+    void startRegistrationWhenLinkLifetimeIsShortShouldDescribeItInMinutes() {
         service = service(Duration.ofMinutes(90));
         when(passwordHasher.hash("long-enough")).thenReturn(HASH);
         when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
@@ -148,7 +148,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void aValidLinkCreatesTheAccountWithWhatWasTypedAtRegister() {
+    void confirmRegistrationWhenLinkIsValidShouldCreateAccountFromRegistration() {
         PendingRegistration registration = pendingFor("raw-token");
         when(pendingRegistrations.findByTokenHash(RandomTokens.hash("raw-token")))
                 .thenReturn(Optional.of(registration));
@@ -164,7 +164,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void anUnknownTokenIsAnInvalidLink() {
+    void confirmRegistrationWhenTokenIsUnknownShouldReturnInvalidLink() {
         when(pendingRegistrations.findByTokenHash(RandomTokens.hash("made-up"))).thenReturn(Optional.empty());
 
         Result<TokenPair, AuthenticationFailure> result =
@@ -175,7 +175,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void aLinkThatIsUsedReplacedOrExpiredIsAnInvalidLink() {
+    void confirmRegistrationWhenLinkUsedReplacedOrExpiredShouldReturnInvalidLink() {
         PendingRegistration registration = pendingFor("raw-token");
         when(pendingRegistrations.findByTokenHash(RandomTokens.hash("raw-token")))
                 .thenReturn(Optional.of(registration));
@@ -189,7 +189,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void aBlankTokenIsAnInvalidLinkWithoutALookup() {
+    void confirmRegistrationWhenTokenIsBlankShouldReturnInvalidLinkWithoutLookup() {
         Result<TokenPair, AuthenticationFailure> result =
                 service.confirmRegistration(new ConfirmRegistrationCommand(" ", PHONE));
 
@@ -198,7 +198,7 @@ class DefaultRegistrationServiceTest {
     }
 
     @Test
-    void anEmailThatGotAnAccountMeanwhileIsPassedOn() {
+    void confirmRegistrationWhenEmailGotAccountMeanwhileShouldPassFailureOn() {
         PendingRegistration registration = pendingFor("raw-token");
         AuthenticationFailure taken = new AuthenticationFailure.EmailAlreadyRegistered("binay@example.com");
         when(pendingRegistrations.findByTokenHash(RandomTokens.hash("raw-token")))

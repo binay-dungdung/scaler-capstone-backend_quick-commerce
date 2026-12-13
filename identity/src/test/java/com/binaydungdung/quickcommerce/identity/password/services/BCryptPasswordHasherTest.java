@@ -12,7 +12,7 @@ class BCryptPasswordHasherTest {
     private final BCryptPasswordHasher hasher = new BCryptPasswordHasher(10);
 
     @Test
-    void hashMatchesOnlyTheOriginalPassword() {
+    void matchesShouldAcceptOnlyOriginalPassword() {
         PasswordHash hash = hasher.hash("long-enough");
 
         assertThat(hash.encodedValue()).isNotEqualTo("long-enough").startsWith("$2a$10$");
@@ -21,12 +21,12 @@ class BCryptPasswordHasherTest {
     }
 
     @Test
-    void samePasswordGivesDifferentHashesEachTime() {
+    void hashWhenSamePasswordShouldGiveDifferentHashes() {
         assertThat(hasher.hash("long-enough")).isNotEqualTo(hasher.hash("long-enough"));
     }
 
     @Test
-    void hashMadeWithALowerCostNeedsRehash() {
+    void needsRehashWhenCostIsLowerShouldReturnTrue() {
         PasswordHash older = new PasswordHash(new BCryptPasswordEncoder(4).encode("long-enough"));
         BCryptPasswordHasher stronger = new BCryptPasswordHasher(11);
 
@@ -35,7 +35,7 @@ class BCryptPasswordHasherTest {
     }
 
     @Test
-    void strengthOutsideTheSafeRangeIsRejected() {
+    void createWhenStrengthIsOutsideSafeRangeShouldThrowException() {
         assertThatThrownBy(() -> new BCryptPasswordHasher(9)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new BCryptPasswordHasher(17)).isInstanceOf(IllegalArgumentException.class);
     }

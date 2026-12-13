@@ -110,7 +110,7 @@ class CheckoutServiceDatabaseTest {
     }
 
     @Test
-    void aCheckoutHoldsTheWholeCartAtTodaysPrices() {
+    void startCheckoutShouldHoldWholeCartAtTodaysPrices() {
         CartItemDetails milk = cartItem("Toned Milk", 2, "27");
         CartItemDetails bread = new CartItemDetails(new ProductId(UUID.randomUUID()), "Brown Bread", "400 g", 1, 3,
                 rupees("48"), rupees("45"), rupees("48"), ItemAvailability.FEW_LEFT);
@@ -138,7 +138,7 @@ class CheckoutServiceDatabaseTest {
     }
 
     @Test
-    void anAddressNoOpenStoreDeliversToIsRefused() {
+    void startCheckoutWhenNoStoreServesAddressShouldRefuse() {
         cart(cartItem("Toned Milk", 1, "27"));
         Instant opensAt = NOW.plus(Duration.ofHours(2));
         when(stores.findServingStore(any()))
@@ -153,7 +153,7 @@ class CheckoutServiceDatabaseTest {
     }
 
     @Test
-    void aCartThatCannotBeOrderedAsItIsIsRefused() {
+    void startCheckoutWhenCartCannotBeOrderedShouldRefuse() {
         CartItemDetails milk = cartItem("Toned Milk", 6, "27");
         CartItemDetails eggs = new CartItemDetails(new ProductId(UUID.randomUUID()), "Eggs", "6 pcs", 1, null, null,
                 rupees("60"), null, ItemAvailability.NO_LONGER_SOLD);
@@ -180,7 +180,7 @@ class CheckoutServiceDatabaseTest {
     }
 
     @Test
-    void whenTheStoreHasTooFewNothingChangesAndThePreviousCheckoutStaysOpen() {
+    void startCheckoutWhenStockIsShortShouldChangeNothingAndKeepPreviousOpen() {
         CartItemDetails milk = cartItem("Toned Milk", 2, "27");
         CartItemDetails bread = cartItem("Brown Bread", 3, "45");
         cart(milk, bread);
@@ -196,7 +196,7 @@ class CheckoutServiceDatabaseTest {
     }
 
     @Test
-    void aNewCheckoutReplacesTheOpenOneAndReleasesItsUnits() {
+    void startCheckoutWhenOneIsOpenShouldReplaceItAndReleaseUnits() {
         cart(cartItem("Toned Milk", 2, "27"));
         CheckoutDetails first = success(checkoutService.startCheckout(new StartCheckoutCommand(binay, HOME)));
         clock.moveBy(Duration.ofMinutes(1));
@@ -211,7 +211,7 @@ class CheckoutServiceDatabaseTest {
     }
 
     @Test
-    void checkoutsStartedAtTheSameMomentLeaveOneOpen() throws Exception {
+    void startCheckoutWhenStartedAtOnceShouldLeaveOneOpen() throws Exception {
         cart(cartItem("Toned Milk", 2, "27"));
         int devices = 4;
         CountDownLatch start = new CountDownLatch(1);

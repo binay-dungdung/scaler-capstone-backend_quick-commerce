@@ -56,7 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
     "identity.jwt.audience=quick-commerce-api",
     "identity.password-reset.link-url=https://app.binaydungdung.test/password-reset"
 })
-class PasswordResetDatabaseTest {
+class PasswordResetServiceDatabaseTest {
 
     private static final ClientInfo PHONE = new ClientInfo("QuickCommerce-Android/3.2", "203.0.113.7");
     private static final String EMAIL = "binay@example.com";
@@ -66,7 +66,7 @@ class PasswordResetDatabaseTest {
         TestPostgres.register(registry, "notification", "identity");
         TestRedis.register(registry);
         registry.add("identity.jwt.signing-keys[0].key-id", () -> "test-key");
-        registry.add("identity.jwt.signing-keys[0].private-key", PasswordResetDatabaseTest::newPrivateKeyPem);
+        registry.add("identity.jwt.signing-keys[0].private-key", PasswordResetServiceDatabaseTest::newPrivateKeyPem);
     }
 
     @Autowired
@@ -100,7 +100,7 @@ class PasswordResetDatabaseTest {
     }
 
     @Test
-    void theNewPasswordWorksTheOldOneDoesNotAndEverySessionEnded() {
+    void resetPasswordShouldReplacePasswordAndEndEverySession() {
         TokenPair phone = successOf(authenticationService.login(new LoginCommand(EMAIL, "old-password", PHONE)));
 
         successOf(service.resetPassword(new ResetPasswordCommand(requestLink(), "new-password")));
@@ -116,7 +116,7 @@ class PasswordResetDatabaseTest {
     }
 
     @Test
-    void askingAgainReplacesTheLinkAndOnlyTheNewestWorks() {
+    void requestPasswordResetWhenAskedAgainShouldReplaceLink() {
         String first = requestLink();
         String second = requestLink();
 
@@ -127,7 +127,7 @@ class PasswordResetDatabaseTest {
     }
 
     @Test
-    void aLinkWorksOnlyOnceAndAskingAgainAfterwardsSendsANewOne() {
+    void resetPasswordWhenLinkUsedShouldWorkOnlyOnce() {
         String token = requestLink();
         successOf(service.resetPassword(new ResetPasswordCommand(token, "new-password")));
 
@@ -140,7 +140,7 @@ class PasswordResetDatabaseTest {
     }
 
     @Test
-    void aWeakPasswordLeavesTheLinkWorking() {
+    void resetPasswordWhenPasswordIsWeakShouldLeaveLinkWorking() {
         String token = requestLink();
 
         assertThat(failureOf(service.resetPassword(new ResetPasswordCommand(token, "short"))))
@@ -149,7 +149,7 @@ class PasswordResetDatabaseTest {
     }
 
     @Test
-    void anExpiredLinkIsRejectedAndThePasswordStaysTheSame() {
+    void resetPasswordWhenLinkExpiredShouldKeepPassword() {
         String token = requestLink();
         clock.moveBy(Duration.ofMinutes(30));
 
@@ -159,7 +159,7 @@ class PasswordResetDatabaseTest {
     }
 
     @Test
-    void anEmailWithoutAnAccountGetsANoteAndNothingIsStored() {
+    void requestPasswordResetWhenNoAccountShouldStoreNothing() {
         service.requestPasswordReset(new RequestPasswordResetCommand("ghost@example.com"));
 
         assertThat(sentTo("ghost@example.com")).extracting(EmailMessage::body)
@@ -168,7 +168,7 @@ class PasswordResetDatabaseTest {
     }
 
     @Test
-    void aLoginThatCheckedTheOldPasswordDuringTheResetGetsNoSession() throws Exception {
+    void loginWhenOldPasswordCheckedDuringResetShouldStartNoSession() throws Exception {
         String token = requestLink();
 
         Future<Result<TokenPair, AuthenticationFailure>> login =
@@ -186,7 +186,7 @@ class PasswordResetDatabaseTest {
     }
 
     @Test
-    void twoRequestsWithTheSameLinkChangeThePasswordOnce() throws Exception {
+    void resetPasswordWhenSameLinkUsedTwiceAtOnceShouldChangePasswordOnce() throws Exception {
         String token = requestLink();
 
         Future<Result<Void, AuthenticationFailure>> second =

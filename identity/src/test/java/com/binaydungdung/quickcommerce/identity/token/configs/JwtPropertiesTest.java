@@ -15,7 +15,7 @@ class JwtPropertiesTest {
             List.of(new JwtProperties.SigningKeyProperties("key-1", "secret-pem", null));
 
     @Test
-    void lifetimesDefaultTo15MinutesAnd30Days() {
+    void createWhenUnsetShouldUse15MinutesAnd30Days() {
         JwtProperties properties = new JwtProperties("issuer", "audience", ONE_KEY, null, null);
 
         assertThat(properties.accessTokenTtl()).isEqualTo(Duration.ofMinutes(15));
@@ -23,14 +23,14 @@ class JwtPropertiesTest {
     }
 
     @Test
-    void missingIssuerFailsAtStartup() {
+    void createWhenIssuerIsMissingShouldThrowException() {
         assertThatThrownBy(() -> new JwtProperties(" ", "audience", ONE_KEY, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("identity.jwt.issuer must be set");
     }
 
     @Test
-    void atLeastOneSigningKeyIsNeeded() {
+    void createWhenNoSigningKeyShouldThrowException() {
         assertThatThrownBy(() -> new JwtProperties("issuer", "audience", List.of(), null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("identity.jwt.signing-keys must list at least one key");
@@ -40,7 +40,7 @@ class JwtPropertiesTest {
     }
 
     @Test
-    void everySigningKeyNeedsAnIdAndAPrivateKey() {
+    void createWhenKeyLacksIdOrPrivateKeyShouldThrowException() {
         List<JwtProperties.SigningKeyProperties> noId = List.of(new JwtProperties.SigningKeyProperties("key-1", "pem", null),
                 new JwtProperties.SigningKeyProperties(" ", "pem", Instant.parse("2026-12-01T00:00:00Z")));
         List<JwtProperties.SigningKeyProperties> noPrivateKey = List.of(new JwtProperties.SigningKeyProperties("key-1", null, null));
@@ -54,7 +54,7 @@ class JwtPropertiesTest {
     }
 
     @Test
-    void refreshTokenMustOutliveTheAccessToken() {
+    void createWhenRefreshTokenDoesNotOutliveAccessTokenShouldThrowException() {
         assertThatThrownBy(() -> new JwtProperties("issuer", "audience", ONE_KEY,
                 Duration.ofHours(1), Duration.ofMinutes(30)))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -62,7 +62,7 @@ class JwtPropertiesTest {
     }
 
     @Test
-    void toStringHidesThePrivateKeys() {
+    void toStringShouldHidePrivateKeys() {
         JwtProperties properties = new JwtProperties("issuer", "audience", ONE_KEY, null, null);
 
         assertThat(properties.toString()).doesNotContain("secret-pem").contains("keyId=key-1, privateKey=****");

@@ -57,7 +57,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
     "identity.jwt.audience=quick-commerce-api",
     "identity.registration.link-url=https://app.binaydungdung.test/register/confirm"
 })
-class RegistrationDatabaseTest {
+class RegistrationServiceDatabaseTest {
 
     private static final ClientInfo PHONE = new ClientInfo("QuickCommerce-Android/3.2", "203.0.113.7");
     private static final String EMAIL = "binay@example.com";
@@ -67,7 +67,7 @@ class RegistrationDatabaseTest {
         TestPostgres.register(registry, "notification", "identity");
         TestRedis.register(registry);
         registry.add("identity.jwt.signing-keys[0].key-id", () -> "test-key");
-        registry.add("identity.jwt.signing-keys[0].private-key", RegistrationDatabaseTest::newPrivateKeyPem);
+        registry.add("identity.jwt.signing-keys[0].private-key", RegistrationServiceDatabaseTest::newPrivateKeyPem);
     }
 
     @Autowired
@@ -97,7 +97,7 @@ class RegistrationDatabaseTest {
     }
 
     @Test
-    void nothingCanLogInUntilTheLinkIsOpenedAndThenTheAccountIsLoggedIn() {
+    void confirmRegistrationShouldAllowLoginOnlyAfterLinkIsOpened() {
         register("Binay@Example.com", "long-enough");
 
         assertThat(count("identity.accounts")).isZero();
@@ -113,7 +113,7 @@ class RegistrationDatabaseTest {
     }
 
     @Test
-    void registeringAgainReplacesThePasswordAndOnlyTheNewestLinkWorks() {
+    void startRegistrationWhenAskedAgainShouldReplacePasswordAndLink() {
         register(EMAIL, "first-password");
         String first = lastTokenSentTo(EMAIL);
         register(EMAIL, "second-password");
@@ -129,7 +129,7 @@ class RegistrationDatabaseTest {
     }
 
     @Test
-    void aRegisteredEmailGetsANoteAndNothingIsStored() {
+    void startRegistrationWhenEmailIsRegisteredShouldSendNoteAndStoreNothing() {
         register(EMAIL, "long-enough");
         successOf(service.confirmRegistration(new ConfirmRegistrationCommand(lastTokenSentTo(EMAIL), PHONE)));
 
@@ -142,7 +142,7 @@ class RegistrationDatabaseTest {
     }
 
     @Test
-    void aLinkWorksOnlyOnce() {
+    void confirmRegistrationWhenLinkUsedShouldWorkOnlyOnce() {
         register(EMAIL, "long-enough");
         ConfirmRegistrationCommand confirm = new ConfirmRegistrationCommand(lastTokenSentTo(EMAIL), PHONE);
         successOf(service.confirmRegistration(confirm));
@@ -153,7 +153,7 @@ class RegistrationDatabaseTest {
     }
 
     @Test
-    void anExpiredLinkIsRejectedAndRegisteringAgainSendsOneThatWorks() {
+    void confirmRegistrationWhenLinkExpiredShouldRefuseUntilRegisteringAgain() {
         register(EMAIL, "long-enough");
         String expired = lastTokenSentTo(EMAIL);
         clock.moveBy(Duration.ofHours(24));
@@ -167,7 +167,7 @@ class RegistrationDatabaseTest {
     }
 
     @Test
-    void aLinkForAnEmailThatGotAnAccountMeanwhileIsAConflictAndRollsBack() {
+    void confirmRegistrationWhenEmailGotAccountMeanwhileShouldConflictAndRollBack() {
         register(EMAIL, "long-enough");
         String token = lastTokenSentTo(EMAIL);
         successOf(authenticationService.register(new RegisterAccountCommand(EMAIL, "other-password", "Binay", PHONE)));
@@ -179,7 +179,7 @@ class RegistrationDatabaseTest {
     }
 
     @Test
-    void noEmailIsQueuedWhenTheRequestRollsBack() {
+    void startRegistrationWhenRolledBackShouldQueueNoEmail() {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             register(EMAIL, "long-enough");
             status.setRollbackOnly();
@@ -191,7 +191,7 @@ class RegistrationDatabaseTest {
     }
 
     @Test
-    void theEmailIsInTheOutboxUntilItIsSent() {
+    void startRegistrationShouldKeepEmailInOutboxUntilSent() {
         register(EMAIL, "long-enough");
 
         assertThat(emails.sentTo(EMAIL)).isEmpty();
@@ -203,13 +203,13 @@ class RegistrationDatabaseTest {
     }
 
     @Test
-    void theOutboxRefusesAnEmailOutsideATransaction() {
+    void addWhenNoTransactionShouldThrowException() {
         assertThatThrownBy(() -> emailOutbox.add(new EmailMessage(EMAIL, "Subject", "Body")))
                 .isInstanceOf(IllegalTransactionStateException.class);
     }
 
     @Test
-    void twoRequestsWithTheSameLinkCreateOneAccount() throws Exception {
+    void confirmRegistrationWhenSameLinkUsedTwiceAtOnceShouldCreateOneAccount() throws Exception {
         register(EMAIL, "long-enough");
         ConfirmRegistrationCommand confirm = new ConfirmRegistrationCommand(lastTokenSentTo(EMAIL), PHONE);
 

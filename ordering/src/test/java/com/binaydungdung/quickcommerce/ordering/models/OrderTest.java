@@ -27,7 +27,7 @@ class OrderTest {
     private static final UUID STAFF = UUID.fromString("0f3c9a52-7d1e-4b6a-8c2f-5e9d1a7b3c40");
 
     @Test
-    void aPlacedOrderIsConfirmedWithTheCheckoutsItemsAddressAndReservation() {
+    void placeShouldConfirmWithCheckoutItemsAddressAndReservation() {
         Checkout checkout = open(milk(2), bread(1));
 
         Order order = Order.place(checkout, PaymentMethod.CASH_ON_DELIVERY, NOW);
@@ -48,7 +48,7 @@ class OrderTest {
     }
 
     @Test
-    void anOnlineOrderWaitsForItsPaymentAndOnlyItsPaymentConfirmsOrCancelsIt() {
+    void placeWhenOnlineShouldWaitForPaymentToConfirmOrCancel() {
         Order order = Order.place(open(milk(1)), PaymentMethod.ONLINE, NOW);
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PAYMENT_PENDING);
@@ -70,7 +70,7 @@ class OrderTest {
     }
 
     @Test
-    void aChangeByAPersonNamesTheirAccountAndAPaymentsChangeNamesNone() {
+    void moveToShouldNameAccountForPeopleAndNoneForPayment() {
         Order byStore = Order.place(open(milk(1)), PaymentMethod.CASH_ON_DELIVERY, NOW);
         Order byPayment = Order.place(open(milk(1)), PaymentMethod.ONLINE, NOW);
 
@@ -81,7 +81,7 @@ class OrderTest {
     }
 
     @Test
-    void anOrderPaidOnDeliveryNeverWaitsForAPayment() {
+    void placeWhenCashOnDeliveryShouldNeverWaitForPayment() {
         Order order = Order.place(open(milk(1)), PaymentMethod.CASH_ON_DELIVERY, NOW);
 
         assertThat(order.isPaidOnline()).isFalse();
@@ -89,7 +89,7 @@ class OrderTest {
     }
 
     @Test
-    void anOrderMovesForwardOneStepAtATimeAndKeepsItsHistory() {
+    void moveToShouldMoveOneStepAtATimeAndKeepHistory() {
         Order order = Order.place(open(milk(1)), PaymentMethod.CASH_ON_DELIVERY, NOW);
 
         order.moveTo(OrderStatus.PICKING, LATER, StatusChangeSource.STORE, STAFF);
@@ -106,7 +106,7 @@ class OrderTest {
     }
 
     @Test
-    void anOrderCanBeCancelledOnlyBeforeItIsPacked() {
+    void canMoveToWhenCancelledShouldBeAllowedOnlyBeforePacked() {
         Order confirmed = Order.place(open(milk(1)), PaymentMethod.CASH_ON_DELIVERY, NOW);
         Order picking = Order.place(open(milk(1)), PaymentMethod.CASH_ON_DELIVERY, NOW);
         picking.moveTo(OrderStatus.PICKING, LATER, StatusChangeSource.STORE, STAFF);
@@ -120,7 +120,7 @@ class OrderTest {
     }
 
     @Test
-    void aStepCannotBeSkippedOrTakenBack() {
+    void canMoveToWhenSkippingOrGoingBackShouldReturnFalse() {
         Order order = Order.place(open(milk(1)), PaymentMethod.CASH_ON_DELIVERY, NOW);
         order.moveTo(OrderStatus.PICKING, LATER, StatusChangeSource.STORE, STAFF);
 
@@ -134,7 +134,7 @@ class OrderTest {
 
     @ParameterizedTest
     @EnumSource(value = OrderStatus.class, names = {"DELIVERED", "CANCELLED"})
-    void nothingFollowsDeliveredOrCancelled(OrderStatus last) {
+    void canMoveToWhenDeliveredOrCancelledShouldReturnFalse(OrderStatus last) {
         Order order = Order.place(open(milk(1)), PaymentMethod.CASH_ON_DELIVERY, NOW);
         if (last == OrderStatus.DELIVERED) {
             order.moveTo(OrderStatus.PICKING, LATER, StatusChangeSource.STORE, STAFF);

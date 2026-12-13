@@ -59,7 +59,7 @@ class CartControllerTest {
     private CartService cartService;
 
     @Test
-    void theCallersCartIsShownAndNeverCached() throws Exception {
+    void getCartShouldReturnCallersCartAndNeverCache() throws Exception {
         when(cartService.getCart(BINAY)).thenReturn(CART);
 
         mockMvc.perform(get("/api/v1/cart").principal(CALLER))
@@ -83,7 +83,7 @@ class CartControllerTest {
     }
 
     @Test
-    void noCartIsAnEmptyCartWithNoStore() throws Exception {
+    void getCartWhenNoCartShouldReturnEmptyCartWithNoStore() throws Exception {
         when(cartService.getCart(BINAY)).thenReturn(CartDetails.none());
 
         mockMvc.perform(get("/api/v1/cart").principal(CALLER))
@@ -94,7 +94,7 @@ class CartControllerTest {
     }
 
     @Test
-    void settingAQuantityActsOnTheCallersCart() throws Exception {
+    void setItemQuantityShouldActOnCallersCart() throws Exception {
         SetItemQuantityCommand command = new SetItemQuantityCommand(BINAY, STORE, MILK, 2);
         when(cartService.setItemQuantity(command)).thenReturn(Result.success(CART));
 
@@ -107,7 +107,7 @@ class CartControllerTest {
     }
 
     @Test
-    void eachFailureHasItsCode() throws Exception {
+    void setItemQuantityWhenServiceFailsShouldReturnEachFailuresCode() throws Exception {
         expectProblem(new CartFailure.UnknownStore(STORE), 400, "UNKNOWN_STORE");
         expectProblem(new CartFailure.UnknownProduct(MILK), 400, "UNKNOWN_PRODUCT");
         expectProblem(new CartFailure.AboveMaxPerOrder(MILK, 5), 400, "ABOVE_MAX_PER_ORDER");
@@ -115,7 +115,7 @@ class CartControllerTest {
     }
 
     @Test
-    void anInvalidQuantityStoreOrProductIsRefusedBeforeTheService() throws Exception {
+    void setItemQuantityWhenRequestIsInvalidShouldReturn400BeforeService() throws Exception {
         mockMvc.perform(setQuantity(MILK.value().toString(), STORE.value().toString(), "0"))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(setQuantity(MILK.value().toString(), STORE.value().toString(), "51"))
@@ -131,7 +131,7 @@ class CartControllerTest {
     }
 
     @Test
-    void removingAnItemAnswersWithTheCart() throws Exception {
+    void removeItemShouldReturnCart() throws Exception {
         when(cartService.removeItem(BINAY, EGGS)).thenReturn(CART);
 
         mockMvc.perform(delete("/api/v1/cart/items/{productId}", EGGS.value()).principal(CALLER))
@@ -140,7 +140,7 @@ class CartControllerTest {
     }
 
     @Test
-    void emptyingTheCartAnswers204() throws Exception {
+    void emptyCartShouldReturn204() throws Exception {
         mockMvc.perform(delete("/api/v1/cart").principal(CALLER))
                 .andExpect(status().isNoContent());
 

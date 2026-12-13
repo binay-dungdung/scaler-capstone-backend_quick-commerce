@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class GatewayOrderClosingPropertiesTest {
 
     @Test
-    void leftOutValuesGetTheirDefaults() {
+    void createWhenUnsetShouldUseDefaults() {
         GatewayOrderClosingProperties properties = new GatewayOrderClosingProperties(null, null, null);
 
         assertThat(properties.interval()).isEqualTo(Duration.ofSeconds(30));
@@ -19,7 +19,7 @@ class GatewayOrderClosingPropertiesTest {
     }
 
     @Test
-    void nonsenseValuesStopTheAppFromStarting() {
+    void createWhenValuesAreInvalidShouldThrowException() {
         assertThatThrownBy(() -> new GatewayOrderClosingProperties(Duration.ZERO, null, null))
                 .hasMessageContaining("payment.gateway-order-closing.interval");
         assertThatThrownBy(() -> new GatewayOrderClosingProperties(null, 0, null))

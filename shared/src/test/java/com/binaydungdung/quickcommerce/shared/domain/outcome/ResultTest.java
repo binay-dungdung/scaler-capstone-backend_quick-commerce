@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ResultTest {
 
     @Test
-    void successFoldsToTheSuccessBranch() {
+    void foldWhenSuccessShouldUseSuccessBranch() {
         Result<String, Integer> result = Result.success("ok");
 
         String folded = result.fold(value -> "success:" + value, reason -> "failure:" + reason);
@@ -18,7 +18,7 @@ class ResultTest {
     }
 
     @Test
-    void failureFoldsToTheFailureBranch() {
+    void foldWhenFailureShouldUseFailureBranch() {
         Result<String, Integer> result = Result.failure(404);
 
         String folded = result.fold(value -> "success:" + value, reason -> "failure:" + reason);

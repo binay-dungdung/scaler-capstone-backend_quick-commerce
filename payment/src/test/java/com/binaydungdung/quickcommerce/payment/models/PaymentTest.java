@@ -18,7 +18,7 @@ class PaymentTest {
     private static final Instant EXPIRES_AT = NOW.plus(Duration.ofMinutes(10));
 
     @Test
-    void aNewPaymentIsPendingWithoutAGatewayOrGatewayOrder() {
+    void startShouldBePendingWithoutGatewayOrder() {
         Payment payment = newPayment();
 
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
@@ -32,7 +32,7 @@ class PaymentTest {
     }
 
     @Test
-    void aPaymentNeedsAnAmountAndTimeToPay() {
+    void startWhenAmountOrTimeMissingShouldThrowException() {
         assertThatThrownBy(() -> Payment.start(UUID.randomUUID(), UUID.randomUUID(), rupees("0"), NOW, EXPIRES_AT))
                 .hasMessageContaining("amount");
         assertThatThrownBy(() -> Payment.start(UUID.randomUUID(), UUID.randomUUID(), rupees("10"), NOW, NOW))
@@ -40,7 +40,7 @@ class PaymentTest {
     }
 
     @Test
-    void aGatewayOrderIsAttachedOnceAndThePaymentStaysWithItsGateway() {
+    void attachGatewayOrderShouldAttachOnceAndKeepGateway() {
         Payment payment = newPayment();
 
         payment.attachGatewayOrder(GatewayName.RAZORPAY, "order_1", null, NOW);
@@ -54,7 +54,7 @@ class PaymentTest {
     }
 
     @Test
-    void aStripePaymentKeepsItsClientSecretForTheCheckoutScreen() {
+    void attachGatewayOrderWhenStripeShouldKeepClientSecret() {
         Payment payment = newPayment();
 
         payment.attachGatewayOrder(GatewayName.STRIPE, "pi_1", "pi_1_secret_2", NOW);
@@ -64,7 +64,7 @@ class PaymentTest {
     }
 
     @Test
-    void aPaymentCanBePaidOnlyWhilePendingWithAGatewayOrderAndBeforeItsTimeRunsOut() {
+    void canBePaidShouldBeTrueOnlyWhilePendingWithOrderAndInTime() {
         Payment withoutOrder = newPayment();
         Payment opened = newPayment();
         opened.attachGatewayOrder(GatewayName.RAZORPAY, "order_1", null, NOW);
@@ -84,7 +84,7 @@ class PaymentTest {
     }
 
     @Test
-    void failedAttemptsAreCountedAndTheLatestReasonIsKeptShort() {
+    void recordFailedAttemptShouldCountAndKeepLatestReasonShort() {
         Payment payment = newPayment();
 
         payment.recordFailedAttempt("Card declined by the bank", NOW);
@@ -97,7 +97,7 @@ class PaymentTest {
     }
 
     @Test
-    void aPaidPaymentCannotExpireOrBeCancelled() {
+    void markExpiredAndMarkCancelledWhenPaidShouldThrowException() {
         Payment payment = newPayment();
 
         payment.markPaid("pay_1", NOW);
@@ -112,7 +112,7 @@ class PaymentTest {
     }
 
     @Test
-    void aCaptureAfterThePaymentEndedIsKeptButTheStatusStays() {
+    void recordPaidAfterEndShouldKeepCaptureButNotStatus() {
         Payment payment = newPayment();
         payment.markExpired(EXPIRES_AT);
 
@@ -127,7 +127,7 @@ class PaymentTest {
     }
 
     @Test
-    void aPendingPaymentCannotBeTakenAsPaidAfterEnd() {
+    void recordPaidAfterEndWhenPendingShouldThrowException() {
         assertThatThrownBy(() -> newPayment().recordPaidAfterEnd("pay_1", NOW))
                 .isInstanceOf(IllegalStateException.class);
     }

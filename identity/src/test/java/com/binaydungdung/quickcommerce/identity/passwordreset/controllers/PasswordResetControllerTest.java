@@ -58,7 +58,7 @@ class PasswordResetControllerTest {
     }
 
     @Test
-    void askingForALinkAnswers202WithoutABody() throws Exception {
+    void requestPasswordResetShouldReturn202WithoutBody() throws Exception {
         mockMvc.perform(json(post("/api/v1/auth/password-reset"), REQUEST_BODY)
                         .with(remoteAddress("198.51.100.4")))
                 .andExpect(status().isAccepted())
@@ -69,7 +69,7 @@ class PasswordResetControllerTest {
     }
 
     @Test
-    void settingANewPasswordAnswers204() throws Exception {
+    void resetPasswordShouldReturn204() throws Exception {
         when(passwordResetService.resetPassword(any())).thenReturn(Result.success(null));
 
         mockMvc.perform(json(post("/api/v1/auth/password-reset/confirm"), CONFIRM_BODY)
@@ -81,7 +81,7 @@ class PasswordResetControllerTest {
     }
 
     @Test
-    void anInvalidLinkIs400WithItsOwnCode() throws Exception {
+    void resetPasswordWhenLinkIsInvalidShouldReturn400WithCode() throws Exception {
         when(passwordResetService.resetPassword(any()))
                 .thenReturn(Result.failure(new AuthenticationFailure.InvalidOrExpiredPasswordResetLink()));
 
@@ -92,7 +92,7 @@ class PasswordResetControllerTest {
     }
 
     @Test
-    void aWeakPasswordIs400AndALockedAccountIs403() throws Exception {
+    void resetPasswordWhenPasswordWeakShouldReturn400AndWhenLockedShouldReturn403() throws Exception {
         when(passwordResetService.resetPassword(any()))
                 .thenReturn(Result.failure(new AuthenticationFailure.WeakPassword("Password must be at least 8 characters")))
                 .thenReturn(Result.failure(new AuthenticationFailure.AccountLocked()));
@@ -106,7 +106,7 @@ class PasswordResetControllerTest {
     }
 
     @Test
-    void invalidFieldsAreRejectedBeforeTheServiceIsCalled() throws Exception {
+    void passwordResetWhenFieldsAreInvalidShouldReturn400BeforeService() throws Exception {
         mockMvc.perform(json(post("/api/v1/auth/password-reset"), """
                         {"email": "not-an-email"}"""))
                 .andExpect(status().isBadRequest());
@@ -121,7 +121,7 @@ class PasswordResetControllerTest {
     }
 
     @Test
-    void aRateLimitedRequestGets429AndNeverReachesTheService() throws Exception {
+    void passwordResetWhenRateLimitedShouldReturn429BeforeService() throws Exception {
         when(rateLimits.passwordReset(anyString(), anyString())).thenReturn(Decision.denied(Duration.ofMinutes(5)));
         when(rateLimits.confirmPasswordReset(anyString())).thenReturn(Decision.denied(Duration.ofSeconds(30)));
 

@@ -70,7 +70,7 @@ class StripeWebhookControllerTest {
     private PaymentService paymentService;
 
     @Test
-    void aSignedSuccessIsHandedToThePaymentsAsStripesWithTheChargeAndRupees() throws Exception {
+    void receiveWhenSignedSuccessShouldRecordStripeEventWithChargeAndRupees() throws Exception {
         when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
 
         mockMvc.perform(signed(SUCCEEDED))
@@ -83,7 +83,7 @@ class StripeWebhookControllerTest {
     }
 
     @Test
-    void aSignedFailedAttemptIsHandedOnWithTheFailedChargeAndStripesMessage() throws Exception {
+    void receiveWhenSignedFailedAttemptShouldRecordChargeAndMessage() throws Exception {
         when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.DUPLICATE);
 
         mockMvc.perform(signed(FAILED))
@@ -96,7 +96,7 @@ class StripeWebhookControllerTest {
     }
 
     @Test
-    void anAttemptThatFailedBeforeAChargeWasMadeIsReportedAgainstThePaymentIntent() throws Exception {
+    void receiveWhenFailedBeforeChargeShouldRecordAgainstPaymentIntent() throws Exception {
         when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
 
         mockMvc.perform(signed("""
@@ -111,7 +111,7 @@ class StripeWebhookControllerTest {
     }
 
     @Test
-    void otherEventsAndPaymentIntentsWeDidNotCreateAnswer200SoStripeStopsSendingThem() throws Exception {
+    void receiveWhenOtherEventOrForeignIntentShouldReturn200() throws Exception {
         mockMvc.perform(signed("""
                         {"id": "evt_1", "type": "charge.succeeded", "data": {"object": {"id": "ch_1"}}}"""))
                 .andExpect(status().isOk())
@@ -124,7 +124,7 @@ class StripeWebhookControllerTest {
     }
 
     @Test
-    void aMissingWrongOrOldSignatureAnswers401AndNothingIsHandedOn() throws Exception {
+    void receiveWhenSignatureMissingWrongOrOldShouldReturn401() throws Exception {
         mockMvc.perform(webhook(SUCCEEDED))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_SIGNATURE"));
@@ -139,7 +139,7 @@ class StripeWebhookControllerTest {
     }
 
     @Test
-    void aSignedRequestThatIsNotAUsableEventAnswers400() throws Exception {
+    void receiveWhenEventIsNotUsableShouldReturn400() throws Exception {
         mockMvc.perform(signed("not json"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
@@ -159,7 +159,7 @@ class StripeWebhookControllerTest {
     }
 
     @Test
-    void aRefundThatSucceededOrFailedIsHandedOnWithOurRefundIdAndRound() throws Exception {
+    void receiveWhenRefundSucceededOrFailedShouldRecordWithRefundIdAndRound() throws Exception {
         when(paymentService.recordGatewayEvent(any(), any())).thenReturn(GatewayEventOutcome.APPLIED);
 
         mockMvc.perform(signed(refundEvent("evt_r1", "refund.updated", "succeeded", null)))
@@ -175,7 +175,7 @@ class StripeWebhookControllerTest {
     }
 
     @Test
-    void aRefundStillOnItsWayOrMadeInTheDashboardChangesNothing() throws Exception {
+    void receiveWhenRefundPendingOrFromDashboardShouldChangeNothing() throws Exception {
         mockMvc.perform(signed(refundEvent("evt_r3", "refund.updated", "pending", null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("IGNORED"));

@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CategoryTest {
 
     @Test
-    void aTopLevelCategoryIsActiveAndHasNoParent() {
+    void topLevelShouldBeActiveWithNoParent() {
         Category category = Category.topLevel("  Dairy, Bread and Eggs ", NOW);
 
         assertThat(category.getId()).isNotNull();
@@ -22,7 +22,7 @@ class CategoryTest {
     }
 
     @Test
-    void aSubcategoryPointsAtItsParent() {
+    void subcategoryShouldPointAtParent() {
         Category dairy = Category.topLevel("Dairy, Bread and Eggs", NOW);
 
         Category milk = Category.subcategoryOf(dairy, "Milk", NOW);
@@ -32,7 +32,7 @@ class CategoryTest {
     }
 
     @Test
-    void aSubcategoryCannotHaveSubcategories() {
+    void subcategoryWhenParentIsSubcategoryShouldThrowException() {
         Category milk = Category.subcategoryOf(Category.topLevel("Dairy, Bread and Eggs", NOW), "Milk", NOW);
 
         assertThatThrownBy(() -> Category.subcategoryOf(milk, "Toned Milk", NOW))
@@ -40,7 +40,7 @@ class CategoryTest {
     }
 
     @Test
-    void theNameMustNotBeBlankOrTooLong() {
+    void topLevelWhenNameIsBlankOrTooLongShouldThrowException() {
         assertThatThrownBy(() -> Category.topLevel(" ", NOW)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> Category.topLevel(null, NOW)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> Category.topLevel("x".repeat(101), NOW))

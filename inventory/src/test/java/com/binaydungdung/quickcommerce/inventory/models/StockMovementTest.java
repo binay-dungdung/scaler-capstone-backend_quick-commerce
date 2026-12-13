@@ -19,7 +19,7 @@ class StockMovementTest {
     private static final UUID BINAY = UUID.fromString("0f3c9a52-7d1e-4b6a-8c2f-5e9d1a7b3c40");
 
     @Test
-    void aReceiptHasNoReasonAndNoReservationButWhoRecordedIt() {
+    void receivedShouldHaveRecordedByButNoReasonOrReservation() {
         StockMovement movement = StockMovement.received(STORE, MILK, 24, BINAY, NOW);
 
         assertThat(movement.getKind()).isEqualTo(MovementKind.RECEIVED);
@@ -31,7 +31,7 @@ class StockMovementTest {
     }
 
     @Test
-    void aWriteOffKeepsItsReasonAndWhoRecordedIt() {
+    void writtenOffShouldKeepReasonAndRecordedBy() {
         StockMovement movement = StockMovement.writtenOff(STORE, MILK, 2, WriteOffReason.DAMAGED, BINAY, NOW);
 
         assertThat(movement.getKind()).isEqualTo(MovementKind.WRITTEN_OFF);
@@ -40,7 +40,7 @@ class StockMovementTest {
     }
 
     @Test
-    void aReceiptOrWriteOffNeedsWhoRecordedIt() {
+    void receivedAndWrittenOffWhenRecordedByMissingShouldThrowException() {
         assertThatThrownBy(() -> StockMovement.received(STORE, MILK, 24, null, NOW))
                 .hasMessage("recordedBy must not be null");
         assertThatThrownBy(() -> StockMovement.writtenOff(STORE, MILK, 2, WriteOffReason.LOST, null, NOW))
@@ -48,7 +48,7 @@ class StockMovementTest {
     }
 
     @Test
-    void aReservationMovementPointsAtItsReservation() {
+    void forReservationShouldPointAtReservation() {
         ReservedItem item = new ReservedItem(MILK, 3);
         Reservation reservation = Reservation.hold(STORE, List.of(item), NOW, Duration.ofMinutes(15));
 
@@ -62,7 +62,7 @@ class StockMovementTest {
     }
 
     @Test
-    void receiptsAndWriteOffsAreNotReservationMovements() {
+    void forReservationWhenKindIsReceiptOrWriteOffShouldThrowException() {
         ReservedItem item = new ReservedItem(MILK, 3);
         Reservation reservation = Reservation.hold(STORE, List.of(item), NOW, Duration.ofMinutes(15));
 
@@ -73,7 +73,7 @@ class StockMovementTest {
     }
 
     @Test
-    void aMovementMovesAtLeastOneUnit() {
+    void receivedWhenQuantityIsBelowOneShouldThrowException() {
         assertThatThrownBy(() -> StockMovement.received(STORE, MILK, 0, BINAY, NOW))
                 .hasMessage("quantity must be at least 1, was 0");
     }

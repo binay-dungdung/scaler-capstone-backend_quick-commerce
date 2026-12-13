@@ -172,7 +172,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void placingAnOrderConfirmsItKeepsItsUnitsHeldAndEmptiesTheCart() {
+    void placeOrderShouldConfirmKeepUnitsHeldAndEmptyCart() {
         CheckoutDetails checkout = checkout(binay);
         clock.moveBy(Duration.ofMinutes(2));
 
@@ -200,7 +200,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aCheckoutShowsTheDeliveryTimeAndABusyStoreTakesNoCheckout() {
+    void startCheckoutShouldShowDeliveryTimeAndWhenStoreBusyShouldRefuse() {
         CheckoutDetails checkout = checkout(binay);
         when(estimator.estimate(store, HOME.location())).thenReturn(new DeliveryEstimate(Duration.ofMinutes(40), true));
 
@@ -213,7 +213,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void theStoreCountsTheOrdersItStillHasToPackOrHandToARider() {
+    void countOpenOrdersShouldCountOrdersStillToPackOrHandOver() {
         placed(orderService.placeOrder(place(binay, checkout(binay).id())));
         AccountId someoneElse = newAccountId();
         OrderId packed = placed(orderService.placeOrder(place(someoneElse, checkout(someoneElse).id()))).order().id();
@@ -231,7 +231,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void placingTheSameCheckoutAgainAnswersWithTheSameOrder() {
+    void placeOrderWhenSameCheckoutAgainShouldReturnSameOrder() {
         CheckoutDetails checkout = checkout(binay);
         OrderDetails first = placed(orderService.placeOrder(place(binay, checkout.id()))).order();
 
@@ -244,7 +244,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void theSameCheckoutPlacedFromTwoRequestsAtOnceBecomesOneOrder() throws Exception {
+    void placeOrderWhenSameCheckoutAtOnceShouldMakeOneOrder() throws Exception {
         CheckoutDetails checkout = checkout(binay);
         int requests = 4;
         CountDownLatch start = new CountDownLatch(1);
@@ -273,7 +273,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void anotherCustomersCheckoutIsNotFound() {
+    void placeOrderWhenCheckoutBelongsToAnotherCustomerShouldReturnNotFound() {
         CheckoutDetails checkout = checkout(binay);
         CheckoutId unknown = new CheckoutId(UUID.randomUUID());
 
@@ -284,7 +284,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aCheckoutWhoseHoldRanOutCannotBeOrdered() {
+    void placeOrderWhenHoldRanOutShouldRefuse() {
         CheckoutDetails runOut = checkout(binay);
         clock.moveTo(runOut.expiresAt());
 
@@ -301,7 +301,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aReplacedCheckoutCannotBeOrdered() {
+    void placeOrderWhenCheckoutReplacedShouldRefuse() {
         CheckoutDetails replaced = checkout(binay);
         checkout(binay);
 
@@ -310,7 +310,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aCustomerCancelsBeforePickingStartsAndTheUnitsGoBack() {
+    void cancelOrderWhenBeforePickingShouldCancelAndReturnUnits() {
         CheckoutDetails checkout = checkout(binay);
         OrderDetails order = placed(orderService.placeOrder(place(binay, checkout.id()))).order();
         clock.moveBy(Duration.ofMinutes(1));
@@ -325,7 +325,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aCustomerCannotCancelOncePickingStartsOrCancelAnotherCustomersOrder() {
+    void cancelOrderWhenPickingStartedOrOtherCustomersShouldRefuse() {
         OrderDetails order = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order();
 
         assertThat(failure(orderService.cancelOrder(newAccountId(), order.id())))
@@ -337,7 +337,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void theStorePacksAnOrderAndItsRiderDeliversIt() {
+    void changeStatusAndChangeStatusForRiderShouldPackAndDeliverOrder() {
         CheckoutDetails checkout = checkout(binay);
         OrderId orderId = placed(orderService.placeOrder(place(binay, checkout.id()))).order().id();
         AccountId rider = AccountId.newId();
@@ -377,7 +377,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void listenersAreToldOfThePlacingAndEveryMoveButNotOfAMoveToTheStatusTheOrderHas() {
+    void changeStatusShouldTellListenersOfEveryRealMove() {
         CheckoutDetails checkout = checkout(binay);
         OrderDetails placed = placed(orderService.placeOrder(place(binay, checkout.id()))).order();
         placed(orderService.placeOrder(place(binay, checkout.id())));
@@ -396,7 +396,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void anOnlineOrderIsToldAboutWhenPlacedAndAgainWhenItsPaymentConfirmsIt() {
+    void placeOrderWhenOnlineShouldTellListenersAtPlacingAndConfirming() {
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
         PaymentDetails paid = payments.pay(order.id().value());
         inTransaction(() -> paymentListener.paymentPaid(paid));
@@ -408,7 +408,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aRiderCannotMoveAnOrderThatIsNotPacked() {
+    void changeStatusForRiderWhenNotPackedShouldRefuse() {
         OrderId orderId = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order().id();
         AccountId rider = AccountId.newId();
 
@@ -422,7 +422,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aChangeRecordedBeforeItsSourceWasKeptHasNoSource() {
+    void findOrderWhenChangeHasNoSourceShouldShowNoSource() {
         OrderId orderId = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order().id();
         jdbc.update("UPDATE ordering.order_status_changes SET source = NULL, changed_by = NULL WHERE order_id = ?",
                 orderId.value());
@@ -432,7 +432,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void theStoreCanCancelWhilePickingAndTheUnitsGoBack() {
+    void changeStatusWhenStoreCancelsWhilePickingShouldReturnUnits() {
         CheckoutDetails checkout = checkout(binay);
         OrderId orderId = placed(orderService.placeOrder(place(binay, checkout.id()))).order().id();
         changed(orderService.changeStatus(orderId, OrderStatus.PICKING, staff));
@@ -444,7 +444,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aCustomerSeesOnlyTheirOwnOrdersNewestFirst() {
+    void listOrdersShouldReturnOnlyOwnOrdersNewestFirst() {
         List<OrderId> placedInOrder = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
             placedInOrder.add(placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order().id());
@@ -466,7 +466,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aStoreSeesItsOrdersWithOneStatusOldestFirst() {
+    void listStoreOrdersShouldReturnOneStatusOldestFirst() {
         OrderId older = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order().id();
         clock.moveBy(Duration.ofMinutes(1));
         AccountId someoneElse = newAccountId();
@@ -486,7 +486,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void anOnlineOrderWaitsForItsPaymentWhichIsSavedWithItAndOpenedAtTheGatewayAfterwards() {
+    void placeOrderWhenOnlineShouldSavePaymentAndOpenItAtGatewayAfterCommit() {
         CheckoutDetails checkout = checkout(binay);
 
         PlacedOrder placed = placed(orderService.placeOrder(placeOnline(binay, checkout.id())));
@@ -512,7 +512,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void whenNoGatewayCanBeReachedTheOrderIsStillPlacedAndItsPaymentCanBeStartedAgain() {
+    void placeOrderWhenNoGatewayReachableShouldStillPlaceAndAllowRestart() {
         payments.takeGatewayDown(true);
         CheckoutDetails checkout = checkout(binay);
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout.id()))).order();
@@ -535,7 +535,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void onlyAnOrderThatWaitsForItsPaymentInTimeGetsItsPaymentStarted() {
+    void startPaymentWhenOrderNotWaitingInTimeShouldRefuse() {
         OrderDetails cash = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order();
         payments.takeGatewayDown(true);
         AccountId someoneElse = newAccountId();
@@ -555,7 +555,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aPaidPaymentConfirmsTheOrderAndOnlyThenTheStoreCanStartIt() {
+    void paymentPaidShouldConfirmOrderBeforeStoreCanStart() {
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
 
         assertThat(failure(orderService.changeStatus(order.id(), OrderStatus.CONFIRMED, staff))).isEqualTo(
@@ -580,7 +580,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void theListenerRunsOnlyInsideThePaymentModulesTransaction() {
+    void paymentPaidWhenNoTransactionShouldThrowException() {
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
         PaymentDetails paid = payments.pay(order.id().value());
 
@@ -591,7 +591,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aPaymentThatRanOutCancelsTheOrderAndItsUnitsGoBackOnce() {
+    void paymentExpiredShouldCancelOrderAndReturnUnitsOnce() {
         CheckoutDetails checkout = checkout(binay);
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout.id()))).order();
         clock.moveBy(PAY_WITHIN);
@@ -610,7 +610,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aCustomerCancelsAnUnpaidOnlineOrderAndItsPaymentIsCancelledFirst() {
+    void cancelOrderWhenUnpaidOnlineShouldCancelPaymentFirst() {
         CheckoutDetails checkout = checkout(binay);
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout.id()))).order();
 
@@ -629,7 +629,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aPaidOnlineOrderCanBeCancelledBeforePickingAndItsPaymentIsRefundedOnce() {
+    void cancelOrderWhenPaidOnlineShouldRefundOnce() {
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout(binay).id()))).order();
         PaymentDetails paid = payments.pay(order.id().value());
         inTransaction(() -> paymentListener.paymentPaid(paid));
@@ -649,7 +649,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void theStoreCancellingAPaidOnlineOrderRefundsItsPayment() {
+    void changeStatusWhenStoreCancelsPaidOnlineOrderShouldRefund() {
         CheckoutDetails checkout = checkout(binay);
         OrderDetails order = placed(orderService.placeOrder(placeOnline(binay, checkout.id()))).order();
         PaymentDetails paid = payments.pay(order.id().value());
@@ -665,7 +665,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aCashOnDeliveryOrderIsCancelledWithoutAskingForARefund() {
+    void cancelOrderWhenCashOnDeliveryShouldNotAskForRefund() {
         OrderDetails order = placed(orderService.placeOrder(place(binay, checkout(binay).id()))).order();
 
         OrderDetails cancelled = changed(orderService.cancelOrder(binay, order.id()));
@@ -676,7 +676,7 @@ class OrderServiceDatabaseTest {
     }
 
     @Test
-    void aPaymentWhoseOrderIsMissingOrNoLongerWaitsChangesNoOrder() {
+    void paymentPaidWhenOrderMissingOrNotWaitingShouldChangeNothing() {
         PaymentDetails stray = new PaymentDetails(new PaymentId(UUID.randomUUID()), UUID.randomUUID(), binay,
                 rupees("10"), PaymentStatus.PAID, null, null, "pay_stray", 0, null, NOW, NOW.plus(PAY_WITHIN), NOW,
                 null, null);

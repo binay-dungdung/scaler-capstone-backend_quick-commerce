@@ -54,7 +54,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    void aSavedProductIsFoundWithItsPrices() {
+    void findByIdWhenSavedShouldReturnProductWithPrices() {
         Product saved = save("Amul Taaza Toned Milk", "Amul", milk);
 
         Product found = repository.findById(saved.getId()).orElseThrow();
@@ -70,7 +70,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    void activeProductsInCategoriesComeInNameOrderIgnoringLetterCase() {
+    void findActiveInCategoriesShouldReturnByNameIgnoringCase() {
         Product toned = save("toned milk", null, milk);
         Product buffalo = save("Buffalo Milk", null, milk);
         Product dahi = save("Dahi", null, curd);
@@ -88,7 +88,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    void aSliceSaysWhetherThereIsAnotherPage() {
+    void findActiveInCategoriesShouldSayWhetherThereIsAnotherPage() {
         save("A Milk", null, milk);
         save("B Milk", null, milk);
         Product third = save("C Milk", null, milk);
@@ -103,7 +103,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    void searchMatchesTheStartOfWordsInTheNameOrBrand() {
+    void searchActiveShouldMatchWordStartsInNameOrBrand() {
         Product amul = save("Taaza Toned Milk", "Amul", milk);
         Product nandini = save("Nandini Toned Milk", null, milk);
         save("Mishti Doi", "Mother Dairy", curd);
@@ -116,7 +116,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    void searchKeepsOnlyLettersAndDigitsFromTheText() {
+    void searchActiveShouldKeepOnlyLettersAndDigits() {
         Product amul = save("Taaza Toned Milk", "Amul", milk);
 
         assertThat(search("amul,  milk!")).containsExactly(amul.getId());
@@ -126,14 +126,14 @@ class ProductRepositoryTest {
     }
 
     @Test
-    void searchFindsWordsInOtherScripts() {
+    void searchActiveWhenTextIsInOtherScriptShouldFindWords() {
         Product doodh = save("दूध Toned", null, milk);
 
         assertThat(search("दूध")).containsExactly(doodh.getId());
     }
 
     @Test
-    void searchSkipsInactiveProductsAndPagesByOffset() {
+    void searchActiveShouldSkipInactiveProductsAndPageByOffset() {
         Product first = save("A Milk", null, milk);
         Product second = save("B Milk", null, milk);
         deactivate(save("C Milk", null, milk));
@@ -143,7 +143,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    void theDatabaseRejectsAPriceAboveTheMrp() {
+    void saveWhenPriceAboveMrpShouldBeRejectedByDatabase() {
         Product product = save("Toned Milk", null, milk);
 
         assertThatThrownBy(() -> jdbc.update("UPDATE catalog.products SET price_amount = 30 WHERE id = ?",
@@ -151,7 +151,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    void theDatabaseRejectsAnUnknownCategory() {
+    void saveWhenCategoryIsUnknownShouldBeRejectedByDatabase() {
         Product product = save("Toned Milk", null, milk);
 
         assertThatThrownBy(() -> jdbc.update("UPDATE catalog.products SET category_id = ? WHERE id = ?",
@@ -159,7 +159,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    void onlyActiveProductsAreFoundById() {
+    void findByIdAndActiveTrueWhenInactiveShouldReturnEmpty() {
         Product product = save("Toned Milk", null, milk);
         deactivate(product);
 

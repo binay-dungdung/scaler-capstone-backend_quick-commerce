@@ -23,20 +23,20 @@ class NotificationConfigurationTest {
     private static final Clock CLOCK = Clock.systemUTC();
 
     @Test
-    void emailsAreLoggedByDefault() {
+    void emailSenderWhenUnsetShouldLogEmails() {
         assertThat(new NotificationConfiguration().emailSender(new EmailProperties(null, null), Optional.empty(), CLOCK))
                 .isInstanceOf(LoggingEmailSender.class);
     }
 
     @Test
-    void smtpSendsThroughTheMailSenderSpringBootBuilt() {
+    void emailSenderWhenSmtpShouldUseSpringBootMailSender() {
         assertThat(new NotificationConfiguration().emailSender(new EmailProperties(Sender.SMTP, FROM),
                 Optional.of(mailSender("smtp.binaydungdung.test")), CLOCK))
                 .isInstanceOf(SmtpEmailSender.class);
     }
 
     @Test
-    void smtpWithoutAMailHostStopsTheApp() {
+    void emailSenderWhenSmtpWithoutMailHostShouldThrowException() {
         NotificationConfiguration configuration = new NotificationConfiguration();
         EmailProperties smtp = new EmailProperties(Sender.SMTP, FROM);
 
@@ -47,13 +47,13 @@ class NotificationConfigurationTest {
     }
 
     @Test
-    void smsAreLoggedByDefault() {
+    void smsSenderWhenUnsetShouldLogSms() {
         assertThat(new NotificationConfiguration().smsSender(new SmsProperties(null, null, null, null),
                 RestClient.builder())).isInstanceOf(LoggingSmsSender.class);
     }
 
     @Test
-    void twilioSendsWhenItIsPickedAndSetUp() {
+    void smsSenderWhenTwilioIsSetUpShouldUseTwilio() {
         SmsProperties twilio = new SmsProperties(SmsProperties.Sender.TWILIO, null, null,
                 new SmsProperties.Twilio(null, "AC" + "0123456789abcdef".repeat(2), "auth-token", null,
                         "+15005550006", null, null));

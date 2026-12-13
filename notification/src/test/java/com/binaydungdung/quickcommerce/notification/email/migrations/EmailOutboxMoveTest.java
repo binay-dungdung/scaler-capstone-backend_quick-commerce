@@ -43,7 +43,7 @@ class EmailOutboxMoveTest {
     }
 
     @Test
-    void waitingAndGivenUpEmailsAreCopiedFromTheIdentitySchema() {
+    void migrateWhenIdentityOutboxExistsShouldCopyWaitingAndGivenUpEmails() {
         jdbc.execute("CREATE SCHEMA identity");
         jdbc.execute("""
                 CREATE TABLE identity.email_outbox (
@@ -74,7 +74,7 @@ class EmailOutboxMoveTest {
     }
 
     @Test
-    void aNewDatabaseGetsAnEmptyOutbox() {
+    void migrateWhenDatabaseIsNewShouldCreateEmptyOutbox() {
         migrateNotificationSchema();
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notification.email_outbox", Long.class)).isZero();

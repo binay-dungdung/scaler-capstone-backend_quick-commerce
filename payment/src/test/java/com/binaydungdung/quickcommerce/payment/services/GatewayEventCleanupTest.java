@@ -55,7 +55,7 @@ class GatewayEventCleanupTest {
     }
 
     @Test
-    void eventsReceivedMoreThanThirtyDaysAgoAreDeleted() {
+    void deleteOldWhenReceivedOverThirtyDaysAgoShouldDelete() {
         addEvent("RAZORPAY", "evt_old_1", NOW.minus(Duration.ofDays(31)));
         addEvent("RAZORPAY", "evt_old_2", NOW.minus(Duration.ofDays(40)));
         addEvent("STRIPE", "evt_old_3", NOW.minus(Duration.ofDays(30)).minusSeconds(1));

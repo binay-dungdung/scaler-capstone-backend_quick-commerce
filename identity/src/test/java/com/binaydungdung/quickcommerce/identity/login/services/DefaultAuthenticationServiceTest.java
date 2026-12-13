@@ -88,7 +88,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void registerRejectsShortPasswordWithoutTouchingTheRepository() {
+    void registerWhenPasswordIsShortShouldRefuseWithoutTouchingRepository() {
         Result<TokenPair, AuthenticationFailure> result =
                 service.register(new RegisterAccountCommand("binay@example.com", "short", "Binay", PHONE));
 
@@ -97,7 +97,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void registerRejectsPasswordLongerThan72Bytes() {
+    void registerWhenPasswordIsLongerThan72BytesShouldRefuse() {
         String password = "é".repeat(37);
 
         Result<TokenPair, AuthenticationFailure> result =
@@ -109,7 +109,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void registerRejectsEmailThatIsAlreadyTaken() {
+    void registerWhenEmailIsTakenShouldRefuse() {
         when(accounts.existsByEmail("binay@example.com")).thenReturn(true);
 
         Result<TokenPair, AuthenticationFailure> result =
@@ -120,7 +120,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void registerThatLosesTheEmailRaceReportsEmailAlreadyRegistered() {
+    void registerWhenEmailRaceIsLostShouldReturnEmailAlreadyRegistered() {
         when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
         when(passwordHasher.hash("long-enough")).thenReturn(HASH);
         when(accounts.saveAndFlush(any())).thenThrow(constraintViolation("uq_accounts_email"));
@@ -133,7 +133,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void registerRethrowsAnyOtherConstraintViolation() {
+    void registerWhenOtherConstraintFailsShouldRethrow() {
         when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
         when(passwordHasher.hash("long-enough")).thenReturn(HASH);
         DataIntegrityViolationException violation = constraintViolation("ck_accounts_status");
@@ -146,7 +146,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void registerSavesAccountPublishesEventAndIssuesTokens() {
+    void registerShouldSaveAccountPublishEventAndIssueTokens() {
         when(accounts.existsByEmail("binay@example.com")).thenReturn(false);
         when(passwordHasher.hash("long-enough")).thenReturn(HASH);
         stubSessionSave();
@@ -170,7 +170,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void loginGivesTheSameAnswerForUnknownEmailAndWrongPassword() {
+    void loginWhenEmailUnknownOrPasswordWrongShouldGiveSameAnswer() {
         Account account = activeAccount();
         when(accounts.findByEmail("ghost@example.com")).thenReturn(Optional.empty());
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
@@ -187,7 +187,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void loginReportsLockedAccountOnlyAfterPasswordMatches() {
+    void loginWhenAccountIsLockedShouldSayLockedOnlyAfterPasswordMatches() {
         Account account = activeAccount();
         account.lock();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
@@ -199,7 +199,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void loginFailsWhenThePasswordIsChangedWhileItIsChecked() {
+    void loginWhenPasswordChangesWhileCheckedShouldFail() {
         Account account = activeAccount();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
@@ -213,7 +213,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void loginRehashesAPasswordStoredWithAnOlderCost() {
+    void loginWhenHashHasOlderCostShouldRehashPassword() {
         Account account = activeAccount();
         PasswordHash stronger = new PasswordHash("stronger-hash");
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
@@ -231,7 +231,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void loginStartsANewSessionAndTiesBothTokensToIt() {
+    void loginShouldStartSessionAndTieBothTokensToIt() {
         Account account = activeAccount();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
@@ -255,7 +255,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void eachLoginGetsItsOwnSession() {
+    void loginWhenCalledTwiceShouldStartTwoSessions() {
         Account account = activeAccount();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
@@ -272,7 +272,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void loginAtTheSessionCapEndsTheLeastRecentlyUsedSessions() {
+    void loginWhenAtSessionCapShouldEndLeastRecentlyUsedSessions() {
         Account account = activeAccount();
         UUID newest = UUID.randomUUID();
         UUID middle = UUID.randomUUID();
@@ -304,7 +304,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void loginBelowTheSessionCapEndsNoSession() {
+    void loginWhenBelowSessionCapShouldEndNoSession() {
         Account account = activeAccount();
         when(accounts.findByEmail("binay@example.com")).thenReturn(Optional.of(account));
         when(passwordHasher.matches("long-enough", HASH)).thenReturn(true);
@@ -323,7 +323,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void refreshRotatesTokenWithinTheSameSession() {
+    void refreshShouldRotateTokenWithinSameSession() {
         Account account = activeAccount();
         RefreshTokenRecord presented = tokenFor(account.getId(), UUID.randomUUID());
         when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
@@ -349,7 +349,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void refreshFailsAfterTheSessionIsLoggedOut() {
+    void refreshWhenSessionIsLoggedOutShouldFail() {
         RefreshTokenRecord presented = tokenFor(UUID.randomUUID(), UUID.randomUUID());
         when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
         when(refreshTokens.findByTokenHash("hash-of-old")).thenReturn(Optional.of(presented));
@@ -363,7 +363,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void refreshThatLosesARaceIsTreatedAsReuse() {
+    void refreshWhenRaceIsLostShouldTreatAsReuse() {
         Account account = activeAccount();
         RefreshTokenRecord presented = tokenFor(account.getId(), UUID.randomUUID());
         when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
@@ -385,7 +385,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void refreshWithAlreadyUsedTokenEndsTheWholeSession() {
+    void refreshWhenTokenAlreadyUsedShouldEndWholeSession() {
         AccountId accountId = AccountId.newId();
         RefreshTokenRecord used = RefreshTokenRecord.issue(
                 accountId.value(), UUID.randomUUID(), "hash-of-used", NOW, NOW.plus(Duration.ofDays(1)));
@@ -403,7 +403,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void refreshWithATokenFromAnEndedSessionIsOnlyInvalid() {
+    void refreshWhenSessionEndedShouldOnlyReturnInvalid() {
         AccountId accountId = AccountId.newId();
         RefreshTokenRecord loggedOut = RefreshTokenRecord.issue(
                 accountId.value(), UUID.randomUUID(), "hash-of-logged-out", NOW, NOW.plus(Duration.ofDays(1)));
@@ -420,7 +420,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void refreshFailsOnceTokenReachesItsExpiry() {
+    void refreshWhenTokenExpiredShouldFail() {
         RefreshTokenRecord expiring = RefreshTokenRecord.issue(
                 UUID.randomUUID(), UUID.randomUUID(), "hash-of-old", NOW.minus(Duration.ofDays(30)), NOW);
         when(tokenIssuer.hashRefreshToken("old")).thenReturn("hash-of-old");
@@ -433,7 +433,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void refreshRejectsBlankToken() {
+    void refreshWhenTokenIsBlankShouldFail() {
         AuthenticationFailure failure = failureOf(service.refresh(new RefreshCommand(" ")));
 
         assertThat(failure).isEqualTo(new AuthenticationFailure.InvalidOrExpiredRefreshToken());
@@ -441,7 +441,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void logoutEndsTheSessionAndItsRefreshTokens() {
+    void logoutShouldEndSessionAndItsRefreshTokens() {
         AccountId accountId = AccountId.newId();
         SessionId sessionId = SessionId.newId();
         when(sessions.revoke(sessionId.value(), accountId.value(), NOW)).thenReturn(1);
@@ -453,7 +453,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void logoutOfASessionThatIsNotActiveForTheAccountChangesNothingElse() {
+    void logoutWhenSessionNotActiveForAccountShouldChangeNothingElse() {
         AccountId accountId = AccountId.newId();
         SessionId sessionId = SessionId.newId();
         when(sessions.revoke(sessionId.value(), accountId.value(), NOW)).thenReturn(0);
@@ -464,7 +464,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void revokeAllSessionsEndsEverySessionAndRefreshToken() {
+    void revokeAllSessionsShouldEndEverySessionAndRefreshToken() {
         AccountId accountId = AccountId.newId();
         UUID phone = UUID.randomUUID();
         UUID laptop = UUID.randomUUID();
@@ -480,7 +480,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void aSessionCachedAsActiveIsActiveWithoutAskingTheDatabase() {
+    void isActiveWhenCachedActiveShouldNotAskDatabase() {
         SessionId sessionId = SessionId.newId();
         when(sessionCache.status(sessionId.value())).thenReturn(Status.ACTIVE);
 
@@ -489,7 +489,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void aSessionCachedAsEndedIsEndedWithoutAskingTheDatabase() {
+    void isActiveWhenCachedEndedShouldNotAskDatabase() {
         SessionId sessionId = SessionId.newId();
         when(sessionCache.status(sessionId.value())).thenReturn(Status.ENDED);
 
@@ -498,7 +498,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void aSessionMissingFromTheCacheIsCheckedInTheDatabaseAndCached() {
+    void isActiveWhenNotCachedShouldCheckDatabaseAndCache() {
         SessionId sessionId = SessionId.newId();
         when(sessionCache.status(sessionId.value())).thenReturn(Status.UNKNOWN);
         when(sessions.isActive(sessionId.value())).thenReturn(true);
@@ -508,7 +508,7 @@ class DefaultAuthenticationServiceTest {
     }
 
     @Test
-    void anEndedSessionFoundInTheDatabaseIsCachedAsEnded() {
+    void isActiveWhenEndedInDatabaseShouldCacheAsEnded() {
         SessionId sessionId = SessionId.newId();
         when(sessionCache.status(sessionId.value())).thenReturn(Status.UNKNOWN);
         when(sessions.isActive(sessionId.value())).thenReturn(false);

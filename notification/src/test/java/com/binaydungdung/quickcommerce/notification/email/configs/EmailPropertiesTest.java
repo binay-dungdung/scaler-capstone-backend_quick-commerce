@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class EmailPropertiesTest {
 
     @Test
-    void emailsAreLoggedUnlessSmtpIsChosen() {
+    void createWhenSmtpNotChosenShouldLogEmails() {
         EmailProperties properties = new EmailProperties(null, null);
 
         assertThat(properties.sender()).isEqualTo(Sender.LOG);
@@ -21,7 +21,7 @@ class EmailPropertiesTest {
     }
 
     @Test
-    void theSettingsAreReadFromTheIdentityEmailKeys() {
+    void bindShouldReadNotificationEmailKeys() {
         EmailProperties properties = new Binder(new MapConfigurationPropertySource(Map.of(
                 "notification.email.sender", "smtp",
                 "notification.email.from", "Quick Commerce <no-reply@binaydungdung.test>",
@@ -34,7 +34,7 @@ class EmailPropertiesTest {
     }
 
     @Test
-    void smtpNeedsAFromAddress() {
+    void createWhenSmtpWithoutFromAddressShouldThrowException() {
         assertThatThrownBy(() -> new EmailProperties(Sender.SMTP, null))
                 .hasMessage("notification.email.from must be set when notification.email.sender is smtp");
         assertThatThrownBy(() -> new EmailProperties(Sender.SMTP, "  "))
@@ -42,7 +42,7 @@ class EmailPropertiesTest {
     }
 
     @Test
-    void aFromAddressThatIsNotValidStopsTheApp() {
+    void createWhenFromAddressIsInvalidShouldThrowException() {
         assertThatThrownBy(() -> new EmailProperties(Sender.SMTP, "no-reply"))
                 .hasMessage("notification.email.from is not a valid email address");
         assertThatThrownBy(() -> new EmailProperties(Sender.LOG, "no-reply@binaydungdung.test\r\nBcc: binay@example.com"))

@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SessionPropertiesTest {
 
     @Test
-    void unsetValuesFallBackToTenSessionsAnHourlyCleanupAndAWeekOfHistory() {
+    void createWhenUnsetShouldUseTenSessionsHourlyCleanupAndWeekOfHistory() {
         SessionProperties properties = new SessionProperties(null, null);
 
         assertThat(properties.maxActivePerAccount()).isEqualTo(10);
@@ -20,26 +20,26 @@ class SessionPropertiesTest {
     }
 
     @Test
-    void zeroSessionsPerAccountIsRejected() {
+    void createWhenMaxSessionsIsZeroShouldThrowException() {
         assertThatThrownBy(() -> new SessionProperties(0, null))
                 .hasMessage("identity.sessions.max-active-per-account must be at least 1");
     }
 
     @Test
-    void aZeroIntervalIsRejected() {
+    void createWhenIntervalIsZeroShouldThrowException() {
         assertThatThrownBy(() -> new SessionProperties.Cleanup(Duration.ZERO, null, null))
                 .hasMessage("identity.sessions.cleanup.interval must be positive");
     }
 
     @Test
-    void aNegativeKeepForIsRejectedButZeroIsAllowed() {
+    void createWhenKeepForIsNegativeShouldThrowExceptionButAllowZero() {
         assertThatThrownBy(() -> new SessionProperties.Cleanup(null, Duration.ofDays(-1), null))
                 .hasMessage("identity.sessions.cleanup.keep-for must not be negative");
         assertThat(new SessionProperties.Cleanup(null, Duration.ZERO, null).keepFor()).isZero();
     }
 
     @Test
-    void anEmptyBatchIsRejected() {
+    void createWhenBatchSizeIsZeroShouldThrowException() {
         assertThatThrownBy(() -> new SessionProperties.Cleanup(null, null, 0))
                 .hasMessage("identity.sessions.cleanup.batch-size must be at least 1");
     }

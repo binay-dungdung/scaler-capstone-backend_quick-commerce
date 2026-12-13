@@ -13,7 +13,7 @@ class SessionTest {
     private static final Instant NOW = Instant.parse("2026-11-21T10:00:00Z");
 
     @Test
-    void newSessionIsActiveAndRecordsTheClient() {
+    void startShouldBeActiveAndRecordClient() {
         Session session = Session.start(UUID.randomUUID(), new ClientInfo(" Firefox/132 ", "2001:db8::1"), NOW);
 
         assertThat(session.isActive()).isTrue();
@@ -25,14 +25,14 @@ class SessionTest {
     }
 
     @Test
-    void overlongUserAgentIsCutToTheColumnLimit() {
+    void startWhenUserAgentIsTooLongShouldCutToColumnLimit() {
         Session session = Session.start(UUID.randomUUID(), new ClientInfo("x".repeat(2000), null), NOW);
 
         assertThat(session.getUserAgent()).hasSize(Session.MAX_USER_AGENT_LENGTH);
     }
 
     @Test
-    void missingOrBlankClientDetailsAreStoredAsNull() {
+    void startWhenClientDetailsMissingOrBlankShouldStoreNull() {
         Session noClient = Session.start(UUID.randomUUID(), null, NOW);
         Session blank = Session.start(UUID.randomUUID(), new ClientInfo("  ", ""), NOW);
 

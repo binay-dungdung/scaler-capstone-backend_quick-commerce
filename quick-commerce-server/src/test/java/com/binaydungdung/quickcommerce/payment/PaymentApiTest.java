@@ -57,7 +57,7 @@ class PaymentApiTest extends ServerTestBase {
     private StripeWebhookSignature stripeSignature;
 
     @Test
-    void aPaymentTheCustomerPaidAtTheGatewayIsPaidOnceItsSignedWebhookArrives() throws Exception {
+    void webhookWhenSignedCaptureArrivesShouldMarkPaid() throws Exception {
         PaymentDetails payment = startPayment("149.50");
         CapturedPayment captured = gateway.pay(payment.gatewayOrderId());
         String event = """
@@ -83,7 +83,7 @@ class PaymentApiTest extends ServerTestBase {
     }
 
     @Test
-    void theWebhookNeedsTheGatewaysSignatureNotAnAccessToken() throws Exception {
+    void webhookShouldNeedSignatureNotAccessToken() throws Exception {
         PaymentDetails payment = startPayment("20");
         String event = """
                 {"id": "evt_%s", "type": "payment.captured", "gatewayOrderId": "%s", "gatewayPaymentId": "pay_forged",
@@ -101,7 +101,7 @@ class PaymentApiTest extends ServerTestBase {
     }
 
     @Test
-    void razorpaysWebhookIsOpenToSignedRequestsAndCannotPayAnotherGatewaysOrder() throws Exception {
+    void razorpayWebhookWhenSignedShouldNotPayOtherGatewaysOrder() throws Exception {
         PaymentDetails payment = startPayment("20");
         String event = """
                 {"entity": "event", "event": "payment.captured", "payload": {"payment": {"entity": {
@@ -123,7 +123,7 @@ class PaymentApiTest extends ServerTestBase {
     }
 
     @Test
-    void stripesWebhookIsOpenToSignedRequestsAndCannotPayAnotherGatewaysOrder() throws Exception {
+    void stripeWebhookWhenSignedShouldNotPayOtherGatewaysOrder() throws Exception {
         PaymentDetails payment = startPayment("20");
         String event = """
                 {"id": "evt_%s", "object": "event", "type": "payment_intent.succeeded", "data": {"object": {
@@ -145,7 +145,7 @@ class PaymentApiTest extends ServerTestBase {
     }
 
     @Test
-    void onlyPlatformAdminsSeeAnOrdersPayment() throws Exception {
+    void findPaymentWhenNotPlatformAdminShouldReturn403() throws Exception {
         PaymentDetails payment = startPayment("20");
         String orderId = payment.orderId().toString();
 

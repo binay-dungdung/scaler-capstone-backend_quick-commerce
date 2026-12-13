@@ -84,7 +84,7 @@ class PaymentExpiryTest {
     }
 
     @Test
-    void paymentsNobodyPaidInTimeExpireAndTheListenersHear() {
+    void expireRunOutShouldExpireUnpaidPaymentsAndTellListeners() {
         PaymentDetails first = start("10");
         PaymentDetails second = start("20");
         PaymentDetails third = start("30");
@@ -103,7 +103,7 @@ class PaymentExpiryTest {
     }
 
     @Test
-    void aPaymentTheCustomerPaidWhoseWebhookNeverCameBecomesPaid() {
+    void expireRunOutWhenGatewayCapturedShouldMarkPaid() {
         PaymentDetails payment = start("149.50");
         when(gateway.findCapturedPayment(payment.gatewayOrderId()))
                 .thenReturn(Optional.of(new CapturedPayment("pay_lost_webhook", rupees("149.50"))));
@@ -119,7 +119,7 @@ class PaymentExpiryTest {
     }
 
     @Test
-    void whenTheGatewayIsDownThePaymentIsLeftAndALaterRunFinishesTheWork() {
+    void expireRunOutWhenGatewayIsDownShouldLeavePaymentForLaterRun() {
         PaymentDetails payment = start("10");
         when(gateway.findCapturedPayment(payment.gatewayOrderId()))
                 .thenThrow(new GatewayUnavailableException("timed out"))
@@ -134,7 +134,7 @@ class PaymentExpiryTest {
     }
 
     @Test
-    void aPaymentAtAGatewayThatIsNoLongerTurnedOnIsLeftPendingForSomeoneToLookAt() {
+    void expireRunOutWhenGatewayTurnedOffShouldLeavePending() {
         PaymentDetails payment = start("10");
         jdbc.update("UPDATE payment.payments SET gateway = 'RAZORPAY' WHERE id = ?", payment.id().value());
         clock.moveBy(Duration.ofMinutes(10));
@@ -146,7 +146,7 @@ class PaymentExpiryTest {
     }
 
     @Test
-    void paymentsAtAGatewayThatCannotBeAskedDoNotHoldUpPaymentsAtOneThatCan() {
+    void expireRunOutWhenOneGatewayIsDownShouldStillExpireOthers() {
         PaymentDetails first = start("10");
         PaymentDetails second = start("20");
         PaymentDetails third = start("30");
@@ -165,7 +165,7 @@ class PaymentExpiryTest {
     }
 
     @Test
-    void aPaymentThatNeverGotAGatewayOrderExpiresWithoutAskingTheGateway() {
+    void expireRunOutWhenNoGatewayOrderShouldExpireWithoutAskingGateway() {
         when(gateway.createOrder(any(), any())).thenThrow(new GatewayUnavailableException("timed out"));
         StartPaymentCommand command = newOrderPayment("10");
         paymentService.startPayment(command);

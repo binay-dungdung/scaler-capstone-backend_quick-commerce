@@ -45,7 +45,7 @@ class RazorpayPaymentGatewayTest {
     }
 
     @Test
-    void anOrderIsOpenedForTheAmountInPaiseWithOurPaymentIdAsItsReceipt() throws Exception {
+    void createOrderShouldSendPaiseWithPaymentIdAsReceipt() throws Exception {
         razorpay.answer(200, """
                 {"id": "order_IluGWxBm9U8zJ8", "entity": "order", "amount": 14950, "amount_paid": 0,
                  "amount_due": 14950, "currency": "INR", "receipt": "5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c",
@@ -68,7 +68,7 @@ class RazorpayPaymentGatewayTest {
     }
 
     @Test
-    void anOrderOpenedEarlierIsFoundByItsReceipt() {
+    void findOrderShouldFindOrderByReceipt() {
         razorpay.answer(200, """
                 {"entity": "collection", "count": 1, "items": [
                   {"id": "order_IluGWxBm9U8zJ8", "entity": "order", "amount": 14950, "currency": "INR",
@@ -84,14 +84,14 @@ class RazorpayPaymentGatewayTest {
     }
 
     @Test
-    void razorpayHasNoCallToCloseAnOrderSoClosingOneSendsNothing() {
+    void closeOrderShouldSendNothing() {
         gateway.closeOrder("order_IluGWxBm9U8zJ8");
 
         assertThat(razorpay.requests()).isEmpty();
     }
 
     @Test
-    void theCapturedPaymentOfAnOrderIsFoundAmongItsFailedAttempts() {
+    void findCapturedPaymentShouldFindCaptureAmongFailedAttempts() {
         razorpay.answer(200, """
                 {"entity": "collection", "count": 2, "items": [
                   {"id": "pay_29QQoUBi66xm2f", "entity": "payment", "amount": 14950, "currency": "INR",
@@ -108,7 +108,7 @@ class RazorpayPaymentGatewayTest {
     }
 
     @Test
-    void anOrderWithOnlyFailedOrAuthorizedAttemptsHasNoCapturedPayment() {
+    void findCapturedPaymentWhenOnlyFailedOrAuthorizedShouldReturnEmpty() {
         razorpay.answer(200, """
                 {"entity": "collection", "count": 2, "items": [
                   {"id": "pay_1", "amount": 14950, "currency": "INR", "status": "failed", "captured": false,
@@ -120,7 +120,7 @@ class RazorpayPaymentGatewayTest {
     }
 
     @Test
-    void aServerErrorWrongKeysOrAnAnswerWithoutAnIdMeanTheGatewayIsUnavailable() {
+    void callsWhenServerErrorWrongKeysOrNoIdShouldThrowGatewayUnavailable() {
         razorpay.answer(502, "<html>Bad Gateway</html>");
         assertThatThrownBy(() -> gateway.createOrder(PAYMENT_ID, rupees("10")))
                 .isInstanceOf(GatewayUnavailableException.class)
@@ -142,7 +142,7 @@ class RazorpayPaymentGatewayTest {
     }
 
     @Test
-    void aSlowAnswerIsGivenUpOnAfterTheReadTimeout() {
+    void createOrderWhenAnswerIsSlowShouldGiveUpAfterReadTimeout() {
         razorpay.answerAfter(Duration.ofSeconds(2));
         razorpay.answer(200, """
                 {"id": "order_too_late"}""");
@@ -154,7 +154,7 @@ class RazorpayPaymentGatewayTest {
     }
 
     @Test
-    void aRazorpayThatCannotBeReachedIsUnavailable() throws IOException {
+    void findCapturedPaymentWhenUnreachableShouldThrowGatewayUnavailable() throws IOException {
         int closedPort;
         try (ServerSocket socket = new ServerSocket(0)) {
             closedPort = socket.getLocalPort();

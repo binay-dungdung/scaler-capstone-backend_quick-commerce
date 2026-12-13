@@ -53,7 +53,7 @@ class AdminAccountControllerTest {
     private AccountService accountService;
 
     @Test
-    void anAccountIsShownWithItsRolesSortedAndWithoutAnythingSecret() throws Exception {
+    void getAccountShouldReturnRolesSortedWithoutSecrets() throws Exception {
         when(accountService.findAccountByEmail("binay@example.com"))
                 .thenReturn(Optional.of(binay(Role.STORE_OPERATOR, Role.CUSTOMER)));
 
@@ -70,7 +70,7 @@ class AdminAccountControllerTest {
     }
 
     @Test
-    void anUnknownAccountIs404() throws Exception {
+    void getAccountWhenUnknownShouldReturn404() throws Exception {
         when(accountService.findAccount(any())).thenReturn(Optional.empty());
         when(accountService.findAccountByEmail(any())).thenReturn(Optional.empty());
 
@@ -84,7 +84,7 @@ class AdminAccountControllerTest {
     }
 
     @Test
-    void aRoleIsGivenByTheCallingAdmin() throws Exception {
+    void grantRoleShouldRecordCallingAdmin() throws Exception {
         when(accountService.grantRole(any())).thenReturn(Result.success(binay(Role.CUSTOMER, Role.RIDER)));
 
         mockMvc.perform(put("/api/v1/admin/accounts/{id}/roles/RIDER", BINAY.value()).principal(CALLER))
@@ -95,7 +95,7 @@ class AdminAccountControllerTest {
     }
 
     @Test
-    void aRoleIsTakenByTheCallingAdminAndRefusalsHaveTheirOwnCodes() throws Exception {
+    void revokeRoleShouldRecordCallingAdminAndReturnEachRefusalsCode() throws Exception {
         when(accountService.revokeRole(any())).thenReturn(Result.success(binay(Role.CUSTOMER)));
         mockMvc.perform(delete("/api/v1/admin/accounts/{id}/roles/RIDER", BINAY.value()).principal(CALLER))
                 .andExpect(status().isOk())
@@ -115,7 +115,7 @@ class AdminAccountControllerTest {
     }
 
     @Test
-    void anUnknownRoleIs400AndReachesNoService() throws Exception {
+    void grantRoleWhenRoleIsUnknownShouldReturn400BeforeService() throws Exception {
         mockMvc.perform(put("/api/v1/admin/accounts/{id}/roles/SUPER_USER", BINAY.value()).principal(CALLER))
                 .andExpect(status().isBadRequest());
 
@@ -123,7 +123,7 @@ class AdminAccountControllerTest {
     }
 
     @Test
-    void theRoleHistoryIsListedNewestFirst() throws Exception {
+    void listRoleChangesShouldReturnNewestFirst() throws Exception {
         Instant granted = Instant.parse("2026-12-01T10:00:00Z");
         Instant revoked = Instant.parse("2026-12-02T10:00:00Z");
         when(accountService.listRoleChanges(BINAY, AdminAccountController.ROLE_HISTORY_LIMIT)).thenReturn(List.of(

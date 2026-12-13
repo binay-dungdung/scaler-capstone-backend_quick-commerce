@@ -117,13 +117,13 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void aCustomerWithNoCartGetsAnEmptyOneWithNoStore() {
+    void getCartWhenCustomerHasNoCartShouldReturnEmptyCartWithNoStore() {
         assertThat(cartService.getCart(binay)).isEqualTo(CartDetails.none());
         assertThat(cartService.getCart(binay).total()).isEqualTo(rupees("0"));
     }
 
     @Test
-    void anAddedItemShowsTodaysPriceAndTheStoresAvailability() {
+    void setItemQuantityShouldShowTodaysPriceAndStoreAvailability() {
         storeStock.put(milk.id(), Availability.FEW_LEFT);
 
         CartDetails cart = success(set(milk, 2));
@@ -138,7 +138,7 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void settingTheSameQuantityTwiceGivesTheSameCart() {
+    void setItemQuantityWhenCalledTwiceShouldReturnSameCart() {
         CartDetails first = success(set(milk, 2));
         CartDetails second = success(set(milk, 2));
 
@@ -147,7 +147,7 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void anItemNeedsAnActiveStoreAnActiveProductAndAQuantityWithinItsLimit() {
+    void setItemQuantityWhenStoreOrProductInactiveOrQuantityOverLimitShouldFail() {
         when(stores.findDarkStore(store)).thenReturn(Optional.empty());
         assertThat(failure(set(milk, 1))).isEqualTo(new CartFailure.UnknownStore(store));
 
@@ -165,7 +165,7 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void anotherStoreMovesTheCartAndItsItemsAreCheckedThere() {
+    void setItemQuantityWhenAnotherStoreShouldMoveCartAndCheckItemsThere() {
         StoreId otherStore = newStoreId();
         set(milk, 1);
         clock.moveBy(Duration.ofSeconds(1));
@@ -179,7 +179,7 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void aChangedPriceIsFlaggedAndTheTotalUsesTodaysPrice() {
+    void getCartWhenPriceChangedShouldFlagItAndUseTodaysPriceInTotal() {
         set(milk, 2);
         sell(withPrice(milk, "29.50"));
 
@@ -198,7 +198,7 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void itemsThatCannotBeBoughtAreShownButNotCounted() {
+    void getCartWhenItemsCannotBeBoughtShouldShowButNotCountThem() {
         ProductDetails eggs = product("Eggs", "60", 2);
         sell(eggs);
         set(milk, 1);
@@ -221,7 +221,7 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void aProductTheInventoryDoesNotAnswerForIsOutOfStock() {
+    void getCartWhenInventoryHasNoAnswerForProductShouldShowOutOfStock() {
         set(milk, 1);
         when(inventory.checkAvailability(any(), anyCollection())).thenReturn(List.of());
 
@@ -230,7 +230,7 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void itemsKeepTheOrderTheyWereFirstAddedIn() {
+    void getCartShouldKeepItemsInOrderFirstAdded() {
         set(bread, 1);
         clock.moveBy(Duration.ofMinutes(1));
         set(milk, 1);
@@ -242,7 +242,7 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void removingAnItemOrEmptyingTheCart() {
+    void removeItemAndEmptyCartShouldRemoveItems() {
         set(milk, 1);
         set(bread, 1);
 
@@ -259,7 +259,7 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void aFullCartTakesNoNewProduct() {
+    void setItemQuantityWhenCartIsFullShouldRefuseNewProduct() {
         for (int i = 0; i < Cart.MAX_ITEMS; i++) {
             ProductDetails product = product("Product " + i, "10", 5);
             sell(product);
@@ -273,7 +273,7 @@ class CartServiceDatabaseTest {
     }
 
     @Test
-    void twoDevicesAddingTheFirstItemsAtTheSameMomentShareOneCart() throws Exception {
+    void setItemQuantityWhenTwoDevicesAddAtOnceShouldShareOneCart() throws Exception {
         List<ProductDetails> products = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
             ProductDetails product = product("Product " + i, "10", 5);

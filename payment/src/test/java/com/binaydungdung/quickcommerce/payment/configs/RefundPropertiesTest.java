@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class RefundPropertiesTest {
 
     @Test
-    void leftOutValuesGetTheirDefaults() {
+    void createWhenUnsetShouldUseDefaults() {
         RefundProperties properties = new RefundProperties(null, null, null, null, null, null);
 
         assertThat(properties.interval()).isEqualTo(Duration.ofSeconds(30));
@@ -22,7 +22,7 @@ class RefundPropertiesTest {
     }
 
     @Test
-    void theWaitDoublesAfterEachCallThatGotNoAnswerUpToTheMost() {
+    void retryAfterShouldDoubleAfterEachCallUpToMaximum() {
         RefundProperties properties = new RefundProperties(null, null, null, Duration.ofSeconds(30),
                 Duration.ofMinutes(10), null);
 
@@ -35,7 +35,7 @@ class RefundPropertiesTest {
     }
 
     @Test
-    void valuesThatCannotWorkAreRefused() {
+    void createWhenValuesAreInvalidShouldThrowException() {
         assertThatThrownBy(() -> new RefundProperties(Duration.ZERO, null, null, null, null, null))
                 .hasMessageContaining("payment.refunds.interval");
         assertThatThrownBy(() -> new RefundProperties(null, 0, null, null, null, null))

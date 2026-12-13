@@ -34,7 +34,7 @@ class CatalogApiTest extends ServerTestBase {
     private MockMvc mockMvc;
 
     @Test
-    void aCatalogAdminAddsCategoriesAndAProductThatAnyoneCanBrowseAndSearch() throws Exception {
+    void addProductWhenCatalogAdminShouldBeBrowsableAndSearchable() throws Exception {
         String word = uniqueWord();
         String dairy = addCategory("Dairy " + word, null, CATALOG_ADMIN);
         String milk = addCategory("Milk " + word, dairy, CATALOG_ADMIN);
@@ -68,7 +68,7 @@ class CatalogApiTest extends ServerTestBase {
     }
 
     @Test
-    void aPlatformAdminMayAddToTheCatalogToo() throws Exception {
+    void addCategoryWhenPlatformAdminShouldSucceed() throws Exception {
         String word = uniqueWord();
         String snacks = addCategory("Snacks " + word, null, PLATFORM_ADMIN);
 
@@ -77,7 +77,7 @@ class CatalogApiTest extends ServerTestBase {
     }
 
     @Test
-    void addingToTheCatalogNeedsACatalogOrPlatformAdmin() throws Exception {
+    void addCategoryWhenNotCatalogOrPlatformAdminShouldReturn403() throws Exception {
         String body = """
                 {"name": "Fruits %s"}""".formatted(uniqueWord());
 
@@ -95,13 +95,13 @@ class CatalogApiTest extends ServerTestBase {
     }
 
     @Test
-    void aCatalogAdminCannotReachOtherAdminPaths() throws Exception {
+    void adminPathsWhenCatalogAdminShouldReturn403() throws Exception {
         mockMvc.perform(get("/api/v1/admin/stores/8a0f6f43-4b8e-4f0e-9a52-3f1d0c6d2b11").with(CATALOG_ADMIN))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    void aTakenCategoryNameIs409() throws Exception {
+    void addCategoryWhenNameIsTakenShouldReturn409() throws Exception {
         String name = "Bakery " + uniqueWord();
         addCategory(name, null, CATALOG_ADMIN);
 
@@ -115,7 +115,7 @@ class CatalogApiTest extends ServerTestBase {
     }
 
     @Test
-    void aPriceAboveTheMrpIsRefused() throws Exception {
+    void addProductWhenPriceAboveMrpShouldRefuse() throws Exception {
         String category = addCategory("Beverages " + uniqueWord(), null, CATALOG_ADMIN);
 
         mockMvc.perform(addProduct("Cola", category, "40", "45").with(CATALOG_ADMIN))
@@ -124,7 +124,7 @@ class CatalogApiTest extends ServerTestBase {
     }
 
     @Test
-    void invalidProductFieldsAreListed() throws Exception {
+    void addProductWhenFieldsAreInvalidShouldListThem() throws Exception {
         mockMvc.perform(addProduct("Cola", UUID.randomUUID().toString(), "40.123", "45").with(CATALOG_ADMIN))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -132,7 +132,7 @@ class CatalogApiTest extends ServerTestBase {
     }
 
     @Test
-    void unknownCategoriesAndProductsAre404() throws Exception {
+    void catalogWhenCategoryOrProductIsUnknownShouldReturn404() throws Exception {
         mockMvc.perform(get("/api/v1/categories/{id}/products", UUID.randomUUID()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("CATEGORY_NOT_FOUND"));
@@ -142,7 +142,7 @@ class CatalogApiTest extends ServerTestBase {
     }
 
     @Test
-    void searchWithoutTextIs400() throws Exception {
+    void searchWhenNoTextShouldReturn400() throws Exception {
         mockMvc.perform(get("/api/v1/products/search"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -150,7 +150,7 @@ class CatalogApiTest extends ServerTestBase {
     }
 
     @Test
-    void browsingNeverNeedsAToken() throws Exception {
+    void catalogShouldNeverNeedToken() throws Exception {
         mockMvc.perform(get("/api/v1/products/search").param("q", uniqueWord()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.products.length()").value(0));

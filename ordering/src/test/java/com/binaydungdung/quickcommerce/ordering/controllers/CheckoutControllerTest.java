@@ -53,7 +53,7 @@ class CheckoutControllerTest {
     private CheckoutService checkoutService;
 
     @Test
-    void aCheckoutOfTheCallersCartIsCreatedAndNeverCached() throws Exception {
+    void startCheckoutShouldCreateCheckoutOfCallersCartAndNeverCache() throws Exception {
         CheckoutId id = new CheckoutId(UUID.randomUUID());
         when(checkoutService.startCheckout(any())).thenReturn(Result.success(new CheckoutDetails(id, STORE,
                 List.of(new CheckoutItemDetails(MILK, "Toned Milk", "500 ml", 2, rupees("29"), rupees("58"), true)),
@@ -78,7 +78,7 @@ class CheckoutControllerTest {
     }
 
     @Test
-    void refusalsTellTheClientWhatToFix() throws Exception {
+    void startCheckoutWhenRefusedShouldTellClientWhatToFix() throws Exception {
         StoreId otherStore = new StoreId(UUID.randomUUID());
         when(checkoutService.startCheckout(any()))
                 .thenReturn(Result.failure(new CheckoutFailure.NotServiceable()))

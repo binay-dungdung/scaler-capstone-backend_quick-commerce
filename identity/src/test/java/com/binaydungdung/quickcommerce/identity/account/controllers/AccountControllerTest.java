@@ -40,7 +40,7 @@ class AccountControllerTest {
     private AccountService accountService;
 
     @Test
-    void theSignedInAccountIsShownWithItsRolesSorted() throws Exception {
+    void getMyAccountShouldReturnAccountWithRolesSorted() throws Exception {
         when(accountService.findAccount(BINAY)).thenReturn(Optional.of(new AccountDetails(BINAY, "binay@example.com",
                 "Binay", "+919876543210", Set.of(Role.STORE_OPERATOR, Role.CUSTOMER), false,
                 Instant.parse("2026-12-01T10:00:00Z"))));
@@ -61,7 +61,7 @@ class AccountControllerTest {
     }
 
     @Test
-    void anAccountDeletedAfterItsTokenWasIssuedIs404() throws Exception {
+    void getMyAccountWhenAccountDeletedShouldReturn404() throws Exception {
         when(accountService.findAccount(BINAY)).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/api/v1/accounts/me").principal(CALLER))
