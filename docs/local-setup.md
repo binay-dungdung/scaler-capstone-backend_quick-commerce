@@ -701,6 +701,13 @@ export TRUSTED_PROXIES='127\.0\.0\.1|0:0:0:0:0:0:0:1|172\.(1[6-9]|2[0-9]|3[01])\
 A path that reaches the wrong server is refused there: 401 without a token, 403 with one. The paths in
 `proxy/split.conf` must change with the controllers each server runs.
 
+## Try the API with Postman
+
+`postman/` has a Postman collection with every endpoint and twelve end-to-end walkthroughs, from an empty database to
+a delivered order, a refunded payment and a deleted account. `postman/README.md` says how to start the server for
+them and how to run them in the Postman app or with `postman/run.sh` (newman). `docs/walkthroughs.md` lists every
+step and what it checks.
+
 ## Run the tests
 
 From the repo root, with Docker running. The tests start their own Postgres and Redis, so the containers above are not

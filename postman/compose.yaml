@@ -1,0 +1,77 @@
+# Backing services for the Postman walkthroughs, for a Quick Commerce server running on this machine (from a jar, mvn
+# or IntelliJ): Postgres, Redis, Kafka and Mailpit, on the ports the app uses by default.
+#
+# Start:  docker compose -f postman/compose.yaml up -d --wait
+# Reset:  docker compose -f postman/compose.yaml down -v    (drops every table and email, so the next run starts empty)
+#
+# The walkthroughs add a store, a catalog and accounts with fixed names, so they need an empty database: their own
+# project name and volume keep the everyday local database out of it. Product search runs on Postgres here (the app's
+# fallback when SEARCH_INDEX_ENABLED is off), so Elasticsearch is not needed. Every port is bound to 127.0.0.1,
+# because these services run without passwords or TLS. Stop the everyday containers first if they hold the same ports.
+name: quick-commerce-walkthrough
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: quick_commerce
+      POSTGRES_USER: quick_commerce
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-walkthrough}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - 127.0.0.1:5432:5432
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quick_commerce -d quick_commerce"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - 127.0.0.1:6379:6379
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One KRaft broker that is also its own controller; the app reaches it on localhost:9092
+  kafka:
+    image: apache/kafka-native:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    ports:
+      - 127.0.0.1:9092:9092
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "9092"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # Catches every email the app sends (SMTP on 1025). The walkthroughs read the sign-up and password reset links from
+  # its API on 8025, and http://localhost:8025 shows the inbox
+  mailpit:
+    image: axllent/mailpit:v1.27.11
+    ports:
+      - 127.0.0.1:1025:1025
+      - 127.0.0.1:8025:8025
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres-data:
