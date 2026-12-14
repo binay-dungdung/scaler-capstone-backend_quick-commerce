@@ -77,6 +77,8 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=15d
       - --web.enable-lifecycle
+      # Lets a k6 load test push its numbers here (load-tests/run.sh with K6_PROMETHEUS_RW_SERVER_URL)
+      - --web.enable-remote-write-receiver
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
