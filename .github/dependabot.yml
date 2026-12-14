@@ -1,0 +1,35 @@
+# Weekly pull requests for new versions of what the build and the images depend on. Each ecosystem's minor and patch
+# updates come as one grouped pull request, so CI tests them together; major versions come one by one.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      maven-minor-and-patch:
+        update-types: [minor, patch]
+
+  # The pinned action SHAs in .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
+
+  # The Java base image digest in the Dockerfile
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Postgres, Redis, Kafka, Elasticsearch, Mailpit and nginx in the compose files
+  - package-ecosystem: docker-compose
+    directories: [/, /proxy, /postman, /load-tests, /observability]
+    schedule:
+      interval: weekly
+    groups:
+      compose-images:
+        update-types: [minor, patch]

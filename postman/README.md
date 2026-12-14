@@ -75,6 +75,15 @@ docker compose -f postman/compose.yaml up -d --wait
 
 and start the app again. The first walkthrough step fails with "the database is empty" when this was skipped.
 
+To run them against the whole backend in Docker (`compose.yaml` at the repo root, see "Run everything in Docker" in
+`docs/local-setup.md`) instead, point the script's SQL step at that compose file and go through nginx; CI does this
+for both layouts on every push:
+
+```shell
+export PAYMENT_WEBHOOK_SECRET="$(cat ~/.scaler-capstone/docker-secrets/payment-webhook-secret)"
+COMPOSE_FILE=../compose.yaml postman/run.sh --env-var baseUrl=http://localhost:8000
+```
+
 ## Use it in the Postman app
 
 1. Import `quick-commerce.postman_collection.json` and both files in `environments/` (File > Import, pick all three).

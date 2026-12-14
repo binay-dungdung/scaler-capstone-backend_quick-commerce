@@ -1,0 +1,6 @@
+# The image only needs the server jars Maven built; everything else stays out of the build context, so source,
+# secrets, logs and local results never reach the Docker daemon or an image layer
+*
+!quick-commerce-server/target/quick-commerce-server.jar
+!search-server/target/search-server.jar
+!tracking-server/target/tracking-server.jar

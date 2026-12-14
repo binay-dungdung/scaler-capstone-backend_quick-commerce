@@ -4,6 +4,7 @@
 #
 #   postman/run.sh                                   # http://localhost:8080, Mailpit on http://localhost:8025
 #   postman/run.sh --env-var baseUrl=http://localhost:8000    # extra arguments go to newman run
+#   COMPOSE_FILE=../compose.yaml postman/run.sh --env-var baseUrl=http://localhost:8000    # the stack in Docker
 #
 # Needs Node.js 18 or later (newman comes through npx), Docker for the database, and PAYMENT_WEBHOOK_SECRET set to
 # the server's value so the simulated gateway's webhooks can be signed.
@@ -43,7 +44,7 @@ run quick-commerce.postman_collection.json part-1 --folder "1. Platform admin si
 grant_admin="INSERT INTO identity.account_roles (account_id, role)
 SELECT id, 'PLATFORM_ADMIN' FROM identity.accounts WHERE email = :'email'
 ON CONFLICT DO NOTHING;"
-echo "$grant_admin" | docker compose -f compose.yaml exec -T postgres \
+echo "$grant_admin" | docker compose -f "${COMPOSE_FILE:-compose.yaml}" exec -T postgres \
     psql -q -v ON_ERROR_STOP=1 -v email="$admin_email" -U quick_commerce -d quick_commerce
 
 folders=()

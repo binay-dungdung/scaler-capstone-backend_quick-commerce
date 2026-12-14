@@ -1,0 +1,307 @@
+# The whole backend in Docker: the server images built from the Dockerfile, with Postgres, Redis, Kafka,
+# Elasticsearch, Mailpit and nginx in front, on one private network. Nothing runs on the host but Docker.
+#
+# Once:          docker/create-secrets.sh                 (writes the secret files to ~/.scaler-capstone/docker-secrets)
+# Build:         mvn -B package -DskipTests && docker compose build
+# One app:       docker compose up -d --wait
+# Three servers: docker compose --env-file docker/split.env up -d --wait
+# Stop:          docker compose down        (add -v to drop the database and the search index)
+#
+# Clients use http://localhost:8000 in both layouts; Mailpit's inbox is http://localhost:8025. Every published port is
+# bound to 127.0.0.1. See docs/local-setup.md, "Run everything in Docker".
+name: quick-commerce
+
+x-server: &server
+  restart: unless-stopped
+  networks: [backend]
+  stop_grace_period: 40s
+  secrets:
+    - source: db-password
+      target: DB_PASSWORD
+
+# Settings every server shares; each server adds its own below
+x-server-environment: &server-environment
+  APP_ENVIRONMENT: docker
+  LOG_FORMAT: ${LOG_FORMAT:-ecs}
+  DB_URL: jdbc:postgresql://postgres:5432/quick_commerce
+  DB_USERNAME: quick_commerce
+  REDIS_HOST: redis
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  # nginx reaches the servers from this network's private range, so its X-Forwarded-For is trusted
+  TRUSTED_PROXIES: 127\.0\.0\.1|0:0:0:0:0:0:0:1|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+
+
+# Added on the servers that create Kafka topics and use the search index (not the tracking server); one broker and
+# one Elasticsearch node, so no replicas
+x-search-environment: &search-environment
+  KAFKA_TOPIC_REPLICAS: 1
+  ELASTICSEARCH_URIS: http://elasticsearch:9200
+  SEARCH_INDEX_REPLICAS: 0
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      POSTGRES_DB: quick_commerce
+      POSTGRES_USER: quick_commerce
+      POSTGRES_PASSWORD_FILE: /run/secrets/db-password
+    secrets:
+      - db-password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quick_commerce -d quick_commerce"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Only holds copies the app can rebuild (session status, rate limits), so no volume
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One-off: hands the new Kafka volume to the user the broker runs as (Docker creates it owned by root)
+  kafka-data-owner:
+    image: apache/kafka-native:3.9.1
+    user: root
+    entrypoint: ["chown", "appuser", "/var/lib/kafka/data"]
+    network_mode: none
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    restart: "no"
+
+  # One KRaft broker that is also its own controller, reached as kafka:9092 inside the network. Its log is on a volume,
+  # so events the servers haven't read yet survive a restart
+  kafka:
+    image: apache/kafka-native:3.9.1
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    depends_on:
+      kafka-data-owner:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "9092"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # The product search cluster; one node, so the servers run with SEARCH_INDEX_REPLICAS=0
+  elasticsearch:
+    image: elasticsearch:8.18.8
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    volumes:
+      - search-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  # Catches every email the app sends; the inbox is http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.27.11
+    restart: unless-stopped
+    networks: [backend]
+    ports:
+      - 127.0.0.1:8025:8025
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Runs everything, or everything but search and tracking with docker/split.env. It is the only server that runs
+  # Flyway, so the other two wait until it is healthy.
+  quick-commerce-server:
+    <<: *server
+    image: ${IMAGE_REGISTRY:-quick-commerce}/quick-commerce-server:${IMAGE_TAG:-local}
+    build:
+      context: .
+      args:
+        SERVER: quick-commerce-server
+        HTTP_PORT: 8080
+        MANAGEMENT_PORT: 8081
+    environment:
+      <<: [*server-environment, *search-environment]
+      SEARCH_ENABLED: ${SEARCH_ENABLED:-true}
+      TRACKING_ENABLED: ${TRACKING_ENABLED:-true}
+      SEARCH_INDEX_ENABLED: "true"
+      PAYMENT_SIMULATED_ENABLED: ${PAYMENT_SIMULATED_ENABLED:-true}
+      EMAIL_SENDER: smtp
+      EMAIL_FROM: Quick Commerce <no-reply@binaydungdung.example>
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+      MAIL_STARTTLS: "false"
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-true}
+    secrets:
+      - source: db-password
+        target: DB_PASSWORD
+      - source: jwt-private-key
+        target: IDENTITY_JWT_PRIVATE_KEY
+      - source: otp-secret
+        target: IDENTITY_OTP_SECRET
+      - source: payment-webhook-secret
+        target: PAYMENT_WEBHOOK_SECRET
+    # The management port is published for the Prometheus in observability/compose.yaml
+    ports:
+      - 127.0.0.1:8081:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          memory: 1536m
+
+  search-server:
+    <<: *server
+    profiles: [split]
+    image: ${IMAGE_REGISTRY:-quick-commerce}/search-server:${IMAGE_TAG:-local}
+    build:
+      context: .
+      args:
+        SERVER: search-server
+        HTTP_PORT: 8090
+        MANAGEMENT_PORT: 8091
+    environment:
+      <<: [*server-environment, *search-environment]
+      SEARCH_INDEX_ENABLED: "true"
+      IDENTITY_KEY_SET_URI: http://quick-commerce-server:8080/.well-known/jwks.json
+    ports:
+      - 127.0.0.1:8091:8091
+    depends_on:
+      quick-commerce-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8091/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  tracking-server:
+    <<: *server
+    profiles: [split]
+    image: ${IMAGE_REGISTRY:-quick-commerce}/tracking-server:${IMAGE_TAG:-local}
+    build:
+      context: .
+      args:
+        SERVER: tracking-server
+        HTTP_PORT: 8092
+        MANAGEMENT_PORT: 8093
+    environment:
+      <<: *server-environment
+      IDENTITY_KEY_SET_URI: http://quick-commerce-server:8080/.well-known/jwks.json
+    ports:
+      - 127.0.0.1:8093:8093
+    depends_on:
+      quick-commerce-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8093/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  # The one address clients use, as the load balancer in production; routes by path to the servers of the layout
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    networks: [backend]
+    volumes:
+      - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./proxy/${PROXY_LAYOUT:-one-app}.conf:/etc/nginx/templates/default.conf.template:ro
+    environment:
+      MAIN_SERVER: quick-commerce-server:8080
+      SEARCH_SERVER: search-server:8090
+      TRACKING_SERVER: tracking-server:8092
+    ports:
+      - 127.0.0.1:8000:8000
+    # nginx looks the servers up once at start, so it restarts with them to pick up new container addresses; the
+    # split servers count only when their profile is on
+    depends_on:
+      quick-commerce-server:
+        condition: service_healthy
+        restart: true
+      search-server:
+        condition: service_healthy
+        restart: true
+        required: false
+      tracking-server:
+        condition: service_healthy
+        restart: true
+        required: false
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8000/proxy-health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+# Files written by docker/create-secrets.sh; each server sees them as /run/secrets/<VARIABLE NAME>
+secrets:
+  db-password:
+    file: ${SECRETS_DIR:-${HOME}/.scaler-capstone/docker-secrets}/db-password
+  jwt-private-key:
+    file: ${SECRETS_DIR:-${HOME}/.scaler-capstone/docker-secrets}/jwt-private.pem
+  otp-secret:
+    file: ${SECRETS_DIR:-${HOME}/.scaler-capstone/docker-secrets}/otp-secret
+  payment-webhook-secret:
+    file: ${SECRETS_DIR:-${HOME}/.scaler-capstone/docker-secrets}/payment-webhook-secret
+
+networks:
+  backend:
+
+volumes:
+  postgres-data:
+  kafka-data:
+  search-data:

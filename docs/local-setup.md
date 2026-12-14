@@ -701,6 +701,98 @@ export TRUSTED_PROXIES='127\.0\.0\.1|0:0:0:0:0:0:0:1|172\.(1[6-9]|2[0-9]|3[01])\
 A path that reaches the wrong server is refused there: 401 without a token, 403 with one. The paths in
 `proxy/split.conf` must change with the controllers each server runs.
 
+## Run everything in Docker
+
+`compose.yaml` at the repo root runs the whole backend in containers: the server images, Postgres, Redis, Kafka,
+Elasticsearch, Mailpit and nginx on port 8000. Nothing else needs to run on the machine, and it uses its own Docker
+project (`quick-commerce`) and volumes, so it never touches the containers from the sections above. Stop those first,
+or at least anything on ports 8000, 8025, 8081, 8091 and 8093.
+
+Create the secrets once. The script writes a database password, a JWT signing key, an OTP secret and a webhook secret
+to `~/.scaler-capstone/docker-secrets` (folder 700, files 644) and keeps files that are already there:
+
+```shell
+docker/create-secrets.sh
+```
+
+The containers get each one as a file in `/run/secrets`, named after the variable it replaces (`DB_PASSWORD`,
+`IDENTITY_JWT_PRIVATE_KEY`, `IDENTITY_OTP_SECRET`, `PAYMENT_WEBHOOK_SECRET`). The image reads that folder with
+`SPRING_CONFIG_IMPORT=optional:configtree:/run/secrets/`, so the values are never environment variables and
+`docker inspect` doesn't show them. Set `SECRETS_DIR` to keep them somewhere else.
+
+Build the jars, then the images from them (the image copies the jar; it never compiles code):
+
+```shell
+mvn -B package -DskipTests
+docker compose build
+```
+
+Start it as one app, which runs everything:
+
+```shell
+docker compose up -d --wait
+curl -i http://localhost:8000/.well-known/jwks.json
+```
+
+or as three servers, with search and tracking in their own containers and nginx routing by path (`docker/split.env`
+switches the profile, the two flags on the main server and the nginx layout):
+
+```shell
+docker compose --env-file docker/split.env up -d --wait
+```
+
+The first start takes about a minute: the main server waits for the other services to be healthy, runs Flyway, and
+only then do the search and tracking servers start. `--wait` returns once every container is healthy.
+
+| Address | What |
+| --- | --- |
+| http://localhost:8000 | The API, through nginx, in both layouts |
+| http://localhost:8025 | Mailpit's inbox, for sign-up and password reset links |
+| http://localhost:8081, 8091, 8093 | The servers' management ports, for `observability/compose.yaml`'s Prometheus |
+
+The servers log ECS JSON to the console; `docker compose logs -f quick-commerce-server` follows them. For plain text,
+start with `LOG_FORMAT= docker compose up -d --wait`. Swagger UI is on (`API_DOCS_ENABLED`, default `true` here) at http://localhost:8000/swagger-ui.html.
+
+Run the Postman walkthroughs against it (empty database, so after a fresh start):
+
+```shell
+export PAYMENT_WEBHOOK_SECRET="$(cat ~/.scaler-capstone/docker-secrets/payment-webhook-secret)"
+COMPOSE_FILE=../compose.yaml postman/run.sh --env-var baseUrl=http://localhost:8000
+```
+
+Stop and start again (data kept), or drop everything:
+
+```shell
+docker compose down
+docker compose down -v
+```
+
+After a code change, run `mvn -B package -DskipTests` and `docker compose up -d --build --wait`. Instead of building,
+CI's images can be pulled from GitHub Container Registry (after `docker login ghcr.io` with a token that can read
+packages):
+
+```shell
+IMAGE_REGISTRY=ghcr.io/binay-dungdung IMAGE_TAG=main docker compose pull
+IMAGE_REGISTRY=ghcr.io/binay-dungdung IMAGE_TAG=main docker compose up -d --wait
+```
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and every push to main, in three steps:
+
+| Job | What it does |
+| --- | --- |
+| Build and test | `mvn -B -ntp clean verify` on Java 17, the same command as below; the job summary has a table of tests per module, and the Surefire reports are kept when a test fails |
+| Walkthroughs on Docker | Builds the images from those jars, starts `compose.yaml` as one app and, in a second run, as three servers, and runs the Postman walkthroughs through nginx; the server logs are kept when it fails |
+| Image | Builds each server's image for amd64 and arm64; on main and on `v*` tags it pushes them to `ghcr.io/binay-dungdung/<server>` with an SBOM and provenance |
+
+Image tags: `sha-<commit>` for every push, `main` and `latest` for main, and `1.2.3` and `1.2` for a `v1.2.3` tag.
+A push to main only publishes images built from jars that passed both the tests and the walkthroughs.
+
+Actions are pinned to commit SHAs, and `.github/dependabot.yml` opens weekly pull requests for new Maven
+dependencies, actions, the Java base image and the images in the compose files. To make CI a merge gate, protect
+main in the repo settings (Settings, Branches) and require the "Build and test" and "Walkthroughs on Docker" checks.
+
 ## Try the API with Postman
 
 `postman/` has a Postman collection with every endpoint and twelve end-to-end walkthroughs, from an empty database to
@@ -710,8 +802,8 @@ step and what it checks.
 
 ## Run the tests
 
-From the repo root, with Docker running. The tests start their own Postgres and Redis, so the containers above are not
-needed:
+From the repo root, with Docker running. The tests start their own Postgres, Redis, Kafka, Elasticsearch and Mailpit,
+so the containers above are not needed. CI runs the same command:
 
 ```shell
 mvn -B clean verify
