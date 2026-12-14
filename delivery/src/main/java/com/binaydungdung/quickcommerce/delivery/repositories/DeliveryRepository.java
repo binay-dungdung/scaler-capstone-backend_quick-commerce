@@ -18,10 +18,14 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID> {
     /** Starts the order's delivery, waiting for a rider, unless it has one; returns 1 when started. */
     @Modifying
     @Query(nativeQuery = true, value = """
-            INSERT INTO delivery.deliveries (order_id, store_id, status, packed_at)
-            VALUES (:orderId, :storeId, 'WAITING_FOR_RIDER', :now)
+            INSERT INTO delivery.deliveries (order_id, store_id, customer_id, status, packed_at)
+            VALUES (:orderId, :storeId, :customerId, 'WAITING_FOR_RIDER', :now)
             ON CONFLICT (order_id) DO NOTHING""")
-    int insertIfAbsent(@Param("orderId") UUID orderId, @Param("storeId") UUID storeId, @Param("now") Instant now);
+    int insertIfAbsent(@Param("orderId") UUID orderId, @Param("storeId") UUID storeId,
+                       @Param("customerId") UUID customerId, @Param("now") Instant now);
+
+    /** The delivery of the customer's order; empty when there is none or the order is another customer's. */
+    Optional<Delivery> findByOrderIdAndCustomerId(UUID orderId, UUID customerId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from Delivery d where d.orderId = :orderId")

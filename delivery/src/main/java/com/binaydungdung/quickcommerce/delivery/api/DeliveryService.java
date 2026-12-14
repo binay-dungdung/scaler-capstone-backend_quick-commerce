@@ -29,9 +29,6 @@ public interface DeliveryService {
     /** The store's deliveries that are not delivered yet, the earliest packed first. */
     List<DeliveryDetails> listActiveDeliveries(StoreId storeId);
 
-    /** The delivery of the customer's order; empty when the order is not theirs or is not packed yet. */
-    Optional<DeliveryTracking> trackDelivery(AccountId customerId, OrderId orderId);
-
     /**
      * The store that delivers to the location now and how long an order placed now would take to arrive. Fails like
      * finding the serving store does, with NotServiceable or StoreClosed.

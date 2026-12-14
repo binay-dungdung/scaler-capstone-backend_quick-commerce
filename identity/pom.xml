@@ -128,4 +128,27 @@
         </dependency>
     </dependencies>
 
+    <build>
+        <plugins>
+            <!-- Shares the stand-in for the identity server (a key set and signed access tokens) with the tests of the
+                 other servers. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>com/binaydungdung/quickcommerce/identity/testing/**</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
 </project>

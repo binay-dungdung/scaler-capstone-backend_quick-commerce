@@ -117,6 +117,7 @@ class RiderServiceDatabaseTest {
         when(stores.findDarkStore(koramangala)).thenReturn(Optional.of(store(koramangala)));
         when(stores.findDarkStore(indiranagar)).thenReturn(Optional.of(store(indiranagar)));
         when(accountService.holdsRole(binay, Role.RIDER)).thenReturn(true);
+        when(orders.findCustomer(any())).thenAnswer(call -> Optional.of(AccountId.newId()));
     }
 
     @Test
@@ -194,7 +195,6 @@ class RiderServiceDatabaseTest {
     void startShiftWhenAccountIsNotRiderShouldRefuse() {
         assertThat(service.startShift(binay)).isEmpty();
         assertThat(failure(service.endShift(binay))).isEqualTo(new EndShiftFailure.NotARider(binay));
-        assertThat(service.recordLocation(binay, new GeoPoint(12.93, 77.62))).isFalse();
     }
 
     @Test
@@ -336,33 +336,6 @@ class RiderServiceDatabaseTest {
         RiderDetails later = success(service.addRider(koramangala, second, OPERATOR));
 
         assertThat(service.listRiders(koramangala)).isEqualTo(List.of(first, later));
-    }
-
-    @Test
-    void recordLocationShouldKeepLastLocation() {
-        success(service.addRider(koramangala, binay, OPERATOR));
-
-        assertThat(service.recordLocation(binay, new GeoPoint(12.93, 77.62))).isTrue();
-        clock.moveBy(Duration.ofSeconds(5));
-        assertThat(service.recordLocation(binay, new GeoPoint(12.94, 77.63))).isTrue();
-
-        assertThat(jdbc.queryForMap("SELECT last_latitude, last_longitude, located_at FROM delivery.riders "
-                + "WHERE account_id = ?", binay.value()))
-                .containsEntry("last_latitude", 12.94)
-                .containsEntry("last_longitude", 77.63);
-    }
-
-    @Test
-    void recordLocationWhenPointIsOlderShouldKeepNewer() {
-        success(service.addRider(koramangala, binay, OPERATOR));
-        service.recordLocation(binay, new GeoPoint(12.94, 77.63), TestDelivery.NOW.plusSeconds(10));
-
-        service.recordLocation(binay, new GeoPoint(12.93, 77.62), TestDelivery.NOW.plusSeconds(5));
-
-        assertThat(jdbc.queryForMap("SELECT last_latitude, last_longitude FROM delivery.riders "
-                + "WHERE account_id = ?", binay.value()))
-                .containsEntry("last_latitude", 12.94)
-                .containsEntry("last_longitude", 77.63);
     }
 
     /** The store packs a new order: the ordering module tells the listener in the transaction that packs it. */

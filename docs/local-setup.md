@@ -644,6 +644,63 @@ the next key with a start time at least 15 minutes after the deploy finishes, an
 dropped removes it from the list. The server logs `JWT signing key <id> was dropped at <time> and can be removed from
 the configuration` until it is.
 
+## Run as one app or as three servers
+
+The same code runs as one app or as three servers. `quick-commerce-server` is the main server and runs everything by
+default. `search-server` (product search and its Elasticsearch index) and `tracking-server` (riders' locations and
+customers following a delivery) are two more bootable modules. To run them next to it, start the main server with
+those parts switched off, so each request and each Kafka message is handled in one place only:
+
+| Variable on the main server | Default | Off means |
+| --- | --- | --- |
+| `SEARCH_ENABLED` | `true` | No search endpoints, no search-index consumer group, no index check or rebuild |
+| `TRACKING_ENABLED` | `true` | No rider location endpoint, no order tracking endpoint, no rider-locations consumer group |
+
+The split servers share the main server's Postgres, Redis, Kafka and Elasticsearch. They never migrate the database,
+so start the main server first after any change that adds a migration. They check access tokens with the main server's
+public keys (`IDENTITY_KEY_SET_URI`, default `http://localhost:8080/.well-known/jwks.json`) and see a logout at once,
+through the same Redis keys and sessions table. They need no signing key.
+
+Start the backing services and build the jars (from the repo root):
+
+```shell
+docker compose -f load-tests/compose.yaml up -d --wait
+mvn -B -q install -DskipTests
+```
+
+Then, with the variables from "Run the server" set and `DB_PASSWORD=load-test`, one terminal per server:
+
+```shell
+SEARCH_ENABLED=false TRACKING_ENABLED=false java -jar quick-commerce-server/target/quick-commerce-server.jar
+java -jar search-server/target/search-server.jar
+java -jar tracking-server/target/tracking-server.jar
+```
+
+| Server | API port | Actuator port |
+| --- | --- | --- |
+| quick-commerce-server | 8080 | 8081 |
+| search-server | 8090 | 8091 |
+| tracking-server | 8092 | 8093 |
+
+Clients talk to one address. `proxy/compose.yaml` starts nginx on port 8000, which sends each path to the server that
+runs it, as the load balancer does in production:
+
+```shell
+docker compose -f proxy/compose.yaml up -d --wait
+curl 'http://localhost:8000/api/v1/products/search?q=milk'
+```
+
+`PROXY_LAYOUT=one-app` sends everything to port 8080 instead, for the main server running everything. The servers see
+nginx's Docker address as the caller, so add Docker's private range to the trusted proxies on all three servers before
+starting them; otherwise every login through port 8000 counts against one IP:
+
+```shell
+export TRUSTED_PROXIES='127\.0\.0\.1|0:0:0:0:0:0:0:1|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+'
+```
+
+A path that reaches the wrong server is refused there: 401 without a token, 403 with one. The paths in
+`proxy/split.conf` must change with the controllers each server runs.
+
 ## Run the tests
 
 From the repo root, with Docker running. The tests start their own Postgres and Redis, so the containers above are not

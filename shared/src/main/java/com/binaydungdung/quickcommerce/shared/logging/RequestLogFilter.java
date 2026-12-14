@@ -1,4 +1,4 @@
-package com.binaydungdung.quickcommerce.filters;
+package com.binaydungdung.quickcommerce.shared.logging;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

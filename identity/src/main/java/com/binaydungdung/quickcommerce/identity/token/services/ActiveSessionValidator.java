@@ -1,6 +1,5 @@
 package com.binaydungdung.quickcommerce.identity.token.services;
 
-import com.binaydungdung.quickcommerce.identity.api.login.AuthenticationService;
 import com.binaydungdung.quickcommerce.identity.api.login.SessionId;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -9,6 +8,7 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Rejects a token whose session was ended by logout or by revoking all sessions. This is what makes logout
@@ -21,10 +21,10 @@ final class ActiveSessionValidator implements OAuth2TokenValidator<Jwt> {
     private static final OAuth2Error SESSION_ENDED =
             new OAuth2Error(OAuth2ErrorCodes.INVALID_TOKEN, "The session for this token has ended", null);
 
-    private final AuthenticationService authenticationService;
+    private final Predicate<SessionId> sessionActive;
 
-    ActiveSessionValidator(AuthenticationService authenticationService) {
-        this.authenticationService = authenticationService;
+    ActiveSessionValidator(Predicate<SessionId> sessionActive) {
+        this.sessionActive = sessionActive;
     }
 
     @Override
@@ -39,7 +39,7 @@ final class ActiveSessionValidator implements OAuth2TokenValidator<Jwt> {
         } catch (IllegalArgumentException e) {
             return OAuth2TokenValidatorResult.failure(MISSING_SESSION);
         }
-        return authenticationService.isSessionActive(new SessionId(sessionId))
+        return sessionActive.test(new SessionId(sessionId))
                 ? OAuth2TokenValidatorResult.success()
                 : OAuth2TokenValidatorResult.failure(SESSION_ENDED);
     }

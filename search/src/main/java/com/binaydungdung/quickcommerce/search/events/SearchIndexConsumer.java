@@ -6,6 +6,7 @@ import com.binaydungdung.quickcommerce.messaging.api.ConsumerRetries;
 import com.binaydungdung.quickcommerce.messaging.api.DeadLetterService;
 import com.binaydungdung.quickcommerce.messaging.api.EventReader;
 import com.binaydungdung.quickcommerce.messaging.api.UnreadableEventException;
+import com.binaydungdung.quickcommerce.search.configs.ConditionalOnSearchEnabled;
 import com.binaydungdung.quickcommerce.search.services.ProductIndex;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -26,6 +27,7 @@ import java.util.Optional;
  * admin replays those or rebuilds the index once it is back.
  */
 @Component
+@ConditionalOnSearchEnabled
 @ConditionalOnProperty(name = "search.index.enabled", havingValue = "true")
 public class SearchIndexConsumer {
 

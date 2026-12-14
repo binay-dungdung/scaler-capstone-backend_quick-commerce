@@ -231,7 +231,8 @@ class QuickCommerceApplicationTest extends ServerTestBase {
         assertThat(jdbc.queryForList(
                 "SELECT script FROM delivery.flyway_schema_history WHERE version IS NOT NULL AND success "
                         + "ORDER BY installed_rank", String.class))
-                .containsExactly("V1__create_riders.sql", "V2__create_deliveries.sql");
+                .containsExactly("V1__create_riders.sql", "V2__create_deliveries.sql",
+                        "V3__add_delivery_customer.sql");
         assertThat(jdbc.queryForList(
                 "SELECT script FROM audit.flyway_schema_history WHERE version IS NOT NULL AND success",
                 String.class))

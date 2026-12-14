@@ -2,7 +2,6 @@ package com.binaydungdung.quickcommerce.delivery.services;
 
 import com.binaydungdung.quickcommerce.delivery.api.RiderLocationRecorded;
 import com.binaydungdung.quickcommerce.delivery.api.RiderLocationService;
-import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.models.Delivery;
 import com.binaydungdung.quickcommerce.delivery.models.Rider;
 import com.binaydungdung.quickcommerce.delivery.repositories.DeliveryRepository;
@@ -21,24 +20,22 @@ import java.util.Optional;
 /**
  * Reads the rider and their current delivery, then publishes, with no transaction open while Kafka is called. The
  * fallback write is the same conditional update the stream's consumer makes, so a point written both ways, or late,
- * never replaces a newer one. Counter delivery.rider.locations.kept.directly counts points kept without Kafka.
+ * never replaces a newer one. Counter delivery.rider.locations.kept.directly counts points kept without Kafka. It
+ * uses only the delivery tables and Kafka, so the tracking server can run it without the rest of the module.
  */
 @Service
 public class DefaultRiderLocationService implements RiderLocationService {
 
     private final RiderRepository riders;
     private final DeliveryRepository deliveries;
-    private final RiderService riderService;
     private final DirectEventPublisher publisher;
     private final Clock clock;
     private final Counter keptDirectly;
 
     public DefaultRiderLocationService(RiderRepository riders, DeliveryRepository deliveries,
-                                       RiderService riderService, DirectEventPublisher publisher, Clock clock,
-                                       MeterRegistry meters) {
+                                       DirectEventPublisher publisher, Clock clock, MeterRegistry meters) {
         this.riders = riders;
         this.deliveries = deliveries;
-        this.riderService = riderService;
         this.publisher = publisher;
         this.clock = clock;
         this.keptDirectly = Counter.builder("delivery.rider.locations.kept.directly")
@@ -57,8 +54,13 @@ public class DefaultRiderLocationService implements RiderLocationService {
                 location.latitude(), location.longitude(), now);
         if (!publisher.publish(event)) {
             keptDirectly.increment();
-            riderService.recordLocation(accountId, location, now);
+            keepLocation(accountId, location, now);
         }
         return true;
+    }
+
+    @Override
+    public boolean keepLocation(AccountId accountId, GeoPoint location, Instant at) {
+        return riders.recordLocation(accountId.value(), location.latitude(), location.longitude(), at) == 1;
     }
 }

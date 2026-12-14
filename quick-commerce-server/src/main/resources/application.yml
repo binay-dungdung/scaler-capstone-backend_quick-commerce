@@ -259,8 +259,12 @@ payment:
     connect-timeout: PT2S
     read-timeout: PT10S
 
-# Delivery: rider assignment, delivery time estimates and store capacity
+# Delivery: rider assignment, delivery time estimates, store capacity and live tracking
 delivery:
+  # Live tracking (riders' location endpoint, the rider-locations consumer group and customers following their order);
+  # false when the tracking server runs it
+  tracking:
+    enabled: ${TRACKING_ENABLED:true}
   # How often waiting orders are matched with free riders
   rider-assignment:
     interval: PT15S
@@ -276,6 +280,8 @@ delivery:
 
 # Search: the Elasticsearch product index, its rebuild, and the database fallback
 search:
+  # Whether this server serves search at all; false when the search server runs it
+  enabled: ${SEARCH_ENABLED:true}
   # Off until Elasticsearch is set up; while off, search uses the database
   index:
     enabled: ${SEARCH_INDEX_ENABLED:false}

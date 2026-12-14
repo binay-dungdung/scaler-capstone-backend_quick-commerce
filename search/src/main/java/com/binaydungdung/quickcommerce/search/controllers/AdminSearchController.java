@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce.search.controllers;
 
 import com.binaydungdung.quickcommerce.search.api.RebuildStart;
 import com.binaydungdung.quickcommerce.search.api.SearchIndexService;
+import com.binaydungdung.quickcommerce.search.configs.ConditionalOnSearchEnabled;
 import com.binaydungdung.quickcommerce.search.dtos.SearchIndexResponse;
 import com.binaydungdung.quickcommerce.shared.web.ApiDocs;
 import com.binaydungdung.quickcommerce.shared.web.Problems;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** For platform admins; the server's security rules check the role. Status and rebuild are of the calling instance. */
 @RestController
+@ConditionalOnSearchEnabled
 @Tag(name = "Search admin")
 public class AdminSearchController {
 

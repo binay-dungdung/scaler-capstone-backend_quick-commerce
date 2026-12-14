@@ -58,6 +58,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
     private final RefreshTokenRepository refreshTokens;
     private final SessionRepository sessions;
     private final SessionStatusCache sessionCache;
+    private final SessionCheck sessionCheck;
     private final PasswordHasher passwordHasher;
     private final TokenIssuer tokenIssuer;
     private final DomainEventPublisher events;
@@ -80,6 +81,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
         this.refreshTokens = refreshTokens;
         this.sessions = sessions;
         this.sessionCache = sessionCache;
+        this.sessionCheck = new SessionCheck(sessions, sessionCache);
         this.passwordHasher = passwordHasher;
         this.tokenIssuer = tokenIssuer;
         this.events = events;
@@ -251,20 +253,7 @@ public class DefaultAuthenticationService implements AuthenticationService {
     @Override
     @Transactional(propagation = Propagation.SUPPORTS)
     public boolean isSessionActive(SessionId sessionId) {
-        UUID id = sessionId.value();
-        return switch (sessionCache.status(id)) {
-            case ACTIVE -> true;
-            case ENDED -> false;
-            case UNKNOWN -> {
-                boolean active = sessions.isActive(id);
-                if (active) {
-                    sessionCache.rememberActive(id);
-                } else {
-                    sessionCache.rememberEnded(id);
-                }
-                yield active;
-            }
-        };
+        return sessionCheck.isActive(sessionId.value());
     }
 
     /**

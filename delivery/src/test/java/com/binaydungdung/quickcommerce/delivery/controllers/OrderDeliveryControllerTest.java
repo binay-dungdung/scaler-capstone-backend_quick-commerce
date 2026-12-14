@@ -1,9 +1,9 @@
 package com.binaydungdung.quickcommerce.delivery.controllers;
 
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryDetails;
-import com.binaydungdung.quickcommerce.delivery.api.DeliveryService;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatus;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryTracking;
+import com.binaydungdung.quickcommerce.delivery.api.DeliveryTrackingService;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
@@ -41,14 +41,14 @@ class OrderDeliveryControllerTest {
     @Autowired
     private MockMvc mockMvc;
     @MockitoBean
-    private DeliveryService deliveryService;
+    private DeliveryTrackingService trackingService;
 
     @Test
     void trackDeliveryShouldShowRiderLocationButNotIdentity() throws Exception {
         DeliveryDetails delivery = new DeliveryDetails(ORDER, STORE, DeliveryStatus.PICKED_UP, RIDER,
                 Instant.parse("2026-12-09T04:30:00Z"), Instant.parse("2026-12-09T04:31:00Z"),
                 Instant.parse("2026-12-09T04:36:00Z"), null);
-        when(deliveryService.trackDelivery(BINAY, ORDER)).thenReturn(Optional.of(new DeliveryTracking(delivery,
+        when(trackingService.trackDelivery(BINAY, ORDER)).thenReturn(Optional.of(new DeliveryTracking(delivery,
                 new GeoPoint(12.95, 77.63), Instant.parse("2026-12-09T04:40:00Z"))));
 
         mockMvc.perform(get("/api/v1/orders/{orderId}/delivery", ORDER.value()).principal(CALLER))
@@ -65,7 +65,7 @@ class OrderDeliveryControllerTest {
 
     @Test
     void trackDeliveryWhenOrderHasNoDeliveryShouldReturn404() throws Exception {
-        when(deliveryService.trackDelivery(BINAY, ORDER)).thenReturn(Optional.empty());
+        when(trackingService.trackDelivery(BINAY, ORDER)).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/api/v1/orders/{orderId}/delivery", ORDER.value()).principal(CALLER))
                 .andExpect(status().isNotFound())

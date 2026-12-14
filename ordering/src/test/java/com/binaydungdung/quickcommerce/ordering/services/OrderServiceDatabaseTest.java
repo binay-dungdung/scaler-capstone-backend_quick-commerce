@@ -374,6 +374,8 @@ class OrderServiceDatabaseTest {
         assertThat(failure(orderService.changeStatusForRider(unknown, OrderStatus.DELIVERED, rider)))
                 .isEqualTo(new OrderChangeFailure.OrderNotFound(unknown));
         assertThat(orderService.findOrder(unknown)).isEmpty();
+        assertThat(orderService.findCustomer(orderId)).contains(binay);
+        assertThat(orderService.findCustomer(unknown)).isEmpty();
     }
 
     @Test

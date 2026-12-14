@@ -31,6 +31,9 @@ public class Delivery {
     @Column(name = "store_id", nullable = false, updatable = false)
     private UUID storeId;
 
+    @Column(name = "customer_id", nullable = false, updatable = false)
+    private UUID customerId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private DeliveryStatus status;

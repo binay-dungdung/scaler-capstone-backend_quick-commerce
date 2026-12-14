@@ -2,11 +2,9 @@ package com.binaydungdung.quickcommerce.delivery.controllers;
 
 import com.binaydungdung.quickcommerce.delivery.api.EndShiftFailure;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDetails;
-import com.binaydungdung.quickcommerce.delivery.api.RiderLocationService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
-import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import org.junit.jupiter.api.Test;
@@ -17,16 +15,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.ResultActions;
 
 import java.security.Principal;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -51,8 +45,6 @@ class RiderControllerTest {
     private MockMvc mockMvc;
     @MockitoBean
     private RiderService riderService;
-    @MockitoBean
-    private RiderLocationService locationService;
 
     @Test
     void getRiderShouldReturnStoreAndStatus() throws Exception {
@@ -105,32 +97,6 @@ class RiderControllerTest {
         mockMvc.perform(post("/api/v1/riders/me/shift/end").principal(CALLER))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("RIDER_ON_DELIVERY"));
-    }
-
-    @Test
-    void recordLocationShouldShareLocationOrSayCallerIsNotRider() throws Exception {
-        when(locationService.shareLocation(BINAY, new GeoPoint(12.9352, 77.6245))).thenReturn(true);
-
-        location("{\"latitude\": 12.9352, \"longitude\": 77.6245}").andExpect(status().isNoContent());
-        verify(locationService).shareLocation(BINAY, new GeoPoint(12.9352, 77.6245));
-
-        when(locationService.shareLocation(BINAY, new GeoPoint(12.9, 77.6))).thenReturn(false);
-        location("{\"latitude\": 12.9, \"longitude\": 77.6}").andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("RIDER_NOT_FOUND"));
-    }
-
-    @Test
-    void recordLocationWhenLocationIsInvalidShouldReturn400() throws Exception {
-        location("{\"latitude\": 91, \"longitude\": 77.6}").andExpect(status().isBadRequest());
-        location("{\"latitude\": 12.9, \"longitude\": -181}").andExpect(status().isBadRequest());
-        location("{\"latitude\": 12.9}").andExpect(status().isBadRequest());
-
-        verify(locationService, never()).shareLocation(any(), any());
-    }
-
-    private ResultActions location(String body) throws Exception {
-        return mockMvc.perform(post("/api/v1/riders/me/location").principal(CALLER)
-                .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private static RiderDetails rider(RiderStatus status) {

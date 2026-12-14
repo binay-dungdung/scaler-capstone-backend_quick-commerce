@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -55,7 +56,11 @@ public interface RiderRepository extends JpaRepository<Rider, UUID> {
             FOR UPDATE SKIP LOCKED""")
     Optional<Rider> lockLongestAvailable(@Param("storeId") UUID storeId);
 
-    /** Keeps the point unless a newer one is already kept, so points that arrive late or twice change nothing. */
+    /**
+     * Keeps the point unless a newer one is already kept, so points that arrive late or twice change nothing. It runs in
+     * its own short transaction when the caller has none, as the location stream's consumer does.
+     */
+    @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update Rider r set r.lastLatitude = :latitude, r.lastLongitude = :longitude, r.locatedAt = :at

@@ -2,7 +2,7 @@ package com.binaydungdung.quickcommerce.delivery.events;
 
 import com.binaydungdung.quickcommerce.delivery.TestDelivery;
 import com.binaydungdung.quickcommerce.delivery.api.RiderLocationRecorded;
-import com.binaydungdung.quickcommerce.delivery.api.RiderService;
+import com.binaydungdung.quickcommerce.delivery.api.RiderLocationService;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.messaging.api.EventHeaders;
 import com.binaydungdung.quickcommerce.messaging.api.EventReader;
@@ -28,8 +28,8 @@ class RiderLocationConsumerTest {
 
     private final ObjectMapper json = new ObjectMapper().registerModule(new Jdk8Module())
             .registerModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-    private final RiderService riderService = mock(RiderService.class);
-    private final RiderLocationConsumer consumer = new RiderLocationConsumer(new EventReader(json), riderService);
+    private final RiderLocationService locationService = mock(RiderLocationService.class);
+    private final RiderLocationConsumer consumer = new RiderLocationConsumer(new EventReader(json), locationService);
 
     private final UUID binay = UUID.randomUUID();
 
@@ -40,14 +40,14 @@ class RiderLocationConsumerTest {
 
         consumer.onLocation(record(json.writeValueAsString(event), "RiderLocationRecorded"));
 
-        verify(riderService).recordLocation(new AccountId(binay), new GeoPoint(12.93, 77.62), TestDelivery.NOW);
+        verify(locationService).keepLocation(new AccountId(binay), new GeoPoint(12.93, 77.62), TestDelivery.NOW);
     }
 
     @Test
     void onLocationWhenOtherEventTypeShouldDoNothing() {
         consumer.onLocation(record("{}", "SomethingElse"));
 
-        verify(riderService, never()).recordLocation(any(), any(), any());
+        verify(locationService, never()).keepLocation(any(), any(), any());
     }
 
     private ConsumerRecord<String, String> record(String value, String type) {

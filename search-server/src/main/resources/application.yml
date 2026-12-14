@@ -1,0 +1,172 @@
+# The search server: product search, its Elasticsearch index and the consumer group that keeps the index up to date.
+# It shares the database, Redis, Kafka and Elasticsearch with the main server; the main server sets
+# SEARCH_ENABLED=false so search runs only here.
+spring:
+  application:
+    name: search-server
+  # No default in-memory user; access tokens are checked against the identity server's public keys
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  # The main server's database; this server only reads it, with a small pool of its own
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/quick_commerce}
+    username: ${DB_USERNAME:quick_commerce}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  # Redis for the session status cache, shared with the main server
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL:false}
+      timeout: 250ms
+      connect-timeout: 250ms
+  # Kafka, set up as on the main server: it reads product and stock events and writes retries and dead letters
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    security:
+      protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+    producer:
+      acks: all
+      properties:
+        "[enable.idempotence]": true
+        "[linger.ms]": 5
+        "[request.timeout.ms]": 5000
+        "[delivery.timeout.ms]": 10000
+        "[max.block.ms]": 5000
+    template:
+      observation-enabled: true
+    consumer:
+      auto-offset-reset: earliest
+    listener:
+      ack-mode: record
+      observation-enabled: true
+  # Elasticsearch; short timeouts so a slow cluster falls back to the database quickly
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URIS:http://localhost:9200}
+    username: ${ELASTICSEARCH_USERNAME:}
+    password: ${ELASTICSEARCH_PASSWORD:}
+    connection-timeout: 1s
+    socket-timeout: 5s
+  # Threads for the index check
+  task:
+    scheduling:
+      pool:
+        size: 2
+  # Entities stay inside services; the main server owns the tables and migrates them, this server only checks them
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: false
+
+# Its own ports, so it can run next to the main server on one machine; client IPs from a trusted proxy as on the main
+# server
+server:
+  port: ${SERVER_PORT:8090}
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: ${TRUSTED_PROXIES:127\.0\.0\.1|0:0:0:0:0:0:0:1}
+    mbeanregistry:
+      enabled: true
+
+# Logs as on the main server: plain text on the console unless LOG_FORMAT=ecs, and ECS JSON to LOG_FILE when set
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:}
+      file: ecs
+    ecs:
+      service:
+        environment: ${APP_ENVIRONMENT:local}
+    json:
+      rename:
+        traceId: trace.id
+        spanId: span.id
+  file:
+    name: ${LOG_FILE:}
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 7
+      total-size-cap: 1GB
+
+# Actuator on its own port, as on the main server
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8091}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  # Elasticsearch health is off so a search outage, which falls back to the database, doesn't mark the server as down
+  health:
+    elasticsearch:
+      enabled: false
+  metrics:
+    tags:
+      application: ${spring.application.name}
+      environment: ${APP_ENVIRONMENT:local}
+    distribution:
+      percentiles-histogram:
+        "[http.server.requests]": true
+      minimum-expected-value:
+        "[http.server.requests]": 5ms
+      maximum-expected-value:
+        "[http.server.requests]": 10s
+  tracing:
+    sampling:
+      probability: 1.0
+  observations:
+    enable:
+      "[spring.security]": false
+
+# Search: the Elasticsearch product index, its rebuild, and the database fallback (as on the main server)
+search:
+  index:
+    enabled: ${SEARCH_INDEX_ENABLED:true}
+    name: products
+    shards: 1
+    replicas: ${SEARCH_INDEX_REPLICAS:1}
+    check-interval: PT30S
+  rebuild:
+    batch-size: 500
+    lease-for: PT2M
+  pause-after-failure: PT10S
+
+# Inventory: when a product shows as "few left", which search shows too
+inventory:
+  few-left-at: 5
+
+# Messaging: retries of the search-index consumer group and the size of its retry topics
+messaging:
+  direct-send-timeout: PT2S
+  topics:
+    partitions: ${KAFKA_TOPIC_PARTITIONS:3}
+    replicas: ${KAFKA_TOPIC_REPLICAS:1}
+  retry:
+    attempts: 4
+    first-delay: PT2S
+    multiplier: 5
+    max-delay: PT1M
+
+# Access tokens: checked with the identity server's public keys, with issuer, audience and lifetime as set there; a
+# session ended on the identity server is refused here too, through the shared Redis cache and the sessions table
+identity:
+  token-check:
+    key-set-uri: ${IDENTITY_KEY_SET_URI:http://localhost:8080/.well-known/jwks.json}
+    issuer: https://auth.binaydungdung.dev
+    audience: quick-commerce-api
+    access-token-ttl: PT15M
+  session-cache:
+    active-ttl: PT1M
+    pause-after-failure: PT5S

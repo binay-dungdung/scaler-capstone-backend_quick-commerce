@@ -256,6 +256,11 @@ public class DefaultOrderService implements OrderService {
     }
 
     @Override
+    public Optional<AccountId> findCustomer(OrderId orderId) {
+        return orders.findAccountId(orderId.value()).map(AccountId::new);
+    }
+
+    @Override
     public Optional<StoreId> findOrderStore(OrderId orderId) {
         return orders.findStoreId(orderId.value()).map(StoreId::new);
     }

@@ -1,4 +1,4 @@
-package com.binaydungdung.quickcommerce.filters;
+package com.binaydungdung.quickcommerce.shared.logging;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;

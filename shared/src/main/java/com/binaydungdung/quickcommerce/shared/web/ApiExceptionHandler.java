@@ -1,4 +1,4 @@
-package com.binaydungdung.quickcommerce.exceptions;
+package com.binaydungdung.quickcommerce.shared.web;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

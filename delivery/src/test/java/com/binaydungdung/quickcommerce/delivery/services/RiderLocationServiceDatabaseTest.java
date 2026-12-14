@@ -103,6 +103,7 @@ class RiderLocationServiceDatabaseTest {
                 StoreStatus.ACTIVE, List.of(), TestDelivery.NOW)));
         when(accountService.holdsRole(binay, Role.RIDER)).thenReturn(true);
         when(publisher.publish(any())).thenReturn(true);
+        when(orders.findCustomer(any())).thenAnswer(call -> Optional.of(AccountId.newId()));
     }
 
     @Test
@@ -146,6 +147,35 @@ class RiderLocationServiceDatabaseTest {
         assertThat(lastLocation())
                 .containsEntry("last_latitude", 12.93)
                 .containsEntry("last_longitude", 77.62);
+    }
+
+    @Test
+    void keepLocationShouldKeepLastLocation() {
+        riderService.addRider(koramangala, binay, OPERATOR);
+
+        assertThat(service.keepLocation(binay, new GeoPoint(12.93, 77.62), TestDelivery.NOW)).isTrue();
+        assertThat(service.keepLocation(binay, new GeoPoint(12.94, 77.63), TestDelivery.NOW.plusSeconds(5))).isTrue();
+
+        assertThat(lastLocation())
+                .containsEntry("last_latitude", 12.94)
+                .containsEntry("last_longitude", 77.63);
+    }
+
+    @Test
+    void keepLocationWhenPointIsOlderShouldKeepNewer() {
+        riderService.addRider(koramangala, binay, OPERATOR);
+        service.keepLocation(binay, new GeoPoint(12.94, 77.63), TestDelivery.NOW.plusSeconds(10));
+
+        assertThat(service.keepLocation(binay, new GeoPoint(12.93, 77.62), TestDelivery.NOW.plusSeconds(5))).isFalse();
+
+        assertThat(lastLocation())
+                .containsEntry("last_latitude", 12.94)
+                .containsEntry("last_longitude", 77.63);
+    }
+
+    @Test
+    void keepLocationWhenAccountIsNotRiderShouldReturnFalse() {
+        assertThat(service.keepLocation(binay, new GeoPoint(12.93, 77.62), TestDelivery.NOW)).isFalse();
     }
 
     private RiderLocationRecorded published() {

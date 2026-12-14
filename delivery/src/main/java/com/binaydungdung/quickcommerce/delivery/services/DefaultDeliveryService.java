@@ -4,12 +4,10 @@ import com.binaydungdung.quickcommerce.delivery.api.DeliveryChangeFailure;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryDetails;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryService;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatus;
-import com.binaydungdung.quickcommerce.delivery.api.DeliveryTracking;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDelivery;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
 import com.binaydungdung.quickcommerce.delivery.api.ServingStoreEstimate;
 import com.binaydungdung.quickcommerce.delivery.models.Delivery;
-import com.binaydungdung.quickcommerce.delivery.models.Rider;
 import com.binaydungdung.quickcommerce.delivery.repositories.DeliveryRepository;
 import com.binaydungdung.quickcommerce.delivery.repositories.RiderRepository;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
@@ -137,32 +135,12 @@ public class DefaultDeliveryService implements DeliveryService {
     }
 
     @Override
-    public Optional<DeliveryTracking> trackDelivery(AccountId customerId, OrderId orderId) {
-        if (orders.findOrder(customerId, orderId).isEmpty()) {
-            return Optional.empty();
-        }
-        return deliveries.findById(orderId.value()).map(this::tracking);
-    }
-
-    @Override
     public Result<ServingStoreEstimate, ServiceabilityFailure> estimateDelivery(GeoPoint destination) {
         return stores.findServingStore(destination).fold(serving -> {
             DeliveryEstimate estimate = estimator.estimate(serving.storeId(), destination);
             return Result.success(new ServingStoreEstimate(serving.storeId(), serving.storeName(),
                     estimate.deliveryTime(), estimate.storeBusy()));
         }, Result::failure);
-    }
-
-    private DeliveryTracking tracking(Delivery delivery) {
-        if (delivery.getStatus() != DeliveryStatus.PICKED_UP) {
-            return new DeliveryTracking(details(delivery), null, null);
-        }
-        Rider rider = riders.findById(delivery.getRiderId()).orElse(null);
-        if (rider == null || rider.getLocatedAt() == null || rider.getLocatedAt().isBefore(delivery.getAssignedAt())) {
-            return new DeliveryTracking(details(delivery), null, null);
-        }
-        return new DeliveryTracking(details(delivery), new GeoPoint(rider.getLastLatitude(), rider.getLastLongitude()),
-                rider.getLocatedAt());
     }
 
     private static Result<DeliveryDetails, DeliveryChangeFailure> notAllowed(Delivery delivery, DeliveryStatus to) {

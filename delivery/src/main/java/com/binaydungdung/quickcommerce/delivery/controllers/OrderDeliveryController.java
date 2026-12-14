@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.delivery.controllers;
 
-import com.binaydungdung.quickcommerce.delivery.api.DeliveryService;
+import com.binaydungdung.quickcommerce.delivery.api.DeliveryTrackingService;
+import com.binaydungdung.quickcommerce.delivery.configs.ConditionalOnTrackingEnabled;
 import com.binaydungdung.quickcommerce.delivery.dtos.DeliveryTrackingResponse;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
@@ -21,17 +22,21 @@ import org.springframework.web.bind.annotation.RestController;
 import java.security.Principal;
 import java.util.UUID;
 
-/** For customers, under the order paths the server's security rules keep for them. A customer sees only their own. */
+/**
+ * For customers, under the order paths the server's security rules keep for them. A customer sees only their own. It
+ * is part of live tracking, so it runs on the tracking server when that runs on its own.
+ */
 @RestController
+@ConditionalOnTrackingEnabled
 @Tag(name = "Orders")
 public class OrderDeliveryController {
 
     public static final String PATH = "/api/v1/orders/{orderId}/delivery";
 
-    private final DeliveryService deliveryService;
+    private final DeliveryTrackingService trackingService;
 
-    public OrderDeliveryController(DeliveryService deliveryService) {
-        this.deliveryService = deliveryService;
+    public OrderDeliveryController(DeliveryTrackingService trackingService) {
+        this.trackingService = trackingService;
     }
 
     @GetMapping(PATH)
@@ -45,7 +50,7 @@ public class OrderDeliveryController {
         content = @Content(mediaType = ApiDocs.PROBLEM_JSON, schema = @Schema(ref = ApiDocs.PROBLEM)))
     public ResponseEntity<?> trackDelivery(Principal principal, @PathVariable UUID orderId) {
         AccountId customer = new AccountId(UUID.fromString(principal.getName()));
-        return deliveryService.trackDelivery(customer, new OrderId(orderId))
+        return trackingService.trackDelivery(customer, new OrderId(orderId))
                 .<ResponseEntity<?>>map(tracking -> ResponseEntity.ok().cacheControl(CacheControl.noStore())
                         .body(DeliveryTrackingResponse.of(tracking)))
                 .orElseGet(() -> Problems.of(HttpStatus.NOT_FOUND, "DELIVERY_NOT_FOUND",

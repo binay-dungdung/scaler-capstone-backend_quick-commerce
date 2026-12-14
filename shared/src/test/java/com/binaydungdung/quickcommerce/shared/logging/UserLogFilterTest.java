@@ -1,4 +1,4 @@
-package com.binaydungdung.quickcommerce.filters;
+package com.binaydungdung.quickcommerce.shared.logging;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

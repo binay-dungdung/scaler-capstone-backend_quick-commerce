@@ -1,7 +1,8 @@
 package com.binaydungdung.quickcommerce.delivery.events;
 
 import com.binaydungdung.quickcommerce.delivery.api.RiderLocationRecorded;
-import com.binaydungdung.quickcommerce.delivery.api.RiderService;
+import com.binaydungdung.quickcommerce.delivery.api.RiderLocationService;
+import com.binaydungdung.quickcommerce.delivery.configs.ConditionalOnTrackingEnabled;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.messaging.api.EventReader;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
@@ -16,21 +17,22 @@ import org.springframework.stereotype.Component;
  * then dropped, with no retry topics: a newer point arrives within seconds and replaces it anyway.
  */
 @Component
+@ConditionalOnTrackingEnabled
 public class RiderLocationConsumer {
 
     public static final String NAME = "rider-locations";
 
     private final EventReader reader;
-    private final RiderService riderService;
+    private final RiderLocationService locationService;
 
-    public RiderLocationConsumer(EventReader reader, RiderService riderService) {
+    public RiderLocationConsumer(EventReader reader, RiderLocationService locationService) {
         this.reader = reader;
-        this.riderService = riderService;
+        this.locationService = locationService;
     }
 
     @KafkaListener(id = NAME, groupId = NAME, topics = RiderLocationRecorded.TOPIC)
     public void onLocation(ConsumerRecord<String, String> record) {
-        reader.read(record, RiderLocationRecorded.class).ifPresent(event -> riderService.recordLocation(
+        reader.read(record, RiderLocationRecorded.class).ifPresent(event -> locationService.keepLocation(
                 new AccountId(event.riderId()), new GeoPoint(event.latitude(), event.longitude()),
                 event.occurredAt()));
     }

@@ -39,6 +39,8 @@
         <module>delivery</module>
         <module>search</module>
         <module>audit</module>
+        <module>search-server</module>
+        <module>tracking-server</module>
     </modules>
 
     <dependencyManagement>

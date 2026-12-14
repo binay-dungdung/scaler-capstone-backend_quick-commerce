@@ -6,13 +6,16 @@ import com.binaydungdung.quickcommerce.delivery.api.DeliveryDetails;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryService;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatus;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryTracking;
+import com.binaydungdung.quickcommerce.delivery.api.DeliveryTrackingService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDelivery;
+import com.binaydungdung.quickcommerce.delivery.api.RiderLocationService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
 import com.binaydungdung.quickcommerce.delivery.api.ServingStoreEstimate;
 import com.binaydungdung.quickcommerce.delivery.configs.DeliveryConfiguration;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountService;
+import com.binaydungdung.quickcommerce.messaging.api.DirectEventPublisher;
 import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimate;
 import com.binaydungdung.quickcommerce.ordering.api.DeliveryEstimator;
 import com.binaydungdung.quickcommerce.ordering.api.OrderChangeFailure;
@@ -80,7 +83,8 @@ import static org.mockito.Mockito.when;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({DefaultRiderService.class, DefaultDeliveryService.class, DefaultDeliveryEstimator.class,
-        RiderRoleListener.class, DeliveryOrderListener.class, DeliveryConfiguration.class})
+        DefaultDeliveryTrackingService.class, DefaultRiderLocationService.class, RiderRoleListener.class,
+        DeliveryOrderListener.class, DeliveryConfiguration.class})
 class DeliveryServiceDatabaseTest {
 
     private static final AccountId OPERATOR = new AccountId(UUID.fromString("4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01"));
@@ -88,7 +92,11 @@ class DeliveryServiceDatabaseTest {
     @Autowired
     private DeliveryService service;
     @Autowired
+    private DeliveryTrackingService tracking;
+    @Autowired
     private RiderService riders;
+    @Autowired
+    private RiderLocationService locations;
     @Autowired
     private DeliveryOrderListener orderListener;
     @Autowired
@@ -105,6 +113,8 @@ class DeliveryServiceDatabaseTest {
     private MeterRegistry meters;
     @MockitoBean
     private DomainEventPublisher events;
+    @MockitoBean
+    private DirectEventPublisher publisher;
     @MockitoBean
     private StoreNetworkService stores;
     @MockitoBean
@@ -135,6 +145,7 @@ class DeliveryServiceDatabaseTest {
         when(accountService.holdsRole(any(), any())).thenReturn(true);
         when(orders.changeStatusForRider(any(), any(), any())).thenAnswer(call -> Result.success(
                 TestDelivery.order(call.getArgument(0), store, binay, call.getArgument(1))));
+        when(orders.findCustomer(any())).thenReturn(Optional.of(binay));
     }
 
     @Test
@@ -276,45 +287,45 @@ class DeliveryServiceDatabaseTest {
     }
 
     @Test
+    void packShouldKeepWhoseOrderItIs() {
+        OrderId order = pack();
+
+        assertThat(jdbc.queryForObject("SELECT customer_id FROM delivery.deliveries WHERE order_id = ?", UUID.class,
+                order.value())).isEqualTo(binay.value());
+    }
+
+    @Test
     void trackDeliveryShouldShowRiderOnlyOnTheWayToOwnCustomer() {
-        AccountId customer = AccountId.newId();
         AccountId stranger = AccountId.newId();
         AccountId rider = rider();
-        riders.recordLocation(rider, new GeoPoint(12.90, 77.60));
+        locations.keepLocation(rider, new GeoPoint(12.90, 77.60), clock.instant());
         clock.moveBy(Duration.ofMinutes(1));
         riders.startShift(rider);
         OrderId order = pack();
-        OrderDetails details = TestDelivery.order(order, store, customer, OrderStatus.PACKED);
-        when(orders.findOrder(customer, order)).thenReturn(Optional.of(details));
-        when(orders.findOrder(stranger, order)).thenReturn(Optional.empty());
 
-        assertThat(service.trackDelivery(stranger, order)).isEmpty();
-        DeliveryTracking assigned = service.trackDelivery(customer, order).orElseThrow();
+        assertThat(tracking.trackDelivery(stranger, order)).isEmpty();
+        DeliveryTracking assigned = tracking.trackDelivery(binay, order).orElseThrow();
         assertThat(assigned.delivery().status()).isEqualTo(DeliveryStatus.ASSIGNED);
         assertThat(assigned.riderLocation()).isNull();
 
         success(service.pickUp(rider, order));
-        DeliveryTracking noFreshLocation = service.trackDelivery(customer, order).orElseThrow();
+        DeliveryTracking noFreshLocation = tracking.trackDelivery(binay, order).orElseThrow();
         assertThat(noFreshLocation.riderLocation()).isNull();
 
         clock.moveBy(Duration.ofMinutes(2));
-        riders.recordLocation(rider, new GeoPoint(12.95, 77.63));
-        DeliveryTracking onTheWay = service.trackDelivery(customer, order).orElseThrow();
+        locations.keepLocation(rider, new GeoPoint(12.95, 77.63), clock.instant());
+        DeliveryTracking onTheWay = tracking.trackDelivery(binay, order).orElseThrow();
         assertThat(onTheWay.riderLocation()).isEqualTo(new GeoPoint(12.95, 77.63));
         assertThat(onTheWay.riderLocatedAt()).isEqualTo(clock.instant());
 
         success(service.deliver(rider, order));
-        assertThat(service.trackDelivery(customer, order).orElseThrow().riderLocation()).isNull();
+        assertThat(tracking.trackDelivery(binay, order).orElseThrow().riderLocation()).isNull();
+        verify(orders, never()).findOrder(any(), any());
     }
 
     @Test
     void trackDeliveryWhenOrderNotPackedShouldReturnEmpty() {
-        AccountId customer = AccountId.newId();
-        OrderId order = new OrderId(UUID.randomUUID());
-        when(orders.findOrder(customer, order))
-                .thenReturn(Optional.of(TestDelivery.order(order, store, customer, OrderStatus.PICKING)));
-
-        assertThat(service.trackDelivery(customer, order)).isEmpty();
+        assertThat(tracking.trackDelivery(binay, new OrderId(UUID.randomUUID()))).isEmpty();
     }
 
     @Test
@@ -323,8 +334,8 @@ class DeliveryServiceDatabaseTest {
         AccountId rider = AccountId.newId();
         Timestamp now = Timestamp.from(TestDelivery.NOW);
         jdbc.update("""
-                INSERT INTO delivery.deliveries (order_id, store_id, status, packed_at)
-                VALUES (?, ?, 'WAITING_FOR_RIDER', ?)""", order.value(), store.value(), now);
+                INSERT INTO delivery.deliveries (order_id, store_id, customer_id, status, packed_at)
+                VALUES (?, ?, ?, 'WAITING_FOR_RIDER', ?)""", order.value(), store.value(), binay.value(), now);
         jdbc.update("""
                 INSERT INTO delivery.riders (account_id, store_id, status, status_changed_at, added_by, added_at)
                 VALUES (?, ?, 'AVAILABLE', ?, ?, ?)""", rider.value(), store.value(), now, OPERATOR.value(), now);
@@ -346,8 +357,8 @@ class DeliveryServiceDatabaseTest {
         AccountId rider = AccountId.newId();
         Timestamp now = Timestamp.from(TestDelivery.NOW);
         jdbc.update("""
-                INSERT INTO delivery.deliveries (order_id, store_id, status, packed_at)
-                VALUES (?, ?, 'WAITING_FOR_RIDER', ?)""", UUID.randomUUID(), store.value(),
+                INSERT INTO delivery.deliveries (order_id, store_id, customer_id, status, packed_at)
+                VALUES (?, ?, ?, 'WAITING_FOR_RIDER', ?)""", UUID.randomUUID(), store.value(), binay.value(),
                 Timestamp.from(TestDelivery.NOW.minus(Duration.ofMinutes(3))));
         jdbc.update("""
                 INSERT INTO delivery.riders (account_id, store_id, status, status_changed_at, added_by, added_at)

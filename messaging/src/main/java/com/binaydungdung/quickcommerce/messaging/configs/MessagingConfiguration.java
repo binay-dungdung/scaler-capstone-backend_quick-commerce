@@ -11,10 +11,7 @@ import com.binaydungdung.quickcommerce.messaging.services.DefaultProcessedEvents
 import com.binaydungdung.quickcommerce.messaging.services.EventJson;
 import com.binaydungdung.quickcommerce.messaging.api.JobLease;
 import com.binaydungdung.quickcommerce.messaging.services.KafkaDirectEventPublisher;
-import com.binaydungdung.quickcommerce.messaging.services.OutboxBacklog;
-import com.binaydungdung.quickcommerce.messaging.services.OutboxCleanup;
 import com.binaydungdung.quickcommerce.messaging.services.OutboxEventPublisher;
-import com.binaydungdung.quickcommerce.messaging.services.OutboxRelay;
 import com.binaydungdung.quickcommerce.messaging.services.OutboxTracing;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,7 +28,9 @@ import java.time.Clock;
 
 /**
  * Kafka itself (servers, producer and consumer settings) comes from spring.kafka, set up by Spring Boot. The producer
- * and consumers work with String keys and JSON String values, so no Java class names travel in messages.
+ * and consumers work with String keys and JSON String values, so no Java class names travel in messages. This class
+ * holds what every server needs to publish and consume; the outbox jobs are in {@link OutboxJobsConfiguration}, so a
+ * server that only reads events, such as the search server, can leave them to the main server.
  */
 @Configuration
 @EnableConfigurationProperties(MessagingProperties.class)
@@ -79,27 +78,5 @@ public class MessagingConfiguration {
     @Bean
     JobLease jobLease(JdbcTemplate jdbc, Clock clock) {
         return new JobLease(jdbc, clock);
-    }
-
-    /** Runs on a schedule only where scheduling is turned on, which is the server. */
-    @Bean(destroyMethod = "stop")
-    OutboxRelay outboxRelay(OutboxEventRepository outbox, JobLease jobLease, KafkaTemplate<String, String> kafka,
-                            OutboxTracing outboxTracing, MessagingProperties properties, MeterRegistry meters,
-                            Clock clock) {
-        return new OutboxRelay(outbox, jobLease, kafka, outboxTracing, properties.outbox(), meters, clock);
-    }
-
-    /** Checks on a schedule only where scheduling is turned on, which is the server. */
-    @Bean
-    OutboxBacklog outboxBacklog(OutboxEventRepository outbox, MeterRegistry meters, Clock clock) {
-        return new OutboxBacklog(outbox, meters, clock);
-    }
-
-    /** Runs on a schedule only where scheduling is turned on, which is the server. */
-    @Bean
-    OutboxCleanup outboxCleanup(OutboxEventRepository outbox, JdbcTemplate jdbc, MessagingProperties properties,
-                                Clock clock) {
-        return new OutboxCleanup(outbox, jdbc, properties.outbox().cleanup().keepFor(),
-                properties.processedEvents().keepFor(), properties.outbox().cleanup().batchSize(), clock);
     }
 }

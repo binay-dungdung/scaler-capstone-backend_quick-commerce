@@ -20,6 +20,7 @@ import java.time.Clock;
  * It connects only when it is first used, so with the index turned off nothing talks to Elasticsearch.
  */
 @Configuration
+@ConditionalOnSearchEnabled
 @EnableConfigurationProperties(SearchProperties.class)
 public class SearchConfiguration {
 

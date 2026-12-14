@@ -2,6 +2,7 @@ package com.binaydungdung.quickcommerce.delivery.services;
 
 import com.binaydungdung.quickcommerce.delivery.repositories.DeliveryRepository;
 import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
+import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatusListener;
 import org.slf4j.Logger;
@@ -11,6 +12,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.UUID;
 
 /**
  * Starts the delivery of an order the store has packed, in the ordering module's transaction, so no packed order is
@@ -23,11 +25,14 @@ public class DeliveryOrderListener implements OrderStatusListener {
 
     private final DeliveryRepository deliveries;
     private final RiderAssigner riderAssigner;
+    private final OrderService orders;
     private final Clock clock;
 
-    public DeliveryOrderListener(DeliveryRepository deliveries, RiderAssigner riderAssigner, Clock clock) {
+    public DeliveryOrderListener(DeliveryRepository deliveries, RiderAssigner riderAssigner, OrderService orders,
+                                 Clock clock) {
         this.deliveries = deliveries;
         this.riderAssigner = riderAssigner;
+        this.orders = orders;
         this.clock = clock;
     }
 
@@ -37,7 +42,9 @@ public class DeliveryOrderListener implements OrderStatusListener {
         if (order.status() != OrderStatus.PACKED) {
             return;
         }
-        if (deliveries.insertIfAbsent(order.id().value(), order.storeId().value(), clock.instant()) == 1) {
+        UUID customerId = orders.findCustomer(order.id()).orElseThrow(() ->
+                new IllegalStateException("Order " + order.id().value() + " has no customer")).value();
+        if (deliveries.insertIfAbsent(order.id().value(), order.storeId().value(), customerId, clock.instant()) == 1) {
             log.info("Order {} is packed and waits for a rider at store {}", order.id().value(),
                     order.storeId().value());
             riderAssigner.assign(order.storeId().value());

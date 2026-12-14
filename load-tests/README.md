@@ -153,6 +153,20 @@ The "Quick Commerce: Load test" dashboard (<http://localhost:3001>) shows k6's r
 virtual users next to the server's own latency, CPU, database pool, Tomcat threads, outbox and Kafka lag, so a slow
 endpoint can be traced to its cause. Pick the run under "Test run".
 
+## One app or three servers
+
+To compare the two layouts (docs/local-setup.md, "Run as one app or as three servers"), put nginx from `proxy/` in
+front and run k6 against it, so both layouts get the same extra hop:
+
+```shell
+PROXY_LAYOUT=one-app docker compose -f proxy/compose.yaml up -d --wait   # or leave PROXY_LAYOUT out for three servers
+load-tests/run.sh load -e BASE_URL=http://localhost:8000 -e PAYMENT_WEBHOOK_SECRET="$PAYMENT_WEBHOOK_SECRET"
+```
+
+Start every server with Docker's private range in `TRUSTED_PROXIES`, as shown there. Empty the database and seed it
+again between layouts, so both start from the same data. Per-step numbers of a stress run need each request's
+timing: add `--out csv=load-tests/results/stress.csv.gz` to the `run.sh` command.
+
 ## How the client IP works
 
 Logins and sign-ups are limited per client IP. The app reads the client IP from `X-Forwarded-For` only when the

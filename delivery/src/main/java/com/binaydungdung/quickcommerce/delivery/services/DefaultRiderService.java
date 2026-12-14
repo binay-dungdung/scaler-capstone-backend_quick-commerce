@@ -13,7 +13,6 @@ import com.binaydungdung.quickcommerce.identity.api.account.Role;
 import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
 import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
-import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreNetworkService;
@@ -132,18 +131,6 @@ public class DefaultRiderService implements RiderService {
             return Result.failure(new EndShiftFailure.OnDelivery(accountId));
         }
         return Result.success(rider.get());
-    }
-
-    @Override
-    @Transactional
-    public boolean recordLocation(AccountId accountId, GeoPoint location) {
-        return recordLocation(accountId, location, clock.instant());
-    }
-
-    @Override
-    @Transactional
-    public boolean recordLocation(AccountId accountId, GeoPoint location, Instant at) {
-        return riders.recordLocation(accountId.value(), location.latitude(), location.longitude(), at) == 1;
     }
 
     static RiderDetails details(Rider rider) {

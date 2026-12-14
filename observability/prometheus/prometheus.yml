@@ -1,4 +1,4 @@
-# Scrapes the Quick Commerce server's management port every 15 seconds and checks the alert rules.
+# Scrapes the Quick Commerce servers' management ports every 15 seconds and checks the alert rules.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -17,6 +17,18 @@ scrape_configs:
     static_configs:
       # The app on this machine; list each instance here when running more than one
       - targets: ["host.docker.internal:8081"]
+
+  # The search and tracking servers, when the app runs as three servers (docs/local-setup.md). Left out for one app,
+  # since a target that is not running shows as down.
+  # - job_name: search-server
+  #   metrics_path: /actuator/prometheus
+  #   static_configs:
+  #     - targets: ["host.docker.internal:8091"]
+  #
+  # - job_name: tracking-server
+  #   metrics_path: /actuator/prometheus
+  #   static_configs:
+  #     - targets: ["host.docker.internal:8093"]
 
   - job_name: prometheus
     static_configs:

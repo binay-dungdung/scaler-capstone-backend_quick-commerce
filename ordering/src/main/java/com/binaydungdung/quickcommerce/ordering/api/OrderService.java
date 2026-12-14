@@ -44,6 +44,9 @@ public interface OrderService {
      */
     Result<OrderDetails, OrderChangeFailure> cancelOrder(AccountId accountId, OrderId orderId);
 
+    /** The account that placed the order; empty when there is no order with this id. */
+    Optional<AccountId> findCustomer(OrderId orderId);
+
     /** The store the order is from; empty when there is no order with this id. An order never changes store. */
     Optional<StoreId> findOrderStore(OrderId orderId);
 

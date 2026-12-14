@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.search.controllers;
 
 import com.binaydungdung.quickcommerce.search.api.ProductSearchService;
+import com.binaydungdung.quickcommerce.search.configs.ConditionalOnSearchEnabled;
 import com.binaydungdung.quickcommerce.search.dtos.ProductSearchResponse;
 import com.binaydungdung.quickcommerce.search.dtos.SearchQuery;
 import com.binaydungdung.quickcommerce.search.dtos.SuggestQuery;
@@ -25,6 +26,7 @@ import java.time.Duration;
  * 30 seconds; stock changes show up in the order within that time.
  */
 @RestController
+@ConditionalOnSearchEnabled
 @Tag(name = "Search")
 public class ProductSearchController {
 
