@@ -126,7 +126,7 @@ services:
 
   # Catches every email the app sends; the inbox is http://localhost:8025
   mailpit:
-    image: axllent/mailpit:v1.27.11
+    image: axllent/mailpit:v1.35.0
     restart: unless-stopped
     networks: [backend]
     ports:
@@ -255,7 +255,7 @@ services:
 
   # The one address clients use, as the load balancer in production; routes by path to the servers of the layout
   proxy:
-    image: nginx:1.27-alpine
+    image: nginx:1.29-alpine
     restart: unless-stopped
     networks: [backend]
     volumes:
