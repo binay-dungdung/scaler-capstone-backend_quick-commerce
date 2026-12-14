@@ -261,8 +261,8 @@ payment:
 
 # Delivery: rider assignment, delivery time estimates, store capacity and live tracking
 delivery:
-  # Live tracking (riders' location endpoint, the rider-locations consumer group and customers following their order);
-  # false when the tracking server runs it
+  # Live tracking (riders' location endpoint, the rider-locations consumer group, customers following their order and
+  # the live update streams); false when the tracking server runs it
   tracking:
     enabled: ${TRACKING_ENABLED:true}
   # How often waiting orders are matched with free riders
@@ -277,6 +277,15 @@ delivery:
   capacity:
     base-orders: 10
     orders-per-rider: 2
+
+# Live updates (server-sent events), on whichever server runs live tracking: a heartbeat well inside nginx's 60 second
+# read timeout, streams that end when the access token expires or after 30 minutes, and limits per server and per
+# account that keep room for normal requests within Tomcat's 8192 connections
+live-updates:
+  heartbeat-interval: PT15S
+  max-stream-duration: PT30M
+  max-streams: ${LIVE_UPDATES_MAX_STREAMS:5000}
+  max-streams-per-account: 5
 
 # Search: the Elasticsearch product index, its rebuild, and the database fallback
 search:

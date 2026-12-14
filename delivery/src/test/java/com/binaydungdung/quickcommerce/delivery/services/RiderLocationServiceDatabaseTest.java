@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.delivery.api.RiderLocationRecorded;
 import com.binaydungdung.quickcommerce.delivery.api.RiderLocationService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.configs.DeliveryConfiguration;
+import com.binaydungdung.quickcommerce.delivery.events.DeliveryEventPublisher;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountService;
 import com.binaydungdung.quickcommerce.identity.api.account.Role;
@@ -57,7 +58,8 @@ import static org.mockito.Mockito.when;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({DefaultRiderLocationService.class, DefaultRiderService.class, DefaultDeliveryService.class,
-        DefaultDeliveryEstimator.class, DeliveryOrderListener.class, DeliveryConfiguration.class})
+        DefaultDeliveryEstimator.class, DeliveryOrderListener.class, DeliveryEventPublisher.class,
+        DeliveryConfiguration.class})
 class RiderLocationServiceDatabaseTest {
 
     private static final AccountId OPERATOR = new AccountId(UUID.fromString("4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01"));

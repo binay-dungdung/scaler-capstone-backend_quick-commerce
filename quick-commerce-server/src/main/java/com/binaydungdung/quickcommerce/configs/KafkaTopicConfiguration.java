@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.configs;
 
 import com.binaydungdung.quickcommerce.catalog.api.ProductChanged;
+import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatusChanged;
 import com.binaydungdung.quickcommerce.delivery.api.RiderLocationRecorded;
 import com.binaydungdung.quickcommerce.identity.api.registration.AccountRegistered;
 import com.binaydungdung.quickcommerce.inventory.api.InStockChanged;
@@ -36,6 +37,7 @@ public class KafkaTopicConfiguration {
                 topic(AccountRegistered.TOPIC, topics, EVENT_RETENTION),
                 topic(OrderStatusChanged.TOPIC, topics, EVENT_RETENTION),
                 topic(RefundCompleted.TOPIC, topics, EVENT_RETENTION),
+                topic(DeliveryStatusChanged.TOPIC, topics, EVENT_RETENTION),
                 topic(ProductChanged.TOPIC, topics, EVENT_RETENTION),
                 topic(InStockChanged.TOPIC, topics, EVENT_RETENTION),
                 topic(AuditRecorded.TOPIC, topics, EVENT_RETENTION),

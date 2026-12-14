@@ -3,6 +3,9 @@ package com.binaydungdung.quickcommerce.trackingserver.configs;
 import com.binaydungdung.quickcommerce.delivery.controllers.OrderDeliveryController;
 import com.binaydungdung.quickcommerce.delivery.controllers.RiderLocationController;
 import com.binaydungdung.quickcommerce.identity.api.account.Role;
+import com.binaydungdung.quickcommerce.liveupdates.controllers.OrderUpdatesController;
+import com.binaydungdung.quickcommerce.liveupdates.controllers.RiderUpdatesController;
+import com.binaydungdung.quickcommerce.liveupdates.controllers.StoreOrderUpdatesController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointRequest;
 import org.springframework.boot.actuate.autoconfigure.web.server.ManagementPortType;
@@ -47,9 +50,14 @@ public class SecurityConfiguration {
                         .requestMatchers(EndpointRequest.to(PrometheusScrapeEndpoint.class))
                         .access(prometheusScrapeAccess(environment))
                         .requestMatchers(EndpointRequest.toAnyEndpoint()).hasRole(Role.PLATFORM_ADMIN.name())
-                        // Riders send where they are; customers follow their own order
+                        // Riders send where they are and wait for orders; customers follow their own order
                         .requestMatchers(HttpMethod.POST, RiderLocationController.PATH).hasRole(Role.RIDER.name())
+                        .requestMatchers(HttpMethod.GET, RiderUpdatesController.PATH).hasRole(Role.RIDER.name())
                         .requestMatchers(HttpMethod.GET, OrderDeliveryController.PATH).hasRole(Role.CUSTOMER.name())
+                        .requestMatchers(HttpMethod.GET, OrderUpdatesController.PATH).hasRole(Role.CUSTOMER.name())
+                        // Store staff follow the orders of the stores they run
+                        .requestMatchers(HttpMethod.GET, StoreOrderUpdatesController.PATH)
+                        .hasAnyRole(Role.STORE_OPERATOR.name(), Role.PLATFORM_ADMIN.name())
                         // Everything else is served by another server
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))

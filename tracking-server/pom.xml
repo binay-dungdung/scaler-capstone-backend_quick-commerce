@@ -10,8 +10,8 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <!-- Live delivery tracking on its own: riders sending where they are, the location stream's consumer group and
-         customers following their order. -->
+    <!-- Live delivery tracking on its own: riders sending where they are, the location stream's consumer group,
+         customers following their order, and the live update streams for customers, riders and stores. -->
     <artifactId>tracking-server</artifactId>
     <packaging>jar</packaging>
 
@@ -34,6 +34,11 @@
         <dependency>
             <groupId>com.binaydungdung.quickcommerce</groupId>
             <artifactId>delivery</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.binaydungdung.quickcommerce</groupId>
+            <artifactId>live-updates</artifactId>
             <version>${project.version}</version>
         </dependency>
 

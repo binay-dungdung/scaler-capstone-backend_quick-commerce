@@ -108,6 +108,15 @@ groups:
           summary: "Refunds failed at the gateway"
           description: "A person has to look at them: GET /api/v1/admin/refunds lists the failed ones."
 
+      - alert: QuickCommerceLiveUpdatesRefused
+        expr: sum by (application, instance) (rate(live_streams_refused_total{reason=~"server-full|not-ready"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} is turning away live update streams"
+          description: "Apps fall back to asking every few seconds. server-full: raise LIVE_UPDATES_MAX_STREAMS or add instances; not-ready: the server cannot reach Kafka."
+
   - name: quick-commerce-business
     rules:
       - alert: QuickCommerceOrdersStuckConfirmed

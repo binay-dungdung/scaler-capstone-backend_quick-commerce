@@ -1,14 +1,15 @@
 # The tracking server: riders sending where they are, the rider-locations consumer group that keeps each rider's last
-# point, and customers following their order. It shares the database, Redis and Kafka with the main server; the main
-# server sets TRACKING_ENABLED=false so live tracking runs only here.
+# point, customers following their order, and the live update streams for customers, riders and store staff. It shares
+# the database, Redis and Kafka with the main server; the main server sets TRACKING_ENABLED=false so live tracking runs
+# only here.
 spring:
   application:
     name: tracking-server
   # No default in-memory user; access tokens are checked against the identity server's public keys
   autoconfigure:
     exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
-  # The main server's database; this server reads riders and deliveries and writes only riders' last points, with a
-  # small pool of its own
+  # The main server's database; this server reads riders, deliveries, orders and store operators and writes only
+  # riders' last points, with a small pool of its own
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/quick_commerce}
     username: ${DB_USERNAME:quick_commerce}
@@ -114,6 +115,13 @@ management:
   observations:
     enable:
       "[spring.security]": false
+
+# Live updates, as on the main server
+live-updates:
+  heartbeat-interval: PT15S
+  max-stream-duration: PT30M
+  max-streams: ${LIVE_UPDATES_MAX_STREAMS:5000}
+  max-streams-per-account: 5
 
 # Messaging: how long a rider's point waits for Kafka before it is written straight to the database
 messaging:

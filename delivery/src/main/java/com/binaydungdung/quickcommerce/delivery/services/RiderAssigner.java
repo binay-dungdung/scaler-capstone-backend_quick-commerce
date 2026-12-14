@@ -1,6 +1,7 @@
 package com.binaydungdung.quickcommerce.delivery.services;
 
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
+import com.binaydungdung.quickcommerce.delivery.events.DeliveryEventPublisher;
 import com.binaydungdung.quickcommerce.delivery.models.Delivery;
 import com.binaydungdung.quickcommerce.delivery.models.Rider;
 import com.binaydungdung.quickcommerce.delivery.repositories.DeliveryRepository;
@@ -41,14 +42,16 @@ public class RiderAssigner {
 
     private final DeliveryRepository deliveries;
     private final RiderRepository riders;
+    private final DeliveryEventPublisher deliveryEvents;
     private final TransactionTemplate transactions;
     private final Timer riderWait;
     private final Clock clock;
 
-    public RiderAssigner(DeliveryRepository deliveries, RiderRepository riders,
+    public RiderAssigner(DeliveryRepository deliveries, RiderRepository riders, DeliveryEventPublisher deliveryEvents,
                          PlatformTransactionManager transactionManager, MeterRegistry meters, Clock clock) {
         this.deliveries = deliveries;
         this.riders = riders;
+        this.deliveryEvents = deliveryEvents;
         this.transactions = new TransactionTemplate(transactionManager);
         this.riderWait = Timer.builder("delivery.rider.wait")
                 .description("Time a packed order waited until a rider was given it")
@@ -78,14 +81,20 @@ public class RiderAssigner {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void giveBackOrder(UUID riderId, UUID storeId) {
-        if (deliveries.unassign(riderId) == 1) {
+        Optional<Delivery> assigned = deliveries.lockAssignedToRider(riderId);
+        if (assigned.isPresent()) {
+            assigned.get().unassign();
+            deliveryEvents.deliveryChanged(assigned.get(), riderId);
             log.info("Rider {} left store {} before picking up their order; it waits for another rider", riderId,
                     storeId);
             assign(storeId);
         }
     }
 
-    /** The delivery is changed before the rider, because changing the rider clears the loaded entities. */
+    /**
+     * The delivery is changed, and its event published, before the rider, because changing the rider clears the loaded
+     * entities.
+     */
     private boolean assignOne(UUID storeId) {
         Optional<Delivery> waiting = deliveries.lockLongestWaiting(storeId);
         if (waiting.isEmpty()) {
@@ -99,6 +108,7 @@ public class RiderAssigner {
         UUID riderId = free.get().getAccountId();
         Instant now = clock.instant();
         delivery.assignTo(riderId, now);
+        deliveryEvents.deliveryChanged(delivery, null);
         riders.changeStatus(riderId, RiderStatus.AVAILABLE, RiderStatus.ON_DELIVERY, now);
         recordWaitAfterCommit(Duration.between(delivery.getPackedAt(), now));
         log.info("Order {} at store {} was given to rider {}", delivery.getOrderId(), storeId, riderId);

@@ -47,7 +47,7 @@ class AdminDeliveryControllerTest {
         when(storeOperators.runsStore(new StoreStaff(OPERATOR, false), STORE)).thenReturn(true);
         OrderId order = new OrderId(UUID.fromString("2b9d4c61-7e0a-4f3b-9c1d-8e5f6a7b0c12"));
         when(deliveryService.listActiveDeliveries(STORE)).thenReturn(List.of(new DeliveryDetails(order, STORE,
-                DeliveryStatus.WAITING_FOR_RIDER, null, Instant.parse("2026-12-09T04:30:00Z"), null, null, null)));
+                DeliveryStatus.WAITING_FOR_RIDER, null, Instant.parse("2026-12-09T04:30:00Z"), null, null, null, 0)));
 
         mockMvc.perform(get("/api/v1/admin/deliveries").principal(CALLER).param("storeId", STORE.value().toString()))
                 .andExpect(status().isOk())
@@ -55,7 +55,8 @@ class AdminDeliveryControllerTest {
                 .andExpect(jsonPath("$[0].orderId").value(order.value().toString()))
                 .andExpect(jsonPath("$[0].status").value("WAITING_FOR_RIDER"))
                 .andExpect(jsonPath("$[0].riderId").doesNotExist())
-                .andExpect(jsonPath("$[0].packedAt").value("2026-12-09T04:30:00Z"));
+                .andExpect(jsonPath("$[0].packedAt").value("2026-12-09T04:30:00Z"))
+                .andExpect(jsonPath("$[0].version").value(0));
     }
 
     @Test

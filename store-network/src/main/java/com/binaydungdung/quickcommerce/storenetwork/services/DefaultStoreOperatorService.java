@@ -9,6 +9,7 @@ import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
 import com.binaydungdung.quickcommerce.storenetwork.api.AssignOperatorFailure;
 import com.binaydungdung.quickcommerce.storenetwork.api.DarkStoreDetails;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreAccessService;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreOperatorDetails;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreOperatorService;
@@ -38,14 +39,17 @@ public class DefaultStoreOperatorService implements StoreOperatorService {
 
     private final StoreOperatorRepository operators;
     private final DarkStoreRepository darkStores;
+    private final StoreAccessService storeAccess;
     private final AccountService accountService;
     private final DomainEventPublisher events;
     private final Clock clock;
 
     public DefaultStoreOperatorService(StoreOperatorRepository operators, DarkStoreRepository darkStores,
-                                       AccountService accountService, DomainEventPublisher events, Clock clock) {
+                                       StoreAccessService storeAccess, AccountService accountService,
+                                       DomainEventPublisher events, Clock clock) {
         this.operators = operators;
         this.darkStores = darkStores;
+        this.storeAccess = storeAccess;
         this.accountService = accountService;
         this.events = events;
         this.clock = clock;
@@ -106,8 +110,7 @@ public class DefaultStoreOperatorService implements StoreOperatorService {
 
     @Override
     public boolean runsStore(StoreStaff staff, StoreId storeId) {
-        return staff.platformAdmin()
-                || operators.existsByStoreIdAndAccountId(storeId.value(), staff.accountId().value());
+        return storeAccess.runsStore(staff, storeId);
     }
 
     private static StoreOperatorDetails details(StoreOperator operator) {

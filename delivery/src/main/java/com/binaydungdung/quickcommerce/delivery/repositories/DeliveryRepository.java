@@ -60,15 +60,13 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID> {
     List<Delivery> findActiveByStoreId(@Param("storeId") UUID storeId);
 
     /**
-     * Gives the rider's order back to the store when they have not picked it up yet; returns 1 when there was one.
-     * One they picked up stays theirs: they have it in hand.
+     * The order given to the rider that they have not picked up yet, locked. One they picked up is not found: they
+     * have it in hand, so it stays theirs.
      */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
-            update Delivery d
-            set d.status = com.binaydungdung.quickcommerce.delivery.api.DeliveryStatus.WAITING_FOR_RIDER,
-                d.riderId = null, d.assignedAt = null
+            select d from Delivery d
             where d.riderId = :riderId
               and d.status = com.binaydungdung.quickcommerce.delivery.api.DeliveryStatus.ASSIGNED""")
-    int unassign(@Param("riderId") UUID riderId);
+    Optional<Delivery> lockAssignedToRider(@Param("riderId") UUID riderId);
 }

@@ -4,11 +4,13 @@ import com.binaydungdung.quickcommerce.delivery.TestDelivery;
 import com.binaydungdung.quickcommerce.delivery.api.AddRiderFailure;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryService;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatus;
+import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatusChanged;
 import com.binaydungdung.quickcommerce.delivery.api.EndShiftFailure;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDetails;
 import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
 import com.binaydungdung.quickcommerce.delivery.configs.DeliveryConfiguration;
+import com.binaydungdung.quickcommerce.delivery.events.DeliveryEventPublisher;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountDeletionBlocker;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountService;
@@ -19,6 +21,7 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.shared.audit.AuditActor;
 import com.binaydungdung.quickcommerce.shared.audit.AuditRecorded;
 import com.binaydungdung.quickcommerce.shared.audit.AuditTarget;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEvent;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
@@ -69,7 +72,7 @@ import static org.mockito.Mockito.when;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({DefaultRiderService.class, DefaultDeliveryService.class, DefaultDeliveryEstimator.class,
         RiderRoleListener.class, RiderAccountDeletionListener.class, DeliveryOrderListener.class,
-        DeliveryConfiguration.class})
+        DeliveryEventPublisher.class, DeliveryConfiguration.class})
 class RiderServiceDatabaseTest {
 
     private static final AccountId OPERATOR = new AccountId(UUID.fromString("4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01"));
@@ -249,7 +252,18 @@ class RiderServiceDatabaseTest {
             assertThat(delivery.status()).isEqualTo(DeliveryStatus.WAITING_FOR_RIDER);
             assertThat(delivery.riderId()).isNull();
             assertThat(delivery.assignedAt()).isNull();
+            assertThat(delivery.version()).isEqualTo(2);
         });
+        ArgumentCaptor<DomainEvent> published = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(events, atLeastOnce()).publish(published.capture());
+        assertThat(published.getAllValues()).filteredOn(DeliveryStatusChanged.class::isInstance)
+                .map(DeliveryStatusChanged.class::cast).last().satisfies(event -> {
+                    assertThat(event.orderId()).isEqualTo(order.value());
+                    assertThat(event.status()).isEqualTo(DeliveryStatus.WAITING_FOR_RIDER);
+                    assertThat(event.riderId()).isNull();
+                    assertThat(event.previousRiderId()).isEqualTo(binay.value());
+                    assertThat(event.version()).isEqualTo(2);
+                });
     }
 
     @Test

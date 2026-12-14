@@ -47,7 +47,7 @@ class OrderDeliveryControllerTest {
     void trackDeliveryShouldShowRiderLocationButNotIdentity() throws Exception {
         DeliveryDetails delivery = new DeliveryDetails(ORDER, STORE, DeliveryStatus.PICKED_UP, RIDER,
                 Instant.parse("2026-12-09T04:30:00Z"), Instant.parse("2026-12-09T04:31:00Z"),
-                Instant.parse("2026-12-09T04:36:00Z"), null);
+                Instant.parse("2026-12-09T04:36:00Z"), null, 2);
         when(trackingService.trackDelivery(BINAY, ORDER)).thenReturn(Optional.of(new DeliveryTracking(delivery,
                 new GeoPoint(12.95, 77.63), Instant.parse("2026-12-09T04:40:00Z"))));
 

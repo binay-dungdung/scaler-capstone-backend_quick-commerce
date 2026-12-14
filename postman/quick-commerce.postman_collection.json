@@ -10401,6 +10401,139 @@
           ]
         },
         {
+          "id": "984f8b59-bd33-5a8b-8b3f-ceab92763a01",
+          "name": "Live updates",
+          "description": "Server-Sent Events streams. Postman shows each event as it arrives; the stream stays open until the server ends it (about 30 minutes, earlier when the access token runs out) or you cancel. Every refusal is problem+json: 429 `TOO_MANY_STREAMS`, 503 `LIVE_UPDATES_NOT_READY` / `LIVE_UPDATES_FULL` with Retry-After. Send the last `id:` seen as `Last-Event-ID` when reconnecting.",
+          "item": [
+            {
+              "id": "db0791ca-bc7a-584a-b320-523088049499",
+              "name": "Follow my order",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "text/event-stream"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/orders/:orderId/updates",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "orders",
+                    ":orderId",
+                    "updates"
+                  ],
+                  "variable": [
+                    {
+                      "key": "orderId",
+                      "value": "{{orderId}}"
+                    }
+                  ]
+                },
+                "description": "Events `order`, `delivery`, `rider-location` and `end`. The first `order` event is the order as it is now. 404 `ORDER_NOT_FOUND`; 204 when `Last-Event-ID` is the final position of a finished order.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{customerToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "id": "8fc7e1a8-fb6c-5788-ab7f-8312c377612d",
+              "name": "Follow my deliveries",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "text/event-stream"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/riders/me/updates",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "riders",
+                    "me",
+                    "updates"
+                  ]
+                },
+                "description": "Event `current-delivery`: the rider's current delivery, or `{\"delivery\": null}` when there is none. The first event is the current one.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{riderToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "id": "cfef0694-c1e8-56c4-ace2-c1c945e65a71",
+              "name": "Follow a store's orders",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "text/event-stream"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/admin/orders/updates?storeId={{storeId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "orders",
+                    "updates"
+                  ],
+                  "query": [
+                    {
+                      "key": "storeId",
+                      "value": "{{storeId}}"
+                    }
+                  ]
+                },
+                "description": "Events `order` and `delivery` for every order of the store, with no starting snapshot: open the stream, then load the lists, and keep the newer copy by `changes` (orders) or `version` (deliveries). 403 `STORE_NOT_RUN_BY_CALLER`.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{operatorToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
           "id": "7daead6d-d4f3-51b4-b0bc-7cdbaaed250b",
           "name": "Messaging",
           "description": "Kafka messages a consumer gave up on, and replaying them.",

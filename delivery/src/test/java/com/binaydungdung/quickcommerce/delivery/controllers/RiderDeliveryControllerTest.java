@@ -133,6 +133,6 @@ class RiderDeliveryControllerTest {
 
     private static DeliveryDetails delivery(DeliveryStatus status, Instant pickedUpAt) {
         return new DeliveryDetails(ORDER, STORE, status, BINAY, Instant.parse("2026-12-09T04:30:00Z"), ASSIGNED_AT,
-                pickedUpAt, status == DeliveryStatus.DELIVERED ? Instant.parse("2026-12-09T04:50:00Z") : null);
+                pickedUpAt, status == DeliveryStatus.DELIVERED ? Instant.parse("2026-12-09T04:50:00Z") : null, 2);
     }
 }

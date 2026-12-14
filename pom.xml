@@ -37,6 +37,7 @@
         <module>ordering</module>
         <module>payment</module>
         <module>delivery</module>
+        <module>live-updates</module>
         <module>search</module>
         <module>audit</module>
         <module>search-server</module>

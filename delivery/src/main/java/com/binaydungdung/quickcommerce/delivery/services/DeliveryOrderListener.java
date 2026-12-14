@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.delivery.services;
 
+import com.binaydungdung.quickcommerce.delivery.events.DeliveryEventPublisher;
 import com.binaydungdung.quickcommerce.delivery.repositories.DeliveryRepository;
 import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
@@ -25,13 +26,15 @@ public class DeliveryOrderListener implements OrderStatusListener {
 
     private final DeliveryRepository deliveries;
     private final RiderAssigner riderAssigner;
+    private final DeliveryEventPublisher deliveryEvents;
     private final OrderService orders;
     private final Clock clock;
 
-    public DeliveryOrderListener(DeliveryRepository deliveries, RiderAssigner riderAssigner, OrderService orders,
-                                 Clock clock) {
+    public DeliveryOrderListener(DeliveryRepository deliveries, RiderAssigner riderAssigner,
+                                 DeliveryEventPublisher deliveryEvents, OrderService orders, Clock clock) {
         this.deliveries = deliveries;
         this.riderAssigner = riderAssigner;
+        this.deliveryEvents = deliveryEvents;
         this.orders = orders;
         this.clock = clock;
     }
@@ -47,6 +50,7 @@ public class DeliveryOrderListener implements OrderStatusListener {
         if (deliveries.insertIfAbsent(order.id().value(), order.storeId().value(), customerId, clock.instant()) == 1) {
             log.info("Order {} is packed and waits for a rider at store {}", order.id().value(),
                     order.storeId().value());
+            deliveryEvents.deliveryChanged(deliveries.findById(order.id().value()).orElseThrow(), null);
             riderAssigner.assign(order.storeId().value());
         }
     }

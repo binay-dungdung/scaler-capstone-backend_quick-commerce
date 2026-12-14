@@ -5,6 +5,7 @@ import com.binaydungdung.quickcommerce.delivery.api.DeliveryChangeFailure;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryDetails;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryService;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatus;
+import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatusChanged;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryTracking;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryTrackingService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDelivery;
@@ -13,6 +14,7 @@ import com.binaydungdung.quickcommerce.delivery.api.RiderService;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
 import com.binaydungdung.quickcommerce.delivery.api.ServingStoreEstimate;
 import com.binaydungdung.quickcommerce.delivery.configs.DeliveryConfiguration;
+import com.binaydungdung.quickcommerce.delivery.events.DeliveryEventPublisher;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountId;
 import com.binaydungdung.quickcommerce.identity.api.account.AccountService;
 import com.binaydungdung.quickcommerce.messaging.api.DirectEventPublisher;
@@ -23,6 +25,7 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderService;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
+import com.binaydungdung.quickcommerce.shared.domain.events.DomainEvent;
 import com.binaydungdung.quickcommerce.shared.domain.events.DomainEventPublisher;
 import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
@@ -38,6 +41,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -69,7 +73,9 @@ import static com.binaydungdung.quickcommerce.delivery.services.RiderServiceData
 import static com.binaydungdung.quickcommerce.delivery.services.RiderServiceDatabaseTest.success;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -84,7 +90,7 @@ import static org.mockito.Mockito.when;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({DefaultRiderService.class, DefaultDeliveryService.class, DefaultDeliveryEstimator.class,
         DefaultDeliveryTrackingService.class, DefaultRiderLocationService.class, RiderRoleListener.class,
-        DeliveryOrderListener.class, DeliveryConfiguration.class})
+        DeliveryOrderListener.class, DeliveryEventPublisher.class, DeliveryConfiguration.class})
 class DeliveryServiceDatabaseTest {
 
     private static final AccountId OPERATOR = new AccountId(UUID.fromString("4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01"));
@@ -159,7 +165,7 @@ class DeliveryServiceDatabaseTest {
 
         RiderDelivery current = service.findCurrentDelivery(earlier).orElseThrow();
         assertThat(current.delivery()).isEqualTo(new DeliveryDetails(order, store, DeliveryStatus.ASSIGNED, earlier,
-                TestDelivery.NOW, TestDelivery.NOW, null, null));
+                TestDelivery.NOW, TestDelivery.NOW, null, null, 1));
         assertThat(current.order().id()).isEqualTo(order);
         assertThat(riders.findRider(earlier).orElseThrow().status()).isEqualTo(RiderStatus.ON_DELIVERY);
         assertThat(riders.findRider(later).orElseThrow().status()).isEqualTo(RiderStatus.AVAILABLE);
@@ -173,7 +179,7 @@ class DeliveryServiceDatabaseTest {
         OrderId order = pack();
 
         assertThat(service.listActiveDeliveries(store)).containsExactly(new DeliveryDetails(order, store,
-                DeliveryStatus.WAITING_FOR_RIDER, null, TestDelivery.NOW, null, null, null));
+                DeliveryStatus.WAITING_FOR_RIDER, null, TestDelivery.NOW, null, null, null, 0));
         assertThat(service.findCurrentDelivery(offDuty)).isEmpty();
     }
 
@@ -200,6 +206,53 @@ class DeliveryServiceDatabaseTest {
         assertThat(next.assignedAt()).isEqualTo(clock.instant());
         assertThat(riders.findRider(rider).orElseThrow().status()).isEqualTo(RiderStatus.ON_DELIVERY);
         assertThat(service.listActiveDeliveries(store)).extracting(DeliveryDetails::orderId).containsExactly(second);
+    }
+
+    @Test
+    void deliveryChangesShouldPublishEachWithNextVersion() {
+        AccountId rider = riderOnShift();
+        OrderId order = pack();
+        success(service.pickUp(rider, order));
+        success(service.deliver(rider, order));
+
+        ArgumentCaptor<DomainEvent> published = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(events, atLeastOnce()).publish(published.capture());
+        List<DeliveryStatusChanged> changes = published.getAllValues().stream()
+                .filter(DeliveryStatusChanged.class::isInstance)
+                .map(DeliveryStatusChanged.class::cast)
+                .toList();
+        assertThat(changes).extracting(DeliveryStatusChanged::status, DeliveryStatusChanged::version,
+                        DeliveryStatusChanged::riderId)
+                .containsExactly(tuple(DeliveryStatus.WAITING_FOR_RIDER, 0L, null),
+                        tuple(DeliveryStatus.ASSIGNED, 1L, rider.value()),
+                        tuple(DeliveryStatus.PICKED_UP, 2L, rider.value()),
+                        tuple(DeliveryStatus.DELIVERED, 3L, rider.value()));
+        assertThat(changes).allSatisfy(change -> {
+            assertThat(change.orderId()).isEqualTo(order.value());
+            assertThat(change.storeId()).isEqualTo(store.value());
+            assertThat(change.customerId()).isEqualTo(binay.value());
+            assertThat(change.previousRiderId()).isNull();
+            assertThat(change.topic()).isEqualTo(DeliveryStatusChanged.TOPIC);
+            assertThat(change.key()).isEqualTo(order.value().toString());
+        });
+    }
+
+    @Test
+    void findRiderDeliveryShouldReturnOrderUntilDelivered() {
+        AccountId rider = riderOnShift();
+        assertThat(tracking.findRiderDelivery(rider)).isEmpty();
+
+        OrderId order = pack();
+        assertThat(tracking.findRiderDelivery(rider)).hasValueSatisfying(delivery -> {
+            assertThat(delivery.orderId()).isEqualTo(order);
+            assertThat(delivery.status()).isEqualTo(DeliveryStatus.ASSIGNED);
+            assertThat(delivery.version()).isEqualTo(1);
+        });
+        success(service.pickUp(rider, order));
+        assertThat(tracking.findRiderDelivery(rider)).hasValueSatisfying(delivery ->
+                assertThat(delivery.status()).isEqualTo(DeliveryStatus.PICKED_UP));
+        success(service.deliver(rider, order));
+        assertThat(tracking.findRiderDelivery(rider)).isEmpty();
     }
 
     @Test

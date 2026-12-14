@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.delivery.services;
 
+import com.binaydungdung.quickcommerce.delivery.api.DeliveryDetails;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatus;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryTracking;
 import com.binaydungdung.quickcommerce.delivery.api.DeliveryTrackingService;
@@ -35,6 +36,11 @@ public class DefaultDeliveryTrackingService implements DeliveryTrackingService {
     @Override
     public Optional<DeliveryTracking> trackDelivery(AccountId customerId, OrderId orderId) {
         return deliveries.findByOrderIdAndCustomerId(orderId.value(), customerId.value()).map(this::tracking);
+    }
+
+    @Override
+    public Optional<DeliveryDetails> findRiderDelivery(AccountId riderId) {
+        return deliveries.findActiveByRiderId(riderId.value()).map(DefaultDeliveryService::details);
     }
 
     private DeliveryTracking tracking(Delivery delivery) {

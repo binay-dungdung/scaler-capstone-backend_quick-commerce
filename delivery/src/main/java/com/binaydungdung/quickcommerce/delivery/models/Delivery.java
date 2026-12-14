@@ -16,7 +16,8 @@ import java.util.UUID;
 
 /**
  * The delivery of one packed order, keyed by the order id. Rows are added by DeliveryRepository's insert, which does
- * nothing for an order that has one; the service changes a delivery only while it holds the row's lock.
+ * nothing for an order that has one; the service changes a delivery only while it holds the row's lock. version goes
+ * up by one with every change, so readers of the delivery's events can drop one older than what they have.
  */
 @Entity
 @Table(schema = "delivery", name = "deliveries")
@@ -53,23 +54,38 @@ public class Delivery {
     @Column(name = "delivered_at")
     private Instant deliveredAt;
 
+    @Column(nullable = false)
+    private long version;
+
     public void assignTo(UUID rider, Instant now) {
         require(DeliveryStatus.WAITING_FOR_RIDER);
         status = DeliveryStatus.ASSIGNED;
         riderId = rider;
         assignedAt = now;
+        version++;
+    }
+
+    /** The rider gave the order back before picking it up; it waits for another rider. */
+    public void unassign() {
+        require(DeliveryStatus.ASSIGNED);
+        status = DeliveryStatus.WAITING_FOR_RIDER;
+        riderId = null;
+        assignedAt = null;
+        version++;
     }
 
     public void pickUp(Instant now) {
         require(DeliveryStatus.ASSIGNED);
         status = DeliveryStatus.PICKED_UP;
         pickedUpAt = now;
+        version++;
     }
 
     public void deliver(Instant now) {
         require(DeliveryStatus.PICKED_UP);
         status = DeliveryStatus.DELIVERED;
         deliveredAt = now;
+        version++;
     }
 
     private void require(DeliveryStatus expected) {

@@ -7,6 +7,7 @@ import com.binaydungdung.quickcommerce.delivery.api.DeliveryStatus;
 import com.binaydungdung.quickcommerce.delivery.api.RiderDelivery;
 import com.binaydungdung.quickcommerce.delivery.api.RiderStatus;
 import com.binaydungdung.quickcommerce.delivery.api.ServingStoreEstimate;
+import com.binaydungdung.quickcommerce.delivery.events.DeliveryEventPublisher;
 import com.binaydungdung.quickcommerce.delivery.models.Delivery;
 import com.binaydungdung.quickcommerce.delivery.repositories.DeliveryRepository;
 import com.binaydungdung.quickcommerce.delivery.repositories.RiderRepository;
@@ -49,17 +50,19 @@ public class DefaultDeliveryService implements DeliveryService {
     private final DeliveryRepository deliveries;
     private final RiderRepository riders;
     private final RiderAssigner riderAssigner;
+    private final DeliveryEventPublisher deliveryEvents;
     private final OrderService orders;
     private final StoreNetworkService stores;
     private final DeliveryEstimator estimator;
     private final Clock clock;
 
     public DefaultDeliveryService(DeliveryRepository deliveries, RiderRepository riders, RiderAssigner riderAssigner,
-                                  OrderService orders, StoreNetworkService stores, DeliveryEstimator estimator,
-                                  Clock clock) {
+                                  DeliveryEventPublisher deliveryEvents, OrderService orders,
+                                  StoreNetworkService stores, DeliveryEstimator estimator, Clock clock) {
         this.deliveries = deliveries;
         this.riders = riders;
         this.riderAssigner = riderAssigner;
+        this.deliveryEvents = deliveryEvents;
         this.orders = orders;
         this.stores = stores;
         this.estimator = estimator;
@@ -87,6 +90,7 @@ public class DefaultDeliveryService implements DeliveryService {
         moveOrder(orderId, OrderStatus.OUT_FOR_DELIVERY, riderId);
         Delivery current = deliveries.lockById(orderId.value()).orElseThrow();
         current.pickUp(clock.instant());
+        deliveryEvents.deliveryChanged(current, null);
         log.info("Rider {} picked up order {}", riderId.value(), orderId.value());
         return Result.success(details(current));
     }
@@ -107,6 +111,7 @@ public class DefaultDeliveryService implements DeliveryService {
         Instant now = clock.instant();
         Delivery current = deliveries.lockById(orderId.value()).orElseThrow();
         current.deliver(now);
+        deliveryEvents.deliveryChanged(current, null);
         DeliveryDetails delivered = details(current);
         log.info("Rider {} delivered order {}", riderId.value(), orderId.value());
         if (riders.changeStatus(riderId.value(), RiderStatus.ON_DELIVERY, RiderStatus.AVAILABLE, now) == 1) {
@@ -151,6 +156,7 @@ public class DefaultDeliveryService implements DeliveryService {
     static DeliveryDetails details(Delivery delivery) {
         return new DeliveryDetails(new OrderId(delivery.getOrderId()), new StoreId(delivery.getStoreId()),
                 delivery.getStatus(), delivery.getRiderId() == null ? null : new AccountId(delivery.getRiderId()),
-                delivery.getPackedAt(), delivery.getAssignedAt(), delivery.getPickedUpAt(), delivery.getDeliveredAt());
+                delivery.getPackedAt(), delivery.getAssignedAt(), delivery.getPickedUpAt(), delivery.getDeliveredAt(),
+                delivery.getVersion());
     }
 }

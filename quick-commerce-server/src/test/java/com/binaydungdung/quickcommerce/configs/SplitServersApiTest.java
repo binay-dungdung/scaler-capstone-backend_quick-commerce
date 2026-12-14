@@ -5,6 +5,11 @@ import com.binaydungdung.quickcommerce.delivery.controllers.RiderController;
 import com.binaydungdung.quickcommerce.delivery.controllers.RiderLocationController;
 import com.binaydungdung.quickcommerce.delivery.events.RiderLocationConsumer;
 import com.binaydungdung.quickcommerce.delivery.services.RiderAssigner;
+import com.binaydungdung.quickcommerce.liveupdates.controllers.OrderUpdatesController;
+import com.binaydungdung.quickcommerce.liveupdates.controllers.RiderUpdatesController;
+import com.binaydungdung.quickcommerce.liveupdates.controllers.StoreOrderUpdatesController;
+import com.binaydungdung.quickcommerce.liveupdates.events.LiveUpdatesConsumer;
+import com.binaydungdung.quickcommerce.liveupdates.services.LiveStreams;
 import com.binaydungdung.quickcommerce.messaging.services.OutboxRelay;
 import com.binaydungdung.quickcommerce.search.configs.SearchConfiguration;
 import com.binaydungdung.quickcommerce.search.controllers.ProductSearchController;
@@ -27,8 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * The main server as it runs next to the search and tracking servers: SEARCH_ENABLED and TRACKING_ENABLED are false,
- * so search and live tracking are left to those servers, and everything else stays, including the outbox relay that
- * feeds them and the parts of deliveries that change orders.
+ * so search and live tracking, the live update streams with it, are left to those servers, and everything else stays,
+ * including the outbox relay that feeds them and the parts of deliveries that change orders.
  */
 @TestPropertySource(properties = {"search.enabled=false", "delivery.tracking.enabled=false"})
 class SplitServersApiTest extends ServerTestBase {
@@ -46,6 +51,11 @@ class SplitServersApiTest extends ServerTestBase {
         assertThat(context.getBeansOfType(RiderLocationController.class)).isEmpty();
         assertThat(context.getBeansOfType(OrderDeliveryController.class)).isEmpty();
         assertThat(context.getBeansOfType(RiderLocationConsumer.class)).isEmpty();
+        assertThat(context.getBeansOfType(LiveStreams.class)).isEmpty();
+        assertThat(context.getBeansOfType(LiveUpdatesConsumer.class)).isEmpty();
+        assertThat(context.getBeansOfType(OrderUpdatesController.class)).isEmpty();
+        assertThat(context.getBeansOfType(RiderUpdatesController.class)).isEmpty();
+        assertThat(context.getBeansOfType(StoreOrderUpdatesController.class)).isEmpty();
     }
 
     @Test
@@ -64,6 +74,14 @@ class SplitServersApiTest extends ServerTestBase {
                 .andExpect(status().isNotFound());
         mockMvc.perform(get(OrderDeliveryController.PATH, UUID.randomUUID())
                         .with(user(UUID.randomUUID().toString()).roles("CUSTOMER")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(OrderUpdatesController.PATH, UUID.randomUUID())
+                        .with(user(UUID.randomUUID().toString()).roles("CUSTOMER")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(RiderUpdatesController.PATH).with(user(UUID.randomUUID().toString()).roles("RIDER")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(StoreOrderUpdatesController.PATH).param("storeId", UUID.randomUUID().toString())
+                        .with(PLATFORM_ADMIN))
                 .andExpect(status().isNotFound());
     }
 }

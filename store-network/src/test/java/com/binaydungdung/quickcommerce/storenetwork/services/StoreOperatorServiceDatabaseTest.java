@@ -81,7 +81,8 @@ class StoreOperatorServiceDatabaseTest {
     void setUp() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         DefaultStoreNetworkService stores = new DefaultStoreNetworkService(darkStores, events, clock);
-        service = new DefaultStoreOperatorService(operators, darkStores, accountService, events, clock);
+        service = new DefaultStoreOperatorService(operators, darkStores,
+                new DefaultStoreAccessService(operators), accountService, events, clock);
         roleListener = new StoreOperatorRoleListener(operators);
         koramangala = add(stores, "Koramangala", KORAMANGALA).id();
         indiranagar = add(stores, "Indiranagar", INDIRANAGAR).id();
