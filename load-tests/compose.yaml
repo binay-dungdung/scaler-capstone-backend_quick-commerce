@@ -77,7 +77,7 @@ services:
 
   # The product search cluster; one node, so the app must run with SEARCH_INDEX_REPLICAS=0
   elasticsearch:
-    image: elasticsearch:8.18.8
+    image: elasticsearch:9.5.7
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
