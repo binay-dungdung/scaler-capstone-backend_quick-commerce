@@ -62,7 +62,7 @@ services:
 
   # Only holds copies the app can rebuild (session status, rate limits), so no volume
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     restart: unless-stopped
     networks: [backend]
     healthcheck:
