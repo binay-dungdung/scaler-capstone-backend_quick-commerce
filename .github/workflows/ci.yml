@@ -2,9 +2,13 @@
 #   1. build:       compiles every module and runs all tests (mvn -B clean verify), once
 #   2. system-test: builds the images from those jars, starts the whole stack with compose.yaml (one app, then the
 #                   three servers) and runs the Postman walkthroughs against it through nginx
-#   3. images:      builds each server image for amd64 and arm64; on main and on version tags it also pushes them to
-#                   GitHub Container Registry with an SBOM and build provenance
-# Images are only pushed from jars that passed both the tests and the walkthroughs.
+#      deploy-test: the production setup of deploy/ on the runner (deploy/test/run.sh, both layouts): Caddy on
+#                   HTTPS, the walkthroughs through it, a rolling deploy with no failed request, a base backup, the
+#                   restore drill and a point-in-time restore
+#   3. images:      builds each server image and the Postgres image of deploy/postgres for amd64 and arm64; on main
+#                   and on version tags it also pushes them to GitHub Container Registry with an SBOM and build
+#                   provenance
+# Images are only pushed from jars that passed the tests, the walkthroughs and the production test.
 #
 # Third-party actions are pinned to a full commit SHA (the version is in the comment), because a tag can be moved to
 # other code; Dependabot (.github/dependabot.yml) proposes the updates.
@@ -133,9 +137,47 @@ jobs:
         if: ${{ always() }}
         run: docker compose down -v
 
+  deploy-test:
+    name: Production setup on Docker (${{ matrix.layout }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [one-app, split]
+    env:
+      TEST_WORK: ${{ github.workspace }}/.deploy-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-jars
+
+      # Elasticsearch's production checks: memory map areas (Docker on the runner already allows 65535 open files)
+      - name: Prepare the host
+        run: sudo sysctl -w vm.max_map_count=262144
+
+      # Builds the server and Postgres images, then runs everything in deploy/test/run.sh's header
+      - name: Run the production setup end to end
+        run: deploy/test/run.sh ${{ matrix.layout }}
+
+      - name: Keep the logs and newman reports
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-test-${{ matrix.layout }}
+          path: |
+            .deploy-test/compose-logs.txt
+            postman/results/
+          retention-days: 7
+
   images:
     name: Image ${{ matrix.server }}
-    needs: system-test
+    needs: [system-test, deploy-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -207,3 +249,56 @@ jobs:
           sbom: true
           cache-from: type=gha,scope=${{ matrix.server }}
           cache-to: type=gha,scope=${{ matrix.server }},mode=max
+
+  # The Postgres image with WAL-G for deploy/compose.yaml; the Dockerfile checks the WAL-G download's checksum
+  postgres-image:
+    name: Image quick-commerce-postgres
+    needs: [system-test, deploy-test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUSH: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/quick-commerce-postgres
+          tags: |
+            type=sha,format=long
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - if: ${{ env.PUSH == 'true' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy/postgres
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=quick-commerce-postgres
+          cache-to: type=gha,scope=quick-commerce-postgres,mode=max

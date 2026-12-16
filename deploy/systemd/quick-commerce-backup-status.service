@@ -1,0 +1,10 @@
+# Writes the backup metrics node-exporter serves to Prometheus (deploy/scripts/backup.sh status)
+[Unit]
+Description=Quick Commerce backup status
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=@DEPLOY_DIR@/scripts/backup.sh status
+TimeoutStartSec=2m

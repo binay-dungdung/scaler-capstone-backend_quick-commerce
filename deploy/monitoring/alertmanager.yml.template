@@ -1,0 +1,31 @@
+# Alert emails, through the app's SMTP server. The __NAME__ values come from deploy/.env when the container starts
+# (see the alertmanager service in deploy/compose.yaml); the password is the mail-password secret.
+global:
+  smtp_smarthost: __ALERT_SMTP_HOST__
+  smtp_from: __ALERT_EMAIL_FROM__
+  smtp_auth_username: __ALERT_SMTP_USERNAME__
+  smtp_auth_password_file: /run/secrets/mail-password
+  smtp_require_tls: __ALERT_SMTP_TLS__
+
+route:
+  receiver: on-call
+  group_by: ["alertname"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: on-call
+      repeat_interval: 1h
+
+receivers:
+  - name: on-call
+    email_configs:
+      - to: __ALERT_EMAIL_TO__
+        send_resolved: true
+
+# A critical alert hides the warnings of the same name while it fires
+inhibit_rules:
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="warning"']
+    equal: ["alertname"]

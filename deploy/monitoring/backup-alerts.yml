@@ -1,0 +1,75 @@
+# Production alerts on top of observability/prometheus/alerts.yml: backups, the restore drill, the host's disk and
+# servers that are not running at all. The backup numbers come from deploy/scripts/backup.sh (status every five
+# minutes, base backup nightly, restore drill weekly) through node-exporter's textfile collector.
+groups:
+  - name: quick-commerce-backups
+    rules:
+      - alert: QuickCommerceBackupTooOld
+        expr: time() - quick_commerce_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No base backup has finished for {{ $value | humanizeDuration }}"
+          description: "The nightly backup missed a run. Check journalctl -u quick-commerce-backup and run deploy/scripts/backup.sh base by hand."
+
+      - alert: QuickCommerceWalArchivingFailing
+        expr: |
+          quick_commerce_wal_archive_last_failure_timestamp_seconds > quick_commerce_wal_archive_last_success_timestamp_seconds
+            or quick_commerce_wal_archive_pending_segments > 10
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Postgres cannot archive its WAL"
+          description: "Committed changes are not reaching the backup storage, and pg_wal grows until the disk is full. Check docker compose logs postgres for wal-push errors (storage keys, bucket, network)."
+
+      - alert: QuickCommerceBackupStatusMissing
+        expr: |
+          time() - quick_commerce_backup_status_timestamp_seconds > 15 * 60
+            or absent(quick_commerce_backup_status_timestamp_seconds)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The backup status has not been updated for 15 minutes"
+          description: "The quick-commerce-backup-status timer is not running, so the backup alerts above are blind. Check systemctl list-timers."
+
+      - alert: QuickCommerceRestoreDrillTooOld
+        expr: time() - quick_commerce_restore_drill_last_success_timestamp_seconds > 8 * 24 * 3600
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "No restore drill has passed for over a week"
+          description: "A backup that has not been restored is not known to work. Check journalctl -u quick-commerce-restore-drill."
+
+      - alert: QuickCommerceRestoreDrillFailed
+        expr: quick_commerce_restore_drill_success == 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "The last restore drill failed"
+          description: "The newest backup could not be restored and checked. Read the drill's log (journalctl -u quick-commerce-restore-drill) before anything else."
+
+  - name: quick-commerce-host
+    rules:
+      - alert: QuickCommerceDiskFilling
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay"}
+            / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay"} < 0.15
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Less than 15% of the server's disk is free"
+          description: "Postgres stops when the disk is full. Look at docker system df and the size of pg_wal (WAL archiving failing keeps WAL)."
+
+      - alert: QuickCommerceServerMissing
+        expr: absent(up{job="quick-commerce-server"} == 1)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No main server container is running"
+          description: "Prometheus finds no healthy quick-commerce-server. Check docker compose ps and the server's logs."

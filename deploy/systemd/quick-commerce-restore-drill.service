@@ -1,0 +1,13 @@
+# Restores the newest backup into a throwaway database and checks it (deploy/scripts/restore-drill.sh)
+[Unit]
+Description=Quick Commerce restore drill
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=@DEPLOY_DIR@/scripts/restore-drill.sh
+TimeoutStartSec=6h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

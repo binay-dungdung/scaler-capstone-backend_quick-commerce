@@ -1,0 +1,13 @@
+# Prometheus only: in production the logs stay in Docker's capped log files (docker compose logs), so the log panels
+# of the overview dashboard stay empty until a log store is added (docs/deployment.md, "Logs").
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 15s

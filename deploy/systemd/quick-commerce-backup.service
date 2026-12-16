@@ -1,0 +1,15 @@
+# The nightly base backup, with retention and status (deploy/scripts/backup.sh base). Installed by
+# deploy/scripts/install-timers.sh; the timer starts it.
+[Unit]
+Description=Quick Commerce base backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=@DEPLOY_DIR@/scripts/backup.sh base
+# A big database can take a while; this is far above the expected minutes
+TimeoutStartSec=4h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

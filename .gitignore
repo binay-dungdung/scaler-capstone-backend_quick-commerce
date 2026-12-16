@@ -42,3 +42,7 @@ build/
 *.key
 ### App logs ###
 logs/
+### Production settings and state on the server (deploy/) ###
+deploy/.env
+deploy/.deploy-history
+deploy/.caddy-root.crt

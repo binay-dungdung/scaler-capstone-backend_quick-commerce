@@ -1,0 +1,26 @@
+# Three servers: product search to the search server, riders' locations and order tracking to the tracking server,
+# everything else to the main server (started with SEARCH_ENABLED=false and TRACKING_ENABLED=false). The same paths as
+# proxy/split.conf; DeploySetupTest fails the build if the two differ. Live update streams pass through unbuffered:
+# Caddy flushes text/event-stream responses at once, and has no read timeout on them.
+
+# Search server: ProductSearchController and AdminSearchController
+@search path /api/v1/products/search /api/v1/products/suggest /api/v1/admin/search/*
+handle @search {
+	import upstream search-server 8090
+}
+
+# Tracking server: RiderLocationController, OrderDeliveryController and the live update streams
+@tracking path /api/v1/riders/me/location /api/v1/riders/me/updates /api/v1/admin/orders/updates
+handle @tracking {
+	import upstream tracking-server 8092
+}
+
+@orderTracking path_regexp ^/api/v1/orders/[^/]+/(delivery|updates)$
+handle @orderTracking {
+	import upstream tracking-server 8092
+}
+
+# Main server: everything else
+handle {
+	import upstream quick-commerce-server 8080
+}

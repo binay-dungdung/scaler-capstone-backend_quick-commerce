@@ -19,15 +19,16 @@ updates:
       actions-minor-and-patch:
         update-types: [minor, patch]
 
-  # The Java base image digest in the Dockerfile
+  # The base image digests in the Dockerfiles: Java for the servers, Postgres for production (WAL-G's version and
+  # checksums in deploy/postgres/Dockerfile are updated by hand)
   - package-ecosystem: docker
-    directory: /
+    directories: [/, /deploy/postgres]
     schedule:
       interval: weekly
 
-  # Postgres, Redis, Kafka, Elasticsearch, Mailpit and nginx in the compose files
+  # Postgres, Redis, Kafka, Elasticsearch, Mailpit, nginx, Caddy and the monitoring images in the compose files
   - package-ecosystem: docker-compose
-    directories: [/, /proxy, /postman, /load-tests, /observability]
+    directories: [/, /proxy, /postman, /load-tests, /observability, /deploy, /deploy/test]
     schedule:
       interval: weekly
     groups:

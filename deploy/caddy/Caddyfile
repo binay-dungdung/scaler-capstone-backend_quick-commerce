@@ -1,0 +1,71 @@
+# The one entry point in production: HTTPS for the API and for Grafana, each on its own host name.
+# Caddy gets and renews the certificates from Let's Encrypt by itself (ports 80 and 443 must reach it), redirects
+# HTTP to HTTPS, and keeps the certificates in the caddy-data volume.
+#
+# The API routes come from routes/<PROXY_LAYOUT>.caddy: one-app sends everything to the main server; split sends
+# search and tracking paths to their own servers, the same split as proxy/split.conf for nginx locally.
+{
+	email {$ACME_EMAIL}
+	# Empty in production. Test runs set CADDY_LOCAL_CERTS=local_certs, so Caddy signs the certificates with its own
+	# authority instead of asking Let's Encrypt
+	{$CADDY_LOCAL_CERTS}
+	# On stop or reload, open connections (live update streams included) get 30 seconds before they are closed
+	grace_period 30s
+	servers {
+		# Caddy is the edge: it sets X-Forwarded-For from the caller's address and never trusts one sent in
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+# Upstream settings shared by every server: Caddy looks the service name up in Docker's DNS every 5 seconds, so a
+# second container started during a rolling deploy (deploy/scripts/deploy.sh) gets requests as soon as it is up, and
+# one that stops drops out. A request whose connection fails is tried on another container for up to 10 seconds,
+# which covers the moment a stopping container refuses connections. Only failed connections are retried, so a POST
+# that reached a server is never sent twice.
+(upstream) {
+	reverse_proxy {
+		dynamic a {args[0]} {args[1]} {
+			refresh 5s
+		}
+		lb_policy least_conn
+		lb_try_duration 10s
+		lb_try_interval 250ms
+		fail_duration 10s
+	}
+}
+
+{$API_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	# The API takes JSON bodies of a few kilobytes; anything near this is not a real client
+	request_body {
+		max_size 1MB
+	}
+	# JSON is compressed; the live update streams (text/event-stream) are not, so each event goes out at once
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type application/json*
+			header Content-Type application/problem+json*
+		}
+	}
+	log {
+		output stdout
+		format json
+	}
+	import routes/{$PROXY_LAYOUT}.caddy
+}
+
+# Grafana has its own login (admin password in the grafana-admin-password secret)
+{$GRAFANA_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	reverse_proxy grafana:3000
+}

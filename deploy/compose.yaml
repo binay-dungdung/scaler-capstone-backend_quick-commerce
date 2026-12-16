@@ -1,0 +1,547 @@
+# Quick Commerce in production on one Linux server: the images CI built and pushed, behind Caddy on HTTPS, with
+# Postgres archiving its WAL and taking nightly base backups to object storage, and Prometheus, Alertmanager and
+# Grafana watching the servers, the host and the backups. docs/deployment.md is the guide; in short:
+#
+#   cp deploy/env.example deploy/.env                   # domains, image tag, mail, payments, backup storage
+#   sudo deploy/scripts/create-secrets.sh               # /etc/quick-commerce/secrets, then fill in the provider keys
+#   deploy/scripts/deploy.sh                            # pulls the images, starts or upgrades everything
+#
+# Differences from the root compose.yaml (a laptop): images are pulled by tag, never built here; only Caddy publishes
+# ports (80 and 443, on every address); Postgres, Redis and Elasticsearch need passwords; the servers' database role
+# is not a superuser; mail goes to a real SMTP server; every container's log is size-capped. The layout (one app or
+# three servers) is chosen in deploy/.env as with docker/split.env.
+name: quick-commerce-production
+
+# Every container's console log, kept by Docker in its compact format and capped at 5 x 50 MB
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 50m
+    max-file: "5"
+
+x-server: &server
+  restart: unless-stopped
+  networks: [backend]
+  logging: *logging
+  stop_grace_period: 40s
+
+# Settings every server shares; each server adds its own below
+x-server-environment: &server-environment
+  APP_ENVIRONMENT: production
+  LOG_FORMAT: ecs
+  DB_URL: jdbc:postgresql://postgres:5432/quick_commerce
+  DB_USERNAME: quick_commerce
+  REDIS_HOST: redis
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  # Caddy reaches the servers from this network's private range, so its X-Forwarded-For is trusted; it sets that
+  # header from the caller's address and never passes one on from outside
+  TRUSTED_PROXIES: 172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+|10\.[0-9]+\.[0-9]+\.[0-9]+
+  # Web apps on other origins that may call the API from a browser (exact origins, comma-separated); none when empty
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+
+x-search-environment: &search-environment
+  KAFKA_TOPIC_REPLICAS: 1
+  ELASTICSEARCH_URIS: http://elasticsearch:9200
+  ELASTICSEARCH_USERNAME: elastic
+  SEARCH_INDEX_REPLICAS: 0
+
+services:
+  # The only container reachable from outside: HTTPS on 443 (TCP, and UDP for HTTP/3), and 80 for the certificate
+  # challenge and the redirect to HTTPS
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    networks: [backend, monitoring]
+    logging: *logging
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in deploy/.env}
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in deploy/.env}
+      GRAFANA_DOMAIN: ${GRAFANA_DOMAIN:?set GRAFANA_DOMAIN in deploy/.env}
+      PROXY_LAYOUT: ${PROXY_LAYOUT:-one-app}
+      CADDY_LOCAL_CERTS: ${CADDY_LOCAL_CERTS:-}
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - 80:80
+      - 443:443
+      - 443:443/udp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # Postgres 16 with WAL-G (deploy/postgres): data checksums on, every finished WAL segment archived within a minute,
+  # base backups taken by deploy/scripts/backup.sh. The superuser is for backups and operators; the servers log in
+  # as quick_commerce, created by the image's init script.
+  postgres:
+    # Its own tag: a new Postgres image means a restart of the database, which is planned, not part of every release
+    image: ${IMAGE_REGISTRY:-ghcr.io/binay-dungdung}/quick-commerce-postgres:${POSTGRES_IMAGE_TAG:?set POSTGRES_IMAGE_TAG in deploy/.env}
+    build:
+      context: postgres
+    restart: unless-stopped
+    networks: [backend]
+    logging: *logging
+    shm_size: 256m
+    # Postgres shuts down fast (rolls back open transactions, writes a checkpoint); a big checkpoint can take a while
+    stop_grace_period: 2m
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/POSTGRES_PASSWORD
+      POSTGRES_INITDB_ARGS: --data-checksums
+      # Where WAL-G keeps the backups: an S3 bucket (AWS, or any S3-compatible store with AWS_ENDPOINT), encrypted
+      # with the backup-encryption-key secret before upload
+      WALG_S3_PREFIX: ${WALG_S3_PREFIX:?set WALG_S3_PREFIX in deploy/.env}
+      AWS_REGION: ${AWS_REGION:?set AWS_REGION in deploy/.env}
+      AWS_ENDPOINT: ${AWS_ENDPOINT:-}
+      AWS_S3_FORCE_PATH_STYLE: ${AWS_S3_FORCE_PATH_STYLE:-false}
+      WALG_LIBSODIUM_KEY_TRANSFORM: hex
+      WALG_COMPRESSION_METHOD: zstd
+      WALG_UPLOAD_CONCURRENCY: 4
+      WALG_DOWNLOAD_CONCURRENCY: 4
+    secrets:
+      - source: postgres-password
+        target: POSTGRES_PASSWORD
+      - source: db-password
+        target: DB_PASSWORD
+      - source: backup-encryption-key
+        target: WALG_LIBSODIUM_KEY
+      - source: backup-access-key-id
+        target: AWS_ACCESS_KEY_ID
+      - source: backup-secret-access-key
+        target: AWS_SECRET_ACCESS_KEY
+    # Sized for the 4 GB the container may use on a 16 GB server; see docs/deployment.md before changing the limit
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - wal_compression=zstd
+      # WAL archiving: archive_timeout closes a segment at least once a minute when anything was written, so at most
+      # about a minute of committed work is not yet in the backup storage
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=wal-g-env wal-push %p
+      - -c
+      - archive_timeout=60
+      - -c
+      - log_min_duration_statement=1s
+      - -c
+      - log_checkpoints=on
+      - -c
+      - log_lock_waits=on
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quick_commerce -d quick_commerce"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5m
+    deploy:
+      resources:
+        limits:
+          memory: 4g
+
+  # Session status and rate limit counters only, all of which the servers can rebuild, so no volume and no
+  # persistence; the oldest keys go first if it ever fills up. The password is read from the secret file at start,
+  # so it is not on the command line.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [backend]
+    logging: *logging
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        printf 'requirepass %s\nmaxmemory 256mb\nmaxmemory-policy allkeys-lru\nsave ""\nappendonly no\n'
+        "$$(cat /run/secrets/redis-password)" | exec redis-server -
+    secrets:
+      - redis-password
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis-password)\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    deploy:
+      resources:
+        limits:
+          memory: 384m
+
+  kafka-data-owner:
+    image: apache/kafka-native:3.9.1
+    user: root
+    entrypoint: ["chown", "appuser", "/var/lib/kafka/data"]
+    network_mode: none
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    restart: "no"
+
+  # One KRaft broker, as locally. Events in it are either in the outbox too (until relayed) or rebuilt from the
+  # database, so it has no backup of its own; a restore of the database starts it empty (docs/deployment.md)
+  kafka:
+    image: apache/kafka-native:3.9.1
+    restart: unless-stopped
+    networks: [backend]
+    logging: *logging
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 3000
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_HOURS: 168
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    depends_on:
+      kafka-data-owner:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "9092"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  # Product search; the index is rebuilt from Postgres when missing, so it has no backup either. Security is on:
+  # the servers log in as elastic with the elasticsearch-password secret.
+  elasticsearch:
+    image: elasticsearch:8.18.8
+    restart: unless-stopped
+    networks: [backend]
+    logging: *logging
+    environment:
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    # The image's ELASTIC_PASSWORD_FILE wants the file to be 600 and its own, which a mounted secret file is not, so
+    # the password is read here and handed to the image's own entrypoint; it stays out of docker inspect. The
+    # settings are -E flags because a shell drops variables with dots in their names.
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        ELASTIC_PASSWORD="$$(cat /run/secrets/elasticsearch-password)"
+        exec /bin/tini -- /usr/local/bin/docker-entrypoint.sh eswrapper
+        -Ediscovery.type=single-node
+        -Expack.security.enabled=true
+        -Expack.security.http.ssl.enabled=false
+        -Expack.security.transport.ssl.enabled=false
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    secrets:
+      - elasticsearch-password
+    volumes:
+      - search-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fs -u "elastic:$$(cat /run/secrets/elasticsearch-password)"
+          'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s'
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+
+  # Runs everything, or everything but search and tracking when deploy/.env picks three servers. It is the only
+  # server that runs Flyway, so the other two wait until it is healthy. No published ports: Caddy reaches the API
+  # port and Prometheus the management port over the networks, so deploy/scripts/deploy.sh can run a second
+  # container next to it during an upgrade.
+  quick-commerce-server:
+    <<: *server
+    image: ${IMAGE_REGISTRY:-ghcr.io/binay-dungdung}/quick-commerce-server:${IMAGE_TAG:?set IMAGE_TAG in deploy/.env}
+    networks: [backend, monitoring]
+    environment:
+      <<: [*server-environment, *search-environment]
+      SEARCH_ENABLED: ${SEARCH_ENABLED:-true}
+      TRACKING_ENABLED: ${TRACKING_ENABLED:-true}
+      SEARCH_INDEX_ENABLED: "true"
+      API_DOCS_ENABLED: "false"
+      EMAIL_SENDER: smtp
+      EMAIL_FROM: ${EMAIL_FROM:?set EMAIL_FROM in deploy/.env}
+      MAIL_HOST: ${MAIL_HOST:?set MAIL_HOST in deploy/.env}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_STARTTLS: ${MAIL_STARTTLS:-true}
+      REGISTRATION_LINK_URL: ${REGISTRATION_LINK_URL:?set REGISTRATION_LINK_URL in deploy/.env}
+      PASSWORD_RESET_LINK_URL: ${PASSWORD_RESET_LINK_URL:?set PASSWORD_RESET_LINK_URL in deploy/.env}
+      PAYMENT_GATEWAY: ${PAYMENT_GATEWAY:?set PAYMENT_GATEWAY in deploy/.env}
+      PAYMENT_FALLBACK_GATEWAYS: ${PAYMENT_FALLBACK_GATEWAYS:-}
+      PAYMENT_SIMULATED_ENABLED: ${PAYMENT_SIMULATED_ENABLED:-false}
+      RAZORPAY_ENABLED: ${RAZORPAY_ENABLED:-false}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      STRIPE_ENABLED: ${STRIPE_ENABLED:-false}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      SMS_SENDER: ${SMS_SENDER:-log}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+      TWILIO_MESSAGING_SERVICE_SID: ${TWILIO_MESSAGING_SERVICE_SID:-}
+    # Each one a file in /run/secrets named after the variable it replaces; the provider keys may be empty files
+    # when that provider is off
+    secrets:
+      - source: db-password
+        target: DB_PASSWORD
+      - source: jwt-private-key
+        target: IDENTITY_JWT_PRIVATE_KEY
+      - source: otp-secret
+        target: IDENTITY_OTP_SECRET
+      - source: payment-webhook-secret
+        target: PAYMENT_WEBHOOK_SECRET
+      - source: redis-password
+        target: REDIS_PASSWORD
+      - source: elasticsearch-password
+        target: ELASTICSEARCH_PASSWORD
+      - source: mail-password
+        target: MAIL_PASSWORD
+      - source: razorpay-key-secret
+        target: RAZORPAY_KEY_SECRET
+      - source: razorpay-webhook-secret
+        target: RAZORPAY_WEBHOOK_SECRET
+      - source: stripe-secret-key
+        target: STRIPE_SECRET_KEY
+      - source: stripe-webhook-secret
+        target: STRIPE_WEBHOOK_SECRET
+      - source: twilio-auth-token
+        target: TWILIO_AUTH_TOKEN
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    deploy:
+      resources:
+        limits:
+          memory: 1536m
+
+  search-server:
+    <<: *server
+    profiles: [split]
+    image: ${IMAGE_REGISTRY:-ghcr.io/binay-dungdung}/search-server:${IMAGE_TAG:?set IMAGE_TAG in deploy/.env}
+    networks: [backend, monitoring]
+    environment:
+      <<: [*server-environment, *search-environment]
+      SEARCH_INDEX_ENABLED: "true"
+      IDENTITY_KEY_SET_URI: http://quick-commerce-server:8080/.well-known/jwks.json
+    secrets:
+      - source: db-password
+        target: DB_PASSWORD
+      - source: redis-password
+        target: REDIS_PASSWORD
+      - source: elasticsearch-password
+        target: ELASTICSEARCH_PASSWORD
+    depends_on:
+      quick-commerce-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8091/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  tracking-server:
+    <<: *server
+    profiles: [split]
+    image: ${IMAGE_REGISTRY:-ghcr.io/binay-dungdung}/tracking-server:${IMAGE_TAG:?set IMAGE_TAG in deploy/.env}
+    networks: [backend, monitoring]
+    environment:
+      <<: *server-environment
+      IDENTITY_KEY_SET_URI: http://quick-commerce-server:8080/.well-known/jwks.json
+    secrets:
+      - source: db-password
+        target: DB_PASSWORD
+      - source: redis-password
+        target: REDIS_PASSWORD
+    depends_on:
+      quick-commerce-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8093/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  # Host metrics (CPU, memory, disk, network) and the backup status files deploy/scripts/backup.sh writes to
+  # METRICS_DIR. Read-only view of the host's root.
+  node-exporter:
+    image: prom/node-exporter:v1.10.2
+    restart: unless-stopped
+    networks: [monitoring]
+    logging: *logging
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/textfile
+    volumes:
+      - /:/host:ro,rslave
+      - ${METRICS_DIR:-/var/lib/quick-commerce/metrics}:/textfile:ro
+
+  # The alert rules of observability/ (the app) plus deploy/monitoring/backup-alerts.yml (backups, disk, servers
+  # missing), scraping each server container found by name, so a second container during a deploy is seen too
+  prometheus:
+    image: prom/prometheus:v3.9.1
+    restart: unless-stopped
+    networks: [monitoring]
+    logging: *logging
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=10GB
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/backup-alerts.yml:/etc/prometheus/backup-alerts.yml:ro
+      - ../observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  # Sends alerts by email through the same SMTP server as the app. Alertmanager can't read environment variables in
+  # its config, so the template is filled in when the container starts.
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    restart: unless-stopped
+    networks: [monitoring]
+    logging: *logging
+    environment:
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:?set ALERT_EMAIL_TO in deploy/.env}
+      ALERT_EMAIL_FROM: ${EMAIL_FROM:?set EMAIL_FROM in deploy/.env}
+      ALERT_SMTP_HOST: ${MAIL_HOST:?set MAIL_HOST in deploy/.env}:${MAIL_PORT:-587}
+      ALERT_SMTP_USERNAME: ${MAIL_USERNAME:-}
+      ALERT_SMTP_TLS: ${MAIL_STARTTLS:-true}
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        sed -e "s|__ALERT_EMAIL_TO__|$$ALERT_EMAIL_TO|g" -e "s|__ALERT_EMAIL_FROM__|$$ALERT_EMAIL_FROM|g"
+        -e "s|__ALERT_SMTP_HOST__|$$ALERT_SMTP_HOST|g" -e "s|__ALERT_SMTP_USERNAME__|$$ALERT_SMTP_USERNAME|g"
+        -e "s|__ALERT_SMTP_TLS__|$$ALERT_SMTP_TLS|g"
+        /etc/alertmanager/alertmanager.yml.template > /alertmanager/alertmanager.yml
+        && exec /bin/alertmanager --config.file=/alertmanager/alertmanager.yml --storage.path=/alertmanager
+    secrets:
+      - mail-password
+    volumes:
+      - ./monitoring/alertmanager.yml.template:/etc/alertmanager/alertmanager.yml.template:ro
+      - alertmanager-data:/alertmanager
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    restart: unless-stopped
+    networks: [monitoring]
+    logging: *logging
+    environment:
+      GF_SERVER_ROOT_URL: https://${GRAFANA_DOMAIN:?set GRAFANA_DOMAIN in deploy/.env}
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    secrets:
+      - grafana-admin-password
+    volumes:
+      - ./monitoring/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ../observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+# Files written by deploy/scripts/create-secrets.sh to SECRETS_DIR (root only); each container sees its own as
+# /run/secrets/<target>
+secrets:
+  postgres-password:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/postgres-password
+  db-password:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/db-password
+  jwt-private-key:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/jwt-private.pem
+  otp-secret:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/otp-secret
+  payment-webhook-secret:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/payment-webhook-secret
+  redis-password:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/redis-password
+  elasticsearch-password:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/elasticsearch-password
+  grafana-admin-password:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/grafana-admin-password
+  backup-encryption-key:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/backup-encryption-key
+  backup-access-key-id:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/backup-access-key-id
+  backup-secret-access-key:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/backup-secret-access-key
+  mail-password:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/mail-password
+  razorpay-key-secret:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/razorpay-key-secret
+  razorpay-webhook-secret:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/razorpay-webhook-secret
+  stripe-secret-key:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/stripe-secret-key
+  stripe-webhook-secret:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/stripe-webhook-secret
+  twilio-auth-token:
+    file: ${SECRETS_DIR:-/etc/quick-commerce/secrets}/twilio-auth-token
+
+networks:
+  backend:
+  monitoring:
+
+volumes:
+  caddy-data:
+  caddy-config:
+  # deploy/scripts/restore.sh restores into a new volume and points POSTGRES_VOLUME at it; the old one is kept
+  postgres-data:
+    name: ${POSTGRES_VOLUME:-quick-commerce-production_postgres-data}
+  kafka-data:
+  search-data:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:

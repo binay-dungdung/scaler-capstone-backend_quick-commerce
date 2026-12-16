@@ -1,0 +1,59 @@
+# Added to deploy/compose.yaml by deploy/test/run.sh, to run the production stack on one machine with nothing
+# outside it: an S3-compatible store (versitygw) for the backups, Mailpit for the app's mail and the alerts, and the
+# simulated payment gateway. Never used on a real server.
+services:
+  backup-storage:
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+    networks: [backend]
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        mkdir -p /data/quick-commerce-backups &&
+        exec versitygw --port :7070
+        --access "$$(cat /run/secrets/backup-access-key-id)"
+        --secret "$$(cat /run/secrets/backup-secret-access-key)"
+        posix /data
+    secrets:
+      - backup-access-key-id
+      - backup-secret-access-key
+    volumes:
+      - backup-storage-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:7070/ 2>&1 | grep -qv refused"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.27.11
+    networks: [backend, monitoring]
+    ports:
+      - 127.0.0.1:8025:8025
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Containers in CI and cloud sandboxes may not share mount propagation, so the host's root is mounted plainly
+  node-exporter:
+    volumes: !override
+      - /:/host:ro
+      - ${METRICS_DIR}:/textfile:ro
+
+  # The same sandboxes cap open files below the 65535 asked for in production
+  elasticsearch:
+    ulimits: !reset {}
+
+  postgres:
+    depends_on:
+      backup-storage:
+        condition: service_healthy
+
+  quick-commerce-server:
+    depends_on:
+      mailpit:
+        condition: service_healthy
+
+volumes:
+  backup-storage-data:
