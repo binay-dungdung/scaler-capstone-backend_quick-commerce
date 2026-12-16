@@ -12,7 +12,7 @@ name: quick-commerce-observability
 
 services:
   elasticsearch:
-    image: elasticsearch:8.18.8
+    image: elasticsearch:9.5.7
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
