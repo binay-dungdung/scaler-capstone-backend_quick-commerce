@@ -778,20 +778,22 @@ IMAGE_REGISTRY=ghcr.io/binay-dungdung IMAGE_TAG=main docker compose up -d --wait
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and every push to main, in three steps:
+`.github/workflows/ci.yml` runs on every pull request and every push to main, in four steps:
 
 | Job | What it does |
 | --- | --- |
 | Build and test | `mvn -B -ntp clean verify` on Java 17, the same command as below; the job summary has a table of tests per module, and the Surefire reports are kept when a test fails |
 | Walkthroughs on Docker | Builds the images from those jars, starts `compose.yaml` as one app and, in a second run, as three servers, and runs the Postman walkthroughs through nginx; the server logs are kept when it fails |
-| Image | Builds each server's image for amd64 and arm64; on main and on `v*` tags it pushes them to `ghcr.io/binay-dungdung/<server>` with an SBOM and provenance |
+| Production setup on Docker | Starts `deploy/compose.yaml` (Caddy, Postgres with WAL-G, the servers, monitoring) as one app and as three servers, and runs `deploy/test/run.sh`: HTTPS, walkthroughs, a rolling deploy, the restore drill and a point-in-time restore |
+| Image | Builds each server's image and the `quick-commerce-postgres` image for amd64 and arm64; on main and on `v*` tags it pushes them to `ghcr.io/binay-dungdung/<image>` with an SBOM and provenance |
 
 Image tags: `sha-<commit>` for every push, `main` and `latest` for main, and `1.2.3` and `1.2` for a `v1.2.3` tag.
-A push to main only publishes images built from jars that passed both the tests and the walkthroughs.
+A push to main only publishes images built from jars that passed the tests, the walkthroughs and the production setup run.
+How to run these images on a server, with nightly backups and restores, is in [deployment.md](deployment.md).
 
 Actions are pinned to commit SHAs, and `.github/dependabot.yml` opens weekly pull requests for new Maven
 dependencies, actions, the Java base image and the images in the compose files. To make CI a merge gate, protect
-main in the repo settings (Settings, Branches) and require the "Build and test" and "Walkthroughs on Docker" checks.
+main in the repo settings (Settings, Branches) and require the "Build and test", "Walkthroughs on Docker" and "Production setup on Docker" checks.
 
 ## Try the API with Postman
 
