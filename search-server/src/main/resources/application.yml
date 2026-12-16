@@ -64,6 +64,11 @@ spring:
   flyway:
     enabled: false
 
+# Web apps on other origins that may call the API from a browser, comma-separated exact origins; none unless set
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  max-age: PT1H
+
 # Its own ports, so it can run next to the main server on one machine; client IPs from a trusted proxy as on the main
 # server
 server:

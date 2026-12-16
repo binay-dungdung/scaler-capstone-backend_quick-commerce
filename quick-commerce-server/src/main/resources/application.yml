@@ -78,6 +78,11 @@ spring:
   flyway:
     schemas: messaging,notification,identity,storenetwork,catalog,inventory,cart,ordering,payment,delivery,audit
 
+# Web apps on other origins that may call the API from a browser, comma-separated exact origins; none unless set
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  max-age: PT1H
+
 # Read the client IP from X-Forwarded-For, but only when the request comes through a trusted proxy
 server:
   forward-headers-strategy: native

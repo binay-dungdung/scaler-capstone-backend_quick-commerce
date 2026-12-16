@@ -73,7 +73,8 @@ public class DefaultDeliveryService implements DeliveryService {
     public Optional<RiderDelivery> findCurrentDelivery(AccountId riderId) {
         return deliveries.findActiveByRiderId(riderId.value())
                 .map(delivery -> new RiderDelivery(details(delivery),
-                        orders.findOrder(new OrderId(delivery.getOrderId())).orElseThrow()));
+                        orders.findOrder(new OrderId(delivery.getOrderId())).orElseThrow(),
+                        stores.findDarkStore(new StoreId(delivery.getStoreId())).orElseThrow()));
     }
 
     @Override

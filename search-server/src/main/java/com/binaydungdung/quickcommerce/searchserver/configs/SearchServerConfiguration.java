@@ -19,6 +19,7 @@ import com.binaydungdung.quickcommerce.search.controllers.ProductSearchControlle
 import com.binaydungdung.quickcommerce.search.events.SearchIndexConsumer;
 import com.binaydungdung.quickcommerce.shared.logging.RequestLogFilter;
 import com.binaydungdung.quickcommerce.shared.logging.UserLogFilter;
+import com.binaydungdung.quickcommerce.shared.web.ApiCorsConfiguration;
 import com.binaydungdung.quickcommerce.shared.web.ApiExceptionHandler;
 import com.binaydungdung.quickcommerce.storenetwork.models.DarkStore;
 import com.binaydungdung.quickcommerce.storenetwork.repositories.DarkStoreRepository;
@@ -59,6 +60,7 @@ import java.time.Clock;
         MessagingConfiguration.class,
         TokenCheckConfiguration.class,
         ApiExceptionHandler.class,
+        ApiCorsConfiguration.class,
         RequestLogFilter.class,
         UserLogFilter.class
 })

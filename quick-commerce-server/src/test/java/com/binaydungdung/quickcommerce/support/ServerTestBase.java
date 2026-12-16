@@ -55,7 +55,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * payment there. Metrics export and tracing are on, as in the app, which Spring Boot tests leave off unless asked.
  * Actuator stays on the API port here, because MockMvc has no second port to reach; ManagementPortApiTest checks the
  * real setup. A caller made with {@code user(...)} for a store endpoint is named by an account id, as the access
- * token's subject would name it, because store endpoints read the account from the name.
+ * token's subject would name it, because store endpoints read the account from the name. Browser apps on {@link
+ * #WEB_APP_ORIGIN} may call the API, as the live delivery demo does when it runs with npm run dev.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -86,7 +87,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "payment.stripe.secret-key=sk_test_servertests",
         "payment.stripe.publishable-key=pk_test_servertests",
         "payment.stripe.webhook-secret=" + ServerTestBase.STRIPE_WEBHOOK_SECRET,
-        "identity.otp.secret=" + ServerTestBase.OTP_SECRET
+        "identity.otp.secret=" + ServerTestBase.OTP_SECRET,
+        "cors.allowed-origins=" + ServerTestBase.WEB_APP_ORIGIN
 })
 @Import(ServerTestBase.TestEmail.class)
 public abstract class ServerTestBase {
@@ -100,6 +102,7 @@ public abstract class ServerTestBase {
     protected static final String RAZORPAY_WEBHOOK_SECRET = "server-test-razorpay-secret-32-chars-long";
     protected static final String STRIPE_WEBHOOK_SECRET = "whsec_server-test-stripe-secret-32-chars";
     protected static final String OTP_SECRET = "server-test-otp-secret-at-least-32-chars";
+    protected static final String WEB_APP_ORIGIN = "http://localhost:5173";
     protected static final RequestPostProcessor PLATFORM_ADMIN =
             user("4c2f8d61-0b6e-4a8e-9a57-2f0d3c8b1e01").roles("PLATFORM_ADMIN");
 

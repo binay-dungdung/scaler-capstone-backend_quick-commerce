@@ -11,8 +11,11 @@ import com.binaydungdung.quickcommerce.ordering.api.OrderDetails;
 import com.binaydungdung.quickcommerce.ordering.api.OrderId;
 import com.binaydungdung.quickcommerce.ordering.api.OrderStatus;
 import com.binaydungdung.quickcommerce.ordering.api.PaymentMethod;
+import com.binaydungdung.quickcommerce.shared.domain.geo.GeoPoint;
 import com.binaydungdung.quickcommerce.shared.domain.outcome.Result;
+import com.binaydungdung.quickcommerce.storenetwork.api.DarkStoreDetails;
 import com.binaydungdung.quickcommerce.storenetwork.api.StoreId;
+import com.binaydungdung.quickcommerce.storenetwork.api.StoreStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -24,6 +27,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.security.Principal;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -46,6 +51,9 @@ class RiderDeliveryControllerTest {
     private static final Principal CALLER = BINAY.value()::toString;
     private static final Instant ASSIGNED_AT = Instant.parse("2026-12-09T04:31:00Z");
     private static final Instant PICKED_UP_AT = Instant.parse("2026-12-09T04:36:00Z");
+    private static final DarkStoreDetails INDIRANAGAR = new DarkStoreDetails(STORE, "Indiranagar 100 Feet Road",
+            "100 Feet Road, HAL 2nd Stage, Indiranagar, Bengaluru 560038", new GeoPoint(12.9784, 77.6408), 3000,
+            ZoneId.of("Asia/Kolkata"), StoreStatus.ACTIVE, List.of(), Instant.parse("2026-12-01T00:00:00Z"));
 
     @Autowired
     private MockMvc mockMvc;
@@ -53,10 +61,10 @@ class RiderDeliveryControllerTest {
     private DeliveryService deliveryService;
 
     @Test
-    void currentDeliveryShouldShowAddressItemsAndCashToCollect() throws Exception {
+    void currentDeliveryShouldShowStoreAddressItemsAndCashToCollect() throws Exception {
         OrderDetails order = TestDelivery.order(ORDER, STORE, AccountId.newId(), OrderStatus.PACKED);
         when(deliveryService.findCurrentDelivery(BINAY)).thenReturn(Optional.of(new RiderDelivery(
-                delivery(DeliveryStatus.ASSIGNED, null), order)));
+                delivery(DeliveryStatus.ASSIGNED, null), order, INDIRANAGAR)));
 
         mockMvc.perform(get("/api/v1/riders/me/delivery").principal(CALLER))
                 .andExpect(status().isOk())
@@ -64,6 +72,11 @@ class RiderDeliveryControllerTest {
                 .andExpect(jsonPath("$.delivery.orderId").value(ORDER.value().toString()))
                 .andExpect(jsonPath("$.delivery.status").value("ASSIGNED"))
                 .andExpect(jsonPath("$.delivery.assignedAt").value("2026-12-09T04:31:00Z"))
+                .andExpect(jsonPath("$.store.name").value("Indiranagar 100 Feet Road"))
+                .andExpect(jsonPath("$.store.address")
+                        .value("100 Feet Road, HAL 2nd Stage, Indiranagar, Bengaluru 560038"))
+                .andExpect(jsonPath("$.store.latitude").value(12.9784))
+                .andExpect(jsonPath("$.store.longitude").value(77.6408))
                 .andExpect(jsonPath("$.deliveryAddress.address").value(TestDelivery.HOME.text()))
                 .andExpect(jsonPath("$.deliveryAddress.latitude").value(12.9716))
                 .andExpect(jsonPath("$.items[0].name").value("Toned Milk"))
@@ -81,7 +94,7 @@ class RiderDeliveryControllerTest {
                 PaymentMethod.ONLINE, cash.deliveryAddress(), cash.placedAt(), cash.promisedBy(), cash.history(),
                 null);
         when(deliveryService.findCurrentDelivery(BINAY)).thenReturn(Optional.of(new RiderDelivery(
-                delivery(DeliveryStatus.ASSIGNED, null), online)));
+                delivery(DeliveryStatus.ASSIGNED, null), online, INDIRANAGAR)));
 
         mockMvc.perform(get("/api/v1/riders/me/delivery").principal(CALLER))
                 .andExpect(status().isOk())

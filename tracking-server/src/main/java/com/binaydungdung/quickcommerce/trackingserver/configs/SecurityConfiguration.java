@@ -42,6 +42,8 @@ public class SecurityConfiguration {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Browser apps on the origins in cors.allowed-origins; preflights are answered before the token check
+                .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(requests -> requests
                         // A failed public request gets its real error, not a 401
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()

@@ -4102,6 +4102,7 @@
                       "pm.test('answers 200', () => pm.response.to.have.status(200));",
                       "const current = pm.response.json();",
                       "pm.test('the customer\\'s order', () => pm.expect(current.delivery.orderId).to.eql(pm.collectionVariables.get('orderId')));",
+                      "pm.test('the store to pick it up from', () => pm.expect(current.store.name).to.eql('Indiranagar 100 Feet Road'));",
                       "pm.test('cash to collect', () => pm.expect(current.cashToCollect.amount).to.eql(122));"
                     ]
                   }

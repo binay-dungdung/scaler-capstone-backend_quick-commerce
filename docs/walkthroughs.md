@@ -159,7 +159,7 @@ default). The rider picks it up, sends their location on the way and delivers it
 
 | # | Step | As | Request | Checks and notes |
 |---|---|---|---|---|
-| 1 | Rider waits for the delivery | rider | `GET /api/v1/riders/me/delivery` | answers 200; the customer's order; cash to collect. Polls until the assignment job picks the rider: up to 60 seconds in a collection run. |
+| 1 | Rider waits for the delivery | rider | `GET /api/v1/riders/me/delivery` | answers 200; the customer's order; the store to pick it up from; cash to collect. Polls until the assignment job picks the rider: up to 60 seconds in a collection run. |
 | 2 | Store sees the active delivery | operator | `GET /api/v1/admin/deliveries?storeId={{storeId}}` | answers 200 |
 | 3 | Customer tracks the order | customer | `GET /api/v1/orders/:orderId/delivery` | answers 200; assigned |
 | 4 | The rider cannot end the shift now | rider | `POST /api/v1/riders/me/shift/end` | answers 409; code is RIDER_ON_DELIVERY |

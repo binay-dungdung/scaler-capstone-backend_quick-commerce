@@ -55,7 +55,9 @@ import java.util.UUID;
 import static com.binaydungdung.quickcommerce.messaging.testing.Eventually.eventually;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -67,7 +69,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * for the identity server. Live update streams run here too: they read orders and store operators from the database
  * and follow the event topics with the server's own consumer group. Streams are opened with a MockMvc of the test's
  * own, without Spring Boot's printing of every response, which reads a stream's headers while a sender thread may be
- * writing them.
+ * writing them. A browser app on http://localhost:5173 may call it, as on the main server.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -76,7 +78,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.flyway.enabled=true",
         "messaging.retry.attempts=2",
         "messaging.retry.first-delay=PT0.2S",
-        "messaging.retry.max-delay=PT1S"
+        "messaging.retry.max-delay=PT1S",
+        "cors.allowed-origins=http://localhost:5173"
 })
 @Import(FlywayConfiguration.class)
 class TrackingServerApplicationTest {
@@ -236,6 +239,21 @@ class TrackingServerApplicationTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/orders").with(caller(UUID.randomUUID(), "CUSTOMER")))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void preflightWhenBrowserAppFollowsOrderShouldAllowTokenAndLastEventId() throws Exception {
+        mockMvc.perform(options(OrderUpdatesController.PATH, UUID.randomUUID())
+                        .header(HttpHeaders.ORIGIN, "http://localhost:5173")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization,last-event-id"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:5173"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS, "authorization, last-event-id"));
+        mockMvc.perform(get(OrderUpdatesController.PATH, UUID.randomUUID())
+                        .header(HttpHeaders.ORIGIN, "http://localhost:5173"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:5173"));
     }
 
     private UUID addRider(String status) {

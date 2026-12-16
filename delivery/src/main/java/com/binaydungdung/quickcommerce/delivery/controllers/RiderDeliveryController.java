@@ -44,7 +44,8 @@ public class RiderDeliveryController {
 
     @GetMapping(CURRENT_PATH)
     @Operation(summary = "Get the order the rider is carrying",
-        description = "Where it goes, what is in it, and for cash on delivery the amount to collect.")
+        description = "The store to pick it up from, where it goes, what is in it, and for cash on delivery the "
+            + "amount to collect.")
     @ApiResponse(responseCode = "200", description = "The delivery and its order")
     @ApiResponse(responseCode = "403", description = "The caller does not have the RIDER role", content = @Content)
     @ApiResponse(responseCode = "404", description = "NO_CURRENT_DELIVERY: the rider has no order right now",

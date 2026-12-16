@@ -167,6 +167,7 @@ class DeliveryServiceDatabaseTest {
         assertThat(current.delivery()).isEqualTo(new DeliveryDetails(order, store, DeliveryStatus.ASSIGNED, earlier,
                 TestDelivery.NOW, TestDelivery.NOW, null, null, 1));
         assertThat(current.order().id()).isEqualTo(order);
+        assertThat(current.store().name()).isEqualTo("Koramangala");
         assertThat(riders.findRider(earlier).orElseThrow().status()).isEqualTo(RiderStatus.ON_DELIVERY);
         assertThat(riders.findRider(later).orElseThrow().status()).isEqualTo(RiderStatus.AVAILABLE);
         assertThat(service.findCurrentDelivery(later)).isEmpty();
