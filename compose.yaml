@@ -113,7 +113,7 @@ services:
 
   # The product search cluster; one node, so the servers run with SEARCH_INDEX_REPLICAS=0
   elasticsearch:
-    image: elasticsearch:8.18.8
+    image: elasticsearch:9.5.7
     restart: unless-stopped
     networks: [backend]
     environment:
