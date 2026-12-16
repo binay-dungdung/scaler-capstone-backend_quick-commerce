@@ -7,6 +7,8 @@
 # Three servers: docker compose --env-file docker/split.env up -d --wait
 # Stop:          docker compose down        (add -v to drop the database and the search index)
 #
+# Live demo:     add --profile demo        (the live delivery demo on http://localhost:4173, from its own repo's image)
+#
 # Clients use http://localhost:8000 in both layouts; Mailpit's inbox is http://localhost:8025. Every published port is
 # bound to 127.0.0.1. See docs/local-setup.md, "Run everything in Docker".
 name: quick-commerce
@@ -29,6 +31,8 @@ x-server-environment: &server-environment
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   # nginx reaches the servers from this network's private range, so its X-Forwarded-For is trusted
   TRUSTED_PROXIES: 127\.0\.0\.1|0:0:0:0:0:0:0:1|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+
+  # Browser apps on other origins that may call the API: the live delivery demo here (4173) and under npm run dev (5173)
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:4173,http://localhost:5173}
 
 # Added on the servers that create Kafka topics and use the search index (not the tracking server); one broker and
 # one Elasticsearch node, so no replicas
@@ -253,6 +257,20 @@ services:
         limits:
           memory: 1g
 
+  # The live delivery demo (github.com/binay-dungdung/scaler-capstone-demo_quick-commerce), only with --profile demo:
+  # static files behind nginx from the demo repo's published image. The browser calls the API on
+  # http://localhost:8000, which the servers allow for this origin with CORS_ALLOWED_ORIGINS, so the demo needs no
+  # route to the servers and is on no network of theirs
+  live-delivery-demo:
+    image: ${DEMO_IMAGE:-ghcr.io/binay-dungdung/live-delivery-demo:latest}
+    profiles: [demo]
+    restart: unless-stopped
+    networks: [demo]
+    environment:
+      API_BASE_URL: http://localhost:8000
+    ports:
+      - 127.0.0.1:4173:8080
+
   # The one address clients use, as the load balancer in production; routes by path to the servers of the layout
   proxy:
     image: nginx:1.27-alpine
@@ -300,6 +318,7 @@ secrets:
 
 networks:
   backend:
+  demo:
 
 volumes:
   postgres-data:

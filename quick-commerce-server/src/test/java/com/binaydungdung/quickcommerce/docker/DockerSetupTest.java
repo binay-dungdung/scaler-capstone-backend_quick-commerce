@@ -21,7 +21,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Checks the Docker and CI files against the code, so a new server, a renamed setting or a new required secret fails
  * the build instead of the next container start: compose.yaml must run every bootable module with only settings that
  * module reads, give it every setting that has no default, pass secrets as files only, and the CI workflow must build
- * an image of every server with actions pinned to a commit.
+ * an image of every server with actions pinned to a commit. The live delivery demo, from its own repo's image, must
+ * call the API where nginx publishes it, from an origin the servers allow, and only when asked for.
  */
 class DockerSetupTest {
 
@@ -30,6 +31,9 @@ class DockerSetupTest {
     private static final Path DOCKER_IGNORE = ROOT.resolve(".dockerignore");
     private static final Path CREATE_SECRETS = ROOT.resolve("docker/create-secrets.sh");
     private static final Path WORKFLOW = ROOT.resolve(".github/workflows/ci.yml");
+    private static final String DEMO_DEV_ORIGIN = "http://localhost:5173";
+    private static final Pattern PUBLISHED_PORT = Pattern.compile("127\\.0\\.0\\.1:(\\d+):(\\d+)");
+    private static final Pattern DEFAULT_VALUE = Pattern.compile("\\$\\{[A-Z_]+:-([^}]*)}");
     private static final Pattern MODULE = Pattern.compile("<module>([^<]+)</module>");
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([A-Z][A-Z0-9_]*)(:[^}]*)?}");
     private static final Pattern USES = Pattern.compile("uses:\\s*(\\S+)");
@@ -148,6 +152,22 @@ class DockerSetupTest {
         assertThat(actions).isNotEmpty().allMatch(action -> PINNED.matcher(action).matches());
     }
 
+    @Test
+    void liveDeliveryDemoWhenComparedWithComposeShouldCallTheProxyFromAnAllowedOrigin() {
+        String proxyPort = publishedPort("proxy");
+        String demoOrigin = "http://localhost:" + publishedPort("live-delivery-demo");
+
+        for (String server : servers) {
+            Matcher allowed = DEFAULT_VALUE.matcher(String.valueOf(environment(server).get("CORS_ALLOWED_ORIGINS")));
+            assertThat(allowed.matches()).as(server + " CORS_ALLOWED_ORIGINS has a default").isTrue();
+            assertThat(List.of(allowed.group(1).split(","))).as(server + " allowed origins")
+                    .contains(demoOrigin, DEMO_DEV_ORIGIN);
+        }
+        assertThat(environment("live-delivery-demo")).containsEntry("API_BASE_URL", "http://localhost:" + proxyPort);
+        assertThat(list(service("live-delivery-demo").get("profiles"))).containsExactly("demo");
+        assertThat(service("live-delivery-demo")).doesNotContainKey("build");
+    }
+
     private static List<String> bootableModules() throws IOException {
         Matcher modules = MODULE.matcher(Files.readString(ROOT.resolve("pom.xml")));
         return modules.results()
@@ -169,6 +189,15 @@ class DockerSetupTest {
         return PLACEHOLDER.matcher(yml).results()
                 .collect(Collectors.toMap(result -> result.group(1), result -> result.group(2) != null,
                         (first, second) -> first && second));
+    }
+
+    /** The host port of the service's one port published on 127.0.0.1. */
+    private static String publishedPort(String serviceName) {
+        List<Object> ports = list(service(serviceName).get("ports"));
+        assertThat(ports).as(serviceName + " ports").hasSize(1);
+        Matcher port = PUBLISHED_PORT.matcher(String.valueOf(ports.get(0)));
+        assertThat(port.matches()).as(serviceName + " publishes on 127.0.0.1 only").isTrue();
+        return port.group(1);
     }
 
     private static Map<String, Object> environment(String serviceName) {

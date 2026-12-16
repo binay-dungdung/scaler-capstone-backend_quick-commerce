@@ -748,6 +748,7 @@ only then do the search and tracking servers start. `--wait` returns once every 
 | --- | --- |
 | http://localhost:8000 | The API, through nginx, in both layouts |
 | http://localhost:8025 | Mailpit's inbox, for sign-up and password reset links |
+| http://localhost:4173 | The live delivery demo, only with `--profile demo` (see "Watch a delivery live") |
 | http://localhost:8081, 8091, 8093 | The servers' management ports, for `observability/compose.yaml`'s Prometheus |
 
 The servers log ECS JSON to the console; `docker compose logs -f quick-commerce-server` follows them. For plain text,
@@ -801,6 +802,26 @@ main in the repo settings (Settings, Branches) and require the "Build and test",
 a delivered order, a refunded payment and a deleted account. `postman/README.md` says how to start the server for
 them and how to run them in the Postman app or with `postman/run.sh` (newman). `docs/walkthroughs.md` lists every
 step and what it checks.
+
+## Watch a delivery live
+
+The live delivery demo is a small React app in its own repo,
+[scaler-capstone-demo_quick-commerce](https://github.com/binay-dungdung/scaler-capstone-demo_quick-commerce): three
+panels side by side, a customer, a store and a rider, that follow one order from placing to delivery through the live
+update streams, with the rider moving on a map. Its README says how to run it; in short, with that repo cloned next to
+this one:
+
+```shell
+docker compose --profile demo up -d --wait          # the stack above plus the demo's published image on port 4173
+cd ../scaler-capstone-demo_quick-commerce && npm ci && npm run seed
+open http://localhost:4173
+```
+
+The demo runs on its own origin and calls the API on another, so the servers must allow it: `CORS_ALLOWED_ORIGINS`
+takes exact origins, comma-separated (no wildcards, no paths). `compose.yaml` sets it to the demo's two origins, 4173
+for the container and 5173 for `npm run dev`. For a server started with `mvn spring-boot:run`, add
+`CORS_ALLOWED_ORIGINS=http://localhost:5173` to its environment. Left unset, no other origin may call the API from a
+browser. `DEMO_IMAGE` picks another image of the demo, such as one built locally.
 
 ## Run the tests
 
