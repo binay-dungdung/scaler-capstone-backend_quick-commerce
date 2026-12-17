@@ -44,7 +44,7 @@ server; and every container's log is capped (5 files of 50 MB).
 
 | | |
 | --- | --- |
-| Size | 4 vCPU, 16 GB memory, 100 GB SSD. The containers' memory limits add up to about 11 GB in the three-server layout, plus a second server container for a minute during each deploy. The load tests (Milestone 55) reached about 800 requests a second on 4 vCPU. |
+| Size | 4 vCPU, 16 GB memory, 100 GB SSD. The containers' memory limits add up to about 11 GB in the three-server layout, plus a second server container for a minute during each deploy. The load tests in `load-tests/` reached about 800 requests a second on 4 vCPU. |
 | System | Ubuntu 24.04 LTS, with `unattended-upgrades` for security updates |
 | Docker | Docker Engine 27 or later with the compose plugin, from Docker's own apt repository |
 | Firewall | in: 22/tcp from your own address only, 80/tcp, 443/tcp, 443/udp (HTTP/3); everything else closed |
@@ -252,7 +252,7 @@ alerts email `ALERT_EMAIL_TO` (`deploy/monitoring/backup-alerts.yml`):
 | QuickCommerceDiskFilling | less than 15% of the disk is free |
 | QuickCommerceServerMissing | no main server container is running |
 
-The app's own alerts (errors, slow requests, stuck outbox, payment gateways and the rest, from Milestone 54) are in
+The app's own alerts (errors, slow requests, stuck outbox, payment gateways and the rest, in `observability/prometheus/alerts.yml`) are in
 the same Prometheus.
 
 ## Restore the database
@@ -297,9 +297,9 @@ When the restored data has been checked, delete the old volume (`docker volume l
 
 - **Logs**: each container's console log, capped by Docker. `docker compose -f deploy/compose.yaml logs -f
   quick-commerce-server` follows one; the servers log ECS JSON. Shipping them to the Elasticsearch, Logstash and
-  Kibana of Milestone 54 (Filebeat reading the containers' logs) is not set up yet, so the log panels of the overview
+  Kibana setup in `observability/` (Filebeat reading the containers' logs) is not set up yet, so the log panels of the overview
   dashboard stay empty.
-- **Metrics**: Grafana at `https://GRAFANA_DOMAIN` with the dashboards of Milestone 54. Prometheus and Alertmanager
+- **Metrics**: Grafana at `https://GRAFANA_DOMAIN` with the dashboards in `observability/grafana/dashboards`. Prometheus and Alertmanager
   are not published; reach them through the server, for example
   `docker compose -f deploy/compose.yaml exec prometheus wget -qO- localhost:9090/api/v1/alerts`.
 - **Alerts**: by email, through the app's SMTP server, to `ALERT_EMAIL_TO`.
@@ -312,7 +312,7 @@ doesn't show them. To change one, write the new value to its file and restart wh
 | Secret | How to change it |
 | --- | --- |
 | `db-password` | `ALTER ROLE quick_commerce PASSWORD '...'` in Postgres first, then the file, then `deploy/scripts/deploy.sh` |
-| `jwt-private.pem` | the key rotation of Milestone 18: add the new key next to the old one, retire the old one after the token lifetime |
+| `jwt-private.pem` | the key rotation in local-setup.md: add the new key next to the old one, retire the old one after the token lifetime |
 | `redis-password`, `elasticsearch-password` | the file, then `docker compose ... up -d --force-recreate` for that service and the servers |
 | `backup-encryption-key` | never in place: a new key can't read the old backups. Start a new backup prefix (`WALG_S3_PREFIX`) with the new key, take a base backup, and keep the old key until the old prefix is past its retention |
 | provider keys | the file, then `deploy/scripts/deploy.sh 1.x.y` with the running tag, which replaces the servers one at a time |

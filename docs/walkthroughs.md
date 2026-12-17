@@ -42,7 +42,7 @@ docker compose -f postman/compose.yaml exec -T postgres psql -U quick_commerce -
 | 1 | Check the public key set | - | `GET /.well-known/jwks.json` | answers 200; has a signing key |
 | 2 | Check nothing serves the walkthrough area yet | - | `GET /api/v1/stores/serving?latitude={{homeLatitude}}&longitude={{homeLongitude}}` | answers 200; the database is empty (no store serves here yet). The walkthroughs add a store, products and accounts with fixed names, so they need an empty database. |
 | 3 | Register the admin | - | `POST /api/v1/auth/register` | answers 202 |
-| 4 | Read the admin's confirmation email | - | `Mailpit GET /api/v1/message/latest?query=to:"{{adminEmail}}" subject:"Confirm your email"` | the email has the link. Mailpit's API, not the app: the link the app emailed. |
+| 4 | Read the admin's confirmation email | - | `Mailpit GET /api/v1/message/latest?query=to:"{{adminEmail}}" subject:"Confirm your email"` | the email has the link (read through Mailpit's API) |
 | 5 | Confirm the admin's email | - | `POST /api/v1/auth/register/confirm` | answers 201 |
 
 ## 2. Admin sets up a store and its catalog
@@ -76,10 +76,10 @@ other as the store's rider. Both log in again to get the role in their token; th
 | # | Step | As | Request | Checks and notes |
 |---|---|---|---|---|
 | 1 | Register the operator | - | `POST /api/v1/auth/register` | answers 202 |
-| 2 | Read the operator's confirmation email | - | `Mailpit GET /api/v1/message/latest?query=to:"{{operatorEmail}}" subject:"Confirm your email"` | the email has the link. Mailpit's API, not the app: the link the app emailed. |
+| 2 | Read the operator's confirmation email | - | `Mailpit GET /api/v1/message/latest?query=to:"{{operatorEmail}}" subject:"Confirm your email"` | the email has the link (read through Mailpit's API) |
 | 3 | Confirm the operator's email | - | `POST /api/v1/auth/register/confirm` | answers 201 |
 | 4 | Register the rider | - | `POST /api/v1/auth/register` | answers 202 |
-| 5 | Read the rider's confirmation email | - | `Mailpit GET /api/v1/message/latest?query=to:"{{riderEmail}}" subject:"Confirm your email"` | the email has the link. Mailpit's API, not the app: the link the app emailed. |
+| 5 | Read the rider's confirmation email | - | `Mailpit GET /api/v1/message/latest?query=to:"{{riderEmail}}" subject:"Confirm your email"` | the email has the link (read through Mailpit's API) |
 | 6 | Confirm the rider's email | - | `POST /api/v1/auth/register/confirm` | answers 201 |
 | 7 | Find the operator's account | admin | `GET /api/v1/admin/accounts?email={{operatorEmail}}` | answers 200 |
 | 8 | Find the rider's account | admin | `GET /api/v1/admin/accounts?email={{riderEmail}}` | answers 200 |
@@ -123,7 +123,7 @@ confirmed at once.
 | # | Step | As | Request | Checks and notes |
 |---|---|---|---|---|
 | 1 | Register the customer | - | `POST /api/v1/auth/register` | answers 202 |
-| 2 | Read the customer's confirmation email | - | `Mailpit GET /api/v1/message/latest?query=to:"{{customerEmail}}" subject:"Confirm your email"` | the email has the link. Mailpit's API, not the app: the link the app emailed. |
+| 2 | Read the customer's confirmation email | - | `Mailpit GET /api/v1/message/latest?query=to:"{{customerEmail}}" subject:"Confirm your email"` | the email has the link (read through Mailpit's API) |
 | 3 | Confirm the customer's email | - | `POST /api/v1/auth/register/confirm` | answers 201 |
 | 4 | Read my account | customer | `GET /api/v1/accounts/me` | answers 200; a customer |
 | 5 | A customer cannot add stores | customer | `POST /api/v1/admin/stores` | answers 403 |

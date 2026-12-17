@@ -182,7 +182,7 @@
                     }
                   ]
                 },
-                "description": "Mailpit's API, not the app: the link the app emailed.",
+                "description": "Reads the link the app emailed, through Mailpit's API.",
                 "auth": {
                   "type": "noauth"
                 }
@@ -1202,7 +1202,7 @@
                     }
                   ]
                 },
-                "description": "Mailpit's API, not the app: the link the app emailed.",
+                "description": "Reads the link the app emailed, through Mailpit's API.",
                 "auth": {
                   "type": "noauth"
                 }
@@ -1387,7 +1387,7 @@
                     }
                   ]
                 },
-                "description": "Mailpit's API, not the app: the link the app emailed.",
+                "description": "Reads the link the app emailed, through Mailpit's API.",
                 "auth": {
                   "type": "noauth"
                 }
@@ -2854,7 +2854,7 @@
                     }
                   ]
                 },
-                "description": "Mailpit's API, not the app: the link the app emailed.",
+                "description": "Reads the link the app emailed, through Mailpit's API.",
                 "auth": {
                   "type": "noauth"
                 }

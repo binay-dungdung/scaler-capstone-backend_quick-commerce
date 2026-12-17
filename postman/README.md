@@ -34,9 +34,9 @@ Then start the app with the same JWT key and webhook secret as in `docs/local-se
 the simulated payment gateway on:
 
 ```shell
-export IDENTITY_JWT_PRIVATE_KEY="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/jwt-private.pem)"
-export PAYMENT_WEBHOOK_SECRET="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/payment-webhook-secret)"
-export IDENTITY_OTP_SECRET="$(openssl rand -hex 32)"
+export IDENTITY_JWT_PRIVATE_KEY="$(cat ~/.scaler-capstone/secrets/jwt-private.pem)"
+export PAYMENT_WEBHOOK_SECRET="$(cat ~/.scaler-capstone/secrets/payment-webhook-secret)"
+export IDENTITY_OTP_SECRET="$(cat ~/.scaler-capstone/secrets/otp-secret)"
 export DB_PASSWORD=walkthrough PAYMENT_SIMULATED_ENABLED=true
 export EMAIL_SENDER=smtp EMAIL_FROM='Quick Commerce <no-reply@binaydungdung.example>'
 export MAIL_HOST=localhost MAIL_PORT=1025 MAIL_STARTTLS=false

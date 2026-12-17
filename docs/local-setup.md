@@ -1,175 +1,144 @@
 # Local setup
 
-## JWT signing key
+There are two ways to run the backend on a laptop:
 
-The app signs access tokens with an RSA private key. The key never goes in the repo.
+- Everything in Docker, with nothing else installed but Docker: see "Run everything in Docker" below. This is the
+  quickest way to try the API.
+- The server from Maven or IntelliJ, with Postgres, Redis and Kafka in Docker. This is the way to work on the code,
+  and most sections below assume it.
 
-Generate it once per machine:
+You need Java 17, Maven 3.9, Docker, and `jq` for the curl examples. The Postman walkthroughs also need Node.js 18 or
+later. The commands are for macOS with zsh; on Linux, use `~/.bashrc` and `xclip` in place of `~/.zshrc` and `pbcopy`.
+
+## Secrets
+
+The server needs three secrets that never go in the repo: an RSA private key that signs access tokens, a secret that
+signs the simulated payment gateway's webhooks, and a secret that hashes SMS login codes. Make them once per machine:
 
 ```shell
 mkdir -p ~/.scaler-capstone/secrets && cd ~/.scaler-capstone/secrets
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-private.pem
-chmod 600 jwt-private.pem
+openssl rand -hex 32 > payment-webhook-secret
+openssl rand -hex 32 > otp-secret
+chmod 600 jwt-private.pem payment-webhook-secret otp-secret
 ```
-
-Export it before starting the app (add it to `~/.zshrc` to keep it):
-
-```shell
-export IDENTITY_JWT_PRIVATE_KEY="$(cat ~/.scaler-capstone/secrets/jwt-private.pem)"
-```
-
-In IntelliJ, put the same variable in the run configuration's environment variables, because apps started from the Dock 
-don't read `~/.zshrc`.
 
 The key's id defaults to `2026-11-key-1`. Set `IDENTITY_JWT_KEY_ID` only after a key rotation (see "Rotate the
 signing key" below).
 
-Tests don't need this key. They generate their own.
+Tests don't need these. They make their own.
 
-## Local Postgres
+## Postgres, Redis and Kafka
 
-The app needs Postgres 16. Start one in Docker (pick your own password):
+The server needs Postgres 16, Redis 7 and Kafka. Start them in Docker (pick your own database password):
 
 ```shell
 docker run -d --name quick-commerce-db \
   -e POSTGRES_DB=quick_commerce \
-  -e POSTGRES_USER=pg-quick_commerce \
-  -e POSTGRES_PASSWORD=pg-quick_commerce \
-  -p 5432:5432 \
+  -e POSTGRES_USER=quick_commerce \
+  -e POSTGRES_PASSWORD=change-me \
+  -p 127.0.0.1:5432:5432 \
   -v quick-commerce-db:/var/lib/postgresql/data \
   postgres:16-alpine
-```
 
-Export the password before starting the app:
-
-```shell
-export DB_PASSWORD=pg-quick_commerce
-```
-
-`DB_URL` and `DB_USERNAME` default to `jdbc:postgresql://localhost:5432/quick_commerce` and `quick_commerce`. Set them 
-only to use another database. The password has no default, so the app refuses to start without it.
-
-Flyway creates the `identity` and `storenetwork` schemas and their tables on the first start. Each schema is migrated
-on its own, from `db/migration/<schema>`, and keeps its own history table, so `identity.flyway_schema_history` and
-`storenetwork.flyway_schema_history` each list only their own migrations. Hibernate only checks that the tables match
-the entities and never changes them.
-
-In IntelliJ, add `DB_PASSWORD` to the run configuration next to `IDENTITY_JWT_PRIVATE_KEY`.
-
-Tests don't need this database. They start their own Postgres in Docker.
-
-## Local Redis
-
-The app keeps a copy of each session's status in Redis, so the check on every request rarely needs Postgres. Start
-Redis 7 in Docker:
-
-```shell
 docker run -d --name quick-commerce-redis \
-      -p 127.0.0.1:6379:6379 \
-      redis:7-alpine
+  -p 127.0.0.1:6379:6379 \
+  redis:7-alpine
+
+docker run -d --name quick-commerce-kafka \
+  -e KAFKA_NODE_ID=1 \
+  -e KAFKA_PROCESS_ROLES=broker,controller \
+  -e KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093 \
+  -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://localhost:9092 \
+  -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
+  -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT \
+  -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093 \
+  -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
+  -e KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1 \
+  -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 \
+  -p 127.0.0.1:9092:9092 \
+  apache/kafka-native:3.9.1
 ```
 
-It needs no volume, because Redis only holds a copy and the app rebuilds it from Postgres. The port is bound to
-`127.0.0.1` because this Redis has no password.
+The ports are bound to `127.0.0.1` because Redis and Kafka run here without passwords. Redis needs no volume: it
+only holds a copy of each session's status and the rate limit counters, and the server rebuilds them. Kafka keeps its
+log inside the container, so `docker rm` drops the events that were not consumed yet.
 
-`REDIS_HOST` and `REDIS_PORT` default to `localhost` and `6379`, so nothing needs to be set locally. In other
-environments set `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` and `REDIS_SSL=true`.
+`DB_URL` and `DB_USERNAME` default to `jdbc:postgresql://localhost:5432/quick_commerce` and `quick_commerce`,
+`REDIS_HOST` and `REDIS_PORT` to `localhost` and `6379`, and `KAFKA_BOOTSTRAP_SERVERS` to `localhost:9092`, so only the
+database password has to be set. In other environments set `REDIS_PASSWORD` and `REDIS_SSL=true` as well.
 
-To check it is up:
-```shell
-    docker exec quick-commerce-redis redis-cli ping
-```
+Flyway creates one schema per module (`identity`, `storenetwork`, `catalog`, `inventory`, `cart`, `ordering`,
+`payment`, `delivery`, `notification`, `messaging`, `audit`) and their tables on the first start. Each schema is
+migrated from its module's `db/migration/<schema>` folder and keeps its own history table. Hibernate only checks that
+the tables match the entities and never changes them.
 
-It prints `PONG`. After a login and one authenticated request, see what the app stored:
-```shell
-    docker exec quick-commerce-redis redis-cli --scan --pattern 'identity:session-status:*'
-    docker exec quick-commerce-redis redis-cli ttl identity:session-status:<session id>
-```
+Product search uses Postgres full-text search unless `SEARCH_INDEX_ENABLED=true`, so Elasticsearch is not needed
+here. "Run as one app or as three servers" below starts one.
 
-If Redis is stopped, the app keeps working and checks sessions in Postgres. It logs one warning every 5 seconds
-while Redis is unreachable, and `/actuator/health` returns `DOWN` because it includes Redis. The
-liveness and readiness probes stay `UP`.
+Stop them with `docker stop quick-commerce-db quick-commerce-redis quick-commerce-kafka` and start them again with
+`docker start` and the same names.
 
-Tests don't need this Redis. They start their own in Docker.
+If Redis is stopped, the server keeps working and checks sessions in Postgres. It logs one warning every 5 seconds
+while Redis is unreachable, and `/actuator/health` returns `DOWN` because it includes Redis. The liveness and
+readiness probes stay `UP`.
 
 ## Run the server
 
-The app is the `quick-commerce-server` module (main class `com.binaydungdung.quickcommerce.QuickCommerceApplication`).
-Start the Postgres and Redis containers first, then set the four variables in the same terminal:
+The server is the `quick-commerce-server` module (main class
+`com.binaydungdung.quickcommerce.QuickCommerceApplication`). In one terminal, set the variables:
 
 ```shell
-export IDENTITY_JWT_PRIVATE_KEY="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/jwt-private.pem)"
-export DB_USERNAME=pg-quick_commerce
-export DB_PASSWORD=pg-quick_commerce
-export API_DOCS_ENABLED=true
-export PAYMENT_WEBHOOK_SECRET="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/payment-webhook-secret)"
+SECRETS=~/.scaler-capstone/secrets
+export IDENTITY_JWT_PRIVATE_KEY="$(cat $SECRETS/jwt-private.pem)"
+export PAYMENT_WEBHOOK_SECRET="$(cat $SECRETS/payment-webhook-secret)"
+export IDENTITY_OTP_SECRET="$(cat $SECRETS/otp-secret)"
+export DB_PASSWORD=change-me
 export PAYMENT_SIMULATED_ENABLED=true
+export API_DOCS_ENABLED=true
 ```
 
-From the repo root:
+Add them to `~/.zshrc` to keep them. `PAYMENT_SIMULATED_ENABLED=true` turns on the simulated payment gateway, which
+takes online payments when no real gateway is set up. Then, from the repo root:
 
 ```shell
 mvn -q install -DskipTests
 mvn -pl quick-commerce-server spring-boot:run
 ```
 
-The first command puts `shared-domain` and `identity` in the local Maven repository, because running one module on its 
-own picks up the other modules from there. Run it again after changing either of them.
+The first command puts every module in the local Maven repository, because running one module on its own picks up the
+others from there. Run it again after changing any module other than `quick-commerce-server`.
 
-From IntelliJ  One-time setup:
+To run it from IntelliJ instead:
 
-`File > Open`, pick the repo folder, and let IntelliJ load it as a Maven project.
-`File > Project Structure > Project`: set the SDK to Java 17.
-`Settings > Build, Execution, Deployment > Compiler > Annotation Processors`: tick Enable annotation processing (Lombok needs it).
-Copy the private key as one line, since the environment variable field takes no line breaks. The app ignores the spaces 
-and line breaks inside the key, so one line works:
+1. `File > Open`, pick the repo folder, and let IntelliJ load it as a Maven project.
+2. `File > Project Structure > Project`: set the SDK to Java 17.
+3. `Settings > Build, Execution, Deployment > Compiler > Annotation Processors`: tick Enable annotation processing
+   (Lombok needs it).
+4. Copy the private key as one line, because the environment variable field takes no line breaks. The server ignores
+   spaces and line breaks inside the key:
+   `tr -d '\n' < ~/.scaler-capstone/secrets/jwt-private.pem | pbcopy`
+5. Open `QuickCommerceApplication.java` in `quick-commerce-server`, click the run icon next to the class and choose
+   Modify Run Configuration. Check that the module is `quick-commerce-server` and the JDK is 17.
+6. In Environment variables, add one row for each variable above, with the key from step 4 and the contents of the
+   two secret files. IntelliJ keeps them in `.idea/workspace.xml`, which `.gitignore` leaves out of git.
 
-```shell
-tr -d '\n' < ~/Documents/workspaces/scaler/.scaler-capstone/secrets/jwt-private.pem | pbcopy
-```
+IntelliJ builds the other modules itself, so `mvn install` is not needed there. Apps started from the Dock don't read
+`~/.zshrc`, which is why the variables go in the run configuration.
 
-Open `quick-commerce-server/src/main/java/com/binaydungdung/quickcommerce/QuickCommerceApplication.java`, click the green 
-run icon next to the class and choose Modify Run Configuration.
-Check that the module (classpath) is quick-commerce-server and the JDK is 17.
-Click the icon at the end of the Environment variables field and add five rows:
-
-| Name | Value |
-| --- | --- |
-| IDENTITY_JWT_PRIVATE_KEY | paste the line from step 4 |
-| DB_USERNAME | pg-quick_commerce |
-| DB_PASSWORD | pg-quick_commerce |
-| API_DOCS_ENABLED | true |
-| PAYMENT_WEBHOOK_SECRET | the 64 hex characters from the payment-webhook-secret file |
-| PAYMENT_SIMULATED_ENABLED | true |
-Click OK. IntelliJ keeps these values in .idea/workspace.xml, which .gitignore already leaves out of git.
-
-Each time: start the Postgres and Redis containers, then run or debug the QuickCommerceApplication configuration. IntelliJ builds 
-shared-domain and identity itself, so mvn install is not needed here. The log ends with Started QuickCommerceApplication. 
-Then use the curl checks below.
-
-The server listens on port 8080. To check it is up:
+The log ends with `Started QuickCommerceApplication`. The server listens on port 8080:
 
 ```shell
 curl http://localhost:8080/actuator/health
 curl -i http://localhost:8080/.well-known/jwks.json
 ```
 
-The first returns {"status":"UP"}, the second the public key set.
+The first returns `{"status":"UP"}`, the second the public key set. With `API_DOCS_ENABLED=true`, open
+http://localhost:8080/swagger-ui.html. Call login or register there, copy the `accessToken`, click Authorize and paste
+it (without "Bearer ") to try the other endpoints. The raw document is at http://localhost:8080/v3/api-docs. Without
+the variable, both paths return 404.
 
-With API_DOCS_ENABLED=true, open http://localhost:8080/swagger-ui.html in a browser. Call login or register there,
-copy the accessToken, click Authorize and paste it (without "Bearer ") to try logout. The raw document is at
-http://localhost:8080/v3/api-docs. Without the variable, both paths return 404.
-
-Stop the server with Ctrl+C, the database with docker stop quick-commerce-db and Redis with :
-
-```shell 
-docker stop quick-commerce-redis.
-```
-
-Next time, start them again with :
-```shell
-docker start quick-commerce-db quick-commerce-redis
-```
+Stop the server with Ctrl+C.
 
 The server deletes expired sessions and refresh tokens every hour (first run one hour after startup), keeping them
 for 7 days after they stopped working. To watch it locally, start the server with a shorter interval and no history:
@@ -180,33 +149,43 @@ export IDENTITY_SESSIONS_CLEANUP_KEEPFOR=PT0S
 ```
 
 The log shows `session cleanup deleted sessions=1 refreshTokens=0` after a logout. Unset both variables afterwards.
-The session cap is `IDENTITY_SESSIONS_MAXACTIVEPERACCOUNT` (default 10). As with the key rotation variables, write
-these without dashes.
+The session cap is `IDENTITY_SESSIONS_MAXACTIVEPERACCOUNT` (default 10). Spring maps these variables to settings
+whose names have dashes, so write them without the dashes.
 
-## Razorpay in test mode (optional)
+## Payment gateways in test mode (optional)
 
-The simulated gateway takes new payments by default. To send them to Razorpay's test mode instead, keep the
-keys in `~/Documents/workspaces/scaler/.scaler-capstone/secrets/` (razorpay-key-id, razorpay-key-secret,
-razorpay-webhook-secret) and export:
+The simulated gateway takes new payments by default. To send them to Razorpay's or Stripe's test mode instead, keep
+the test keys next to the other secrets and export, for Razorpay:
 
 ```shell
 export RAZORPAY_ENABLED=true
 export PAYMENT_GATEWAY=RAZORPAY
-export RAZORPAY_KEY_ID="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/razorpay-key-id)"
-export RAZORPAY_KEY_SECRET="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/razorpay-key-secret)"
-export RAZORPAY_WEBHOOK_SECRET="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/razorpay-webhook-secret)"
+export RAZORPAY_KEY_ID="$(cat $SECRETS/razorpay-key-id)"
+export RAZORPAY_KEY_SECRET="$(cat $SECRETS/razorpay-key-secret)"
+export RAZORPAY_WEBHOOK_SECRET="$(cat $SECRETS/razorpay-webhook-secret)"
 ```
 
-Keep PAYMENT_SIMULATED_ENABLED=true while payments started on the simulated gateway are still pending, so the
-expiry job can check them. With the same two keys exported, `mvn -pl payment test -Dtest=RazorpaySandboxTest`
-calls Razorpay's real test API.
+or for Stripe:
+
+```shell
+export STRIPE_ENABLED=true
+export PAYMENT_GATEWAY=STRIPE
+export STRIPE_SECRET_KEY="$(cat $SECRETS/stripe-secret-key)"
+export STRIPE_PUBLISHABLE_KEY="$(cat $SECRETS/stripe-publishable-key)"
+export STRIPE_WEBHOOK_SECRET="$(cat $SECRETS/stripe-webhook-secret)"
+```
+
+A gateway's webhooks reach a laptop only through a tunnel; without one, the expiry job still asks the gateway about
+each payment whose time ran out. Keep `PAYMENT_SIMULATED_ENABLED=true` while payments started on the simulated gateway
+are still pending, so that job can check them. With the keys exported,
+`mvn -pl payment test -Dtest=RazorpaySandboxTest` and `mvn -pl payment test -Dtest=StripeSandboxTest` call the
+gateways' real test APIs.
 
 ## Gateway failover (optional)
 
 When the gateway for new payments does not answer in time, answers with an error, or has failed 5 times in a row in
 the last 30 seconds, a new payment goes to the next gateway in `PAYMENT_FALLBACK_GATEWAYS` (a comma-separated list,
-empty by default). A payment that already has a gateway order never moves. To try it on a laptop with Razorpay in
-test mode, once online orders exist (Milestone 37), add:
+empty by default). A payment that already has a gateway order never moves. To try it with Razorpay in test mode, add:
 
 ```shell
 export PAYMENT_FALLBACK_GATEWAYS=SIMULATED
@@ -219,40 +198,39 @@ list names real gateways only, for example `PAYMENT_GATEWAY=RAZORPAY` and `PAYME
 
 The gauge `payment.gateway.circuit_open` (tag `gateway`) is 1 while a gateway's calls are refused, and the counter
 `payment.payments.started_on_fallback` (tag `gateway`) counts payments a fallback took. The circuit settings are
-`PAYMENT_CIRCUITBREAKER_FAILURESTOOPEN` and `PAYMENT_CIRCUITBREAKER_OPENFOR`; as with the key rotation variables,
-write these without dashes.
+`PAYMENT_CIRCUITBREAKER_FAILURESTOOPEN` and `PAYMENT_CIRCUITBREAKER_OPENFOR`, again without dashes.
 
 ## Get an access token
 
-Every endpoint except health, info, the public key set, register, confirming a registration, login, refresh, asking
-for a password reset and confirming one needs an access token. Get one by registering once and then logging in.
+Every endpoint except health, info, the public key set, the sign-in endpoints and the public catalog, search, store
+and availability reads needs an access token. Get one by registering once and then logging in.
 
-Start the server with email logging at DEBUG, so the link is printed in the log (no email is really sent yet).
-Emails go through an outbox table and are picked up within 2 seconds:
+By default the server only logs emails. Start it with email logging at DEBUG, so the log shows each email with its
+link. Emails go through an outbox table and are sent within 2 seconds:
 
 ```shell
-LOGGING_LEVEL_COM_BINAYDUNGDUNG_QUICKCOMMERCE_IDENTITY_EMAIL=DEBUG mvn -pl quick-commerce-server spring-boot:run
+LOGGING_LEVEL_COM_BINAYDUNGDUNG_QUICKCOMMERCE_NOTIFICATION_EMAIL=DEBUG mvn -pl quick-commerce-server spring-boot:run
 ```
-`
-Register (answers 202 with no body every time; if the email already has an account, the log shows a "You already have a 
-Quick Commerce account" email instead of a link):
+
+Register. It answers 202 with no body every time; if the email already has an account, the log shows a "You already
+have a Quick Commerce account" email instead of a link:
 
 ```shell
 curl -i -X POST http://localhost:8080/api/v1/auth/register \
--H 'Content-Type: application/json' \
--d '{"email":"binay@gmail1.com","password":"long-enough","displayName":"Binay"}'
+  -H 'Content-Type: application/json' \
+  -d '{"email":"binay@example.com","password":"long-enough","displayName":"Binay"}'
 ```
 
-Copy the part after #token= from the link in the log and confirm (answers 201 with a token pair):
+Copy the part after `#token=` from the link in the log and confirm (answers 201 with a token pair):
 
 ```shell
 curl -s -X POST http://localhost:8080/api/v1/auth/register/confirm \
--H 'Content-Type: application/json' \
--d '{"token":"PASTE_TOKEN"}'
+  -H 'Content-Type: application/json' \
+  -d '{"token":"PASTE_TOKEN"}'
 ```
 
-The link in the log starts with http://localhost:3000/register/confirm, the page a web app will have. Set REGISTRATION_LINK_URL 
-to change it.
+The link starts with http://localhost:3000/register/confirm, the page a web app would have. Set
+`REGISTRATION_LINK_URL` to change it.
 
 Log in and keep both tokens:
 
@@ -332,20 +310,21 @@ to change it. Every hour, links that expired more than 7 days ago are deleted, u
 
 ## Email outbox
 
-Register stores its email in `identity.email_outbox` in the same transaction, and a job sends it every 2 seconds.
-A sent email is deleted. A failed one is tried again after 30 seconds, then twice as long each time up to 30 minutes,
-and after 8 attempts it is kept with `failed_at` set and its body erased. To watch an email wait, slow the job down:
+Register stores its email in `notification.email_outbox` in the same transaction, and a job sends it every 2
+seconds. A sent email is deleted. A failed one is tried again after 30 seconds, then twice as long each time up to 30 minutes,
+and after 8 attempts it is kept with `failed_at` set and its body erased, and deleted 7 days later. To watch an
+email wait, slow the job down:
 
 ```shell
-IDENTITY_EMAIL_OUTBOX_INTERVAL=PT1M LOGGING_LEVEL_COM_BINAYDUNGDUNG_QUICKCOMMERCE_IDENTITY_EMAIL=DEBUG \
+NOTIFICATION_EMAIL_OUTBOX_INTERVAL=PT1M LOGGING_LEVEL_COM_BINAYDUNGDUNG_QUICKCOMMERCE_NOTIFICATION_EMAIL=DEBUG \
       mvn -pl quick-commerce-server spring-boot:run
 ```
 
 Register, then look at the table before the minute is up:
 
 ```shell
-docker exec quick-commerce-db psql -U pg-quick_commerce -d quick_commerce \
-      -c 'SELECT recipient, subject, attempts, next_attempt_at, failed_at FROM identity.email_outbox'
+docker exec quick-commerce-db psql -U quick_commerce -d quick_commerce \
+      -c 'SELECT recipient, subject, attempts, next_attempt_at, failed_at FROM notification.email_outbox'
 ```
 
 After the job runs, the log shows `email outbox sent id=... attempt=1` and the table is empty.
@@ -406,26 +385,26 @@ Mailpit with `docker stop quick-commerce-mailpit`, register, and the log shows
 and confirm as usual, add the role and log in again, because the role goes into the token at login:
 
 ```shell
-psql -h localhost -U quick_commerce quick_commerce -c \
+docker exec quick-commerce-db psql -U quick_commerce -d quick_commerce -c \
   "INSERT INTO identity.account_roles (account_id, role)
    SELECT id, 'PLATFORM_ADMIN' FROM identity.accounts WHERE email = 'binay@example.com';"
 ```
 
 | Metric | What it shows |
 | --- | --- |
-| `identity.email.outbox.waiting.oldest.age` | Seconds since the oldest email not sent yet was queued. Alert when it stays above 300 for 5 minutes. |
-| `identity.email.outbox.waiting` | Emails not sent yet and not given up on |
-| `identity.email.outbox.sent` | Emails the server took |
-| `identity.email.outbox.retries` | Failed attempts that will be tried again |
-| `identity.email.outbox.given.up` | Emails the outbox stopped trying, tag `reason`: `rejected` or `no-attempts-left` |
-| `identity.email.outbox.pauses` | Times sending stopped because the server could not be used |
+| `notification.email.outbox.waiting.oldest.age` | Seconds since the oldest email not sent yet was queued. Alert when it stays above 300 for 5 minutes. |
+| `notification.email.outbox.waiting` | Emails not sent yet and not given up on |
+| `notification.email.outbox.sent` | Emails the server took |
+| `notification.email.outbox.retries` | Failed attempts that will be tried again |
+| `notification.email.outbox.given.up` | Emails the outbox stopped trying, tag `reason`: `rejected` or `no-attempts-left` |
+| `notification.email.outbox.pauses` | Times sending stopped because the server could not be used |
 
 The two `waiting` gauges are read from the database every 30 seconds (`backlog-check-interval`) and show `NaN`
 until the first read after startup.
 
 ```shell
 curl -s -H "Authorization: Bearer $ADMIN_TOKEN" \
-  http://localhost:8080/actuator/metrics/identity.email.outbox.waiting.oldest.age | jq .measurements
+  http://localhost:8080/actuator/metrics/notification.email.outbox.waiting.oldest.age | jq .measurements
 ```
 
 Tests don't need this Mailpit. They start their own in Docker.
@@ -502,7 +481,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/api/v1/au
   -H 'Content-Type: application/json' \
   -H 'X-Forwarded-For: 198.51.100.1, 203.0.113.9' \
   -d '{"email":"binay@example.com","password":"long-enough"}'
-docker exec quick-commerce-db psql -U pg-quick_commerce -d quick_commerce \
+docker exec quick-commerce-db psql -U quick_commerce -d quick_commerce \
   -c 'SELECT ip_address, created_at FROM identity.sessions ORDER BY created_at DESC LIMIT 1'
 ```
 
@@ -541,13 +520,12 @@ Try it with a start time 3 minutes away. The server warns that this is less than
 1. Generate the next key next to the first one:
 
 ```shell
-SECRETS=~/Documents/workspaces/scaler/.scaler-capstone/secrets
+SECRETS=~/.scaler-capstone/secrets
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $SECRETS/jwt-private-2.pem
 chmod 600 $SECRETS/jwt-private-2.pem
 ```
 
-2. Stop the server (Ctrl+C) and run `mvn -q install -DskipTests` once, because `identity` changed. Then, in the same
-   terminal, list both keys and start the server:
+2. Stop the server (Ctrl+C). Then, in the same terminal, list both keys and start the server:
 
 ```shell
 export IDENTITY_JWT_SIGNINGKEYS_0_KEYID=2026-11-key-1

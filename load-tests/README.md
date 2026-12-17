@@ -40,8 +40,8 @@ All commands from the repo root.
    ```shell
    mvn -B -q install -DskipTests
    export DB_PASSWORD=load-test SEARCH_INDEX_ENABLED=true SEARCH_INDEX_REPLICAS=0 PAYMENT_SIMULATED_ENABLED=true
-   export IDENTITY_JWT_PRIVATE_KEY="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/jwt-private.pem)"
-   export PAYMENT_WEBHOOK_SECRET="$(cat ~/Documents/workspaces/scaler/.scaler-capstone/secrets/payment-webhook-secret)"
+   export IDENTITY_JWT_PRIVATE_KEY="$(cat ~/.scaler-capstone/secrets/jwt-private.pem)"
+   export PAYMENT_WEBHOOK_SECRET="$(cat ~/.scaler-capstone/secrets/payment-webhook-secret)"
    export IDENTITY_OTP_SECRET="$(openssl rand -hex 32)"
    export LOG_FILE=logs/quick-commerce.log
    java -jar quick-commerce-server/target/quick-commerce-server.jar
