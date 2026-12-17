@@ -83,6 +83,8 @@ fi
 
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $(setting IMAGE_TAG)" >> "$history"
 api="$(setting API_DOMAIN)"
+# Caddy's HTTPS port on this host: 443, apart from deploy/test, which moves it
+port="$(setting EDGE_HTTPS_PORT 443)"
 ca=()
 if [[ -n "$(setting CADDY_LOCAL_CERTS)" ]]; then
     # Test runs: the certificate comes from Caddy's own authority, so curl is given its root
@@ -90,7 +92,7 @@ if [[ -n "$(setting CADDY_LOCAL_CERTS)" ]]; then
     ca=(--cacert "$deploy_dir/.caddy-root.crt")
 fi
 for _ in $(seq 1 12); do
-    if curl -fsS --max-time 10 --resolve "$api:443:127.0.0.1" "${ca[@]}" "https://$api/.well-known/jwks.json" \
+    if curl -fsS --max-time 10 --resolve "$api:$port:127.0.0.1" "${ca[@]}" "https://$api:$port/.well-known/jwks.json" \
         > /dev/null 2>&1; then
         log "deployed $(setting IMAGE_TAG); https://$api answers"
         exit 0

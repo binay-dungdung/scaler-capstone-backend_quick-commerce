@@ -9,8 +9,9 @@
 #   SKIP_BUILD=1 deploy/test/run.sh    # images already built (CI builds them from the tested jars first)
 #   KEEP=1 deploy/test/run.sh          # leave the stack running afterwards
 #
-# Needs Docker, Node.js (newman), curl, and the *.localhost names in /etc/hosts (added with sudo when missing). It
-# uses its own settings and secrets in a temporary folder; deploy/.env is never read or changed.
+# Needs Docker, Node.js (newman), curl, ports 18080 and 18443 free for Caddy (EDGE_HTTP_PORT and EDGE_HTTPS_PORT in
+# test.env), and the *.localhost names in /etc/hosts (added with sudo when missing). It uses its own settings and
+# secrets in a temporary folder; deploy/.env is never read or changed.
 set -euo pipefail
 
 layout="${1:-one-app}"
@@ -96,7 +97,8 @@ if [[ -z "${SKIP_BUILD:-}" ]]; then
     compose build --quiet postgres
 fi
 
-api="https://$(setting API_DOMAIN)"
+api="https://$(setting API_DOMAIN):$(setting EDGE_HTTPS_PORT)"
+grafana="https://$(setting GRAFANA_DOMAIN):$(setting EDGE_HTTPS_PORT)"
 step "first deploy ($layout)"
 "$deploy/scripts/deploy.sh"
 # deploy.sh copies Caddy's root certificate here; the test keeps its own copy, as deploy.sh writes it again later
@@ -107,9 +109,9 @@ https() { curl -fsS --max-time 10 --cacert "$ca" "$@"; }
 
 step "HTTPS at the edge"
 check "HTTP redirects to HTTPS" \
-    bash -c "curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://$(setting API_DOMAIN)/ | grep -q '^308 https://'"
+    bash -c "curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://$(setting API_DOMAIN):$(setting EDGE_HTTP_PORT)/ | grep -q '^308 https://'"
 check "API sends HSTS" bash -c "curl -fsS -D - -o /dev/null --cacert '$ca' $api/.well-known/jwks.json | grep -qi '^strict-transport-security: max-age=31536000'"
-check "Grafana answers" bash -c "curl -fsS --cacert '$ca' https://$(setting GRAFANA_DOMAIN)/api/health | grep -q '\"database\": *\"ok\"'"
+check "Grafana answers" bash -c "curl -fsS --cacert '$ca' $grafana/api/health | grep -q '\"database\": *\"ok\"'"
 check "management port is not public" bash -c "! curl -fsS --cacert '$ca' $api/actuator/prometheus > /dev/null 2>&1"
 check "CORS allows the listed origin" bash -c "curl -fsS -D - -o /dev/null --cacert '$ca' -H 'Origin: $(setting CORS_ALLOWED_ORIGINS)' '$api/api/v1/products/search?q=amul' | grep -qi '^access-control-allow-origin: $(setting CORS_ALLOWED_ORIGINS)'"
 check "CORS refuses other origins" bash -c "test \"\$(curl -s -o /dev/null -w '%{http_code}' --cacert '$ca' -H 'Origin: https://elsewhere.example' '$api/api/v1/products/search?q=amul')\" = 403"

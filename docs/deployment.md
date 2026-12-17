@@ -331,5 +331,7 @@ deploy/test/run.sh             # one app; deploy/test/run.sh split for three ser
 It deploys the stack, checks HTTPS, HSTS, CORS and that the management ports are not reachable, takes a base backup,
 runs the Postman walkthroughs through Caddy, deploys a new tag while a client keeps calling the API (no request may
 fail), runs the restore drill, then makes a bad change and restores the database to the second before it, and checks
-that the data, the search index and the backups are back. It needs ports 80, 443 and 8025 free, and adds the three
-`*.localhost` names to `/etc/hosts` (with sudo) when they are missing.
+that the data, the search index and the backups are back. Caddy listens on ports 18080 and 18443 instead of 80 and
+443 (`EDGE_HTTP_PORT` and `EDGE_HTTPS_PORT` in `deploy/test/test.env`), so a machine that already uses those can run
+it. It needs ports 18080, 18443 and 8025 free, and adds the three `*.localhost` names to `/etc/hosts` (with sudo)
+when they are missing.
