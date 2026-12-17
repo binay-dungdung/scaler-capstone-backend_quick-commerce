@@ -1,5 +1,5 @@
 # Every pull request and every push to main:
-#   1. build:       compiles every module and runs all tests (mvn -B clean verify), once
+#   1. build:       compiles every module, runs all tests and writes the coverage report (mvn -B clean verify), once
 #   2. system-test: builds the images from those jars, starts the whole stack with compose.yaml (one app, then the
 #                   three servers) and runs the Postman walkthroughs against it through nginx
 #      deploy-test: the production setup of deploy/ on the runner (deploy/test/run.sh, both layouts): Caddy on
@@ -75,6 +75,14 @@ jobs:
         with:
           name: test-reports
           path: "*/target/surefire-reports/"
+          retention-days: 7
+
+      # JaCoCo's report for the whole app (all modules, all tests), to open after a run; the totals are in the summary
+      - name: Keep the coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: quick-commerce-server/target/site/jacoco-aggregate/
           retention-days: 7
 
       # The jars that passed; the next jobs build images from these exact files instead of compiling again

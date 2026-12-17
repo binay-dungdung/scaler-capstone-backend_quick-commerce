@@ -811,3 +811,9 @@ mvn -B clean verify
 ```
 
 It ends with `BUILD SUCCESS`.
+
+The same command writes a test coverage report with JaCoCo. Open
+`quick-commerce-server/target/site/jacoco-aggregate/index.html` for the whole app, which counts the lines run by each
+module's own tests and by the server's tests together. Each module also has a report of its own tests only in
+`<module>/target/site/jacoco/index.html`. CI shows the totals in the job summary and keeps the whole-app report as the
+`coverage-report` artifact for 7 days.

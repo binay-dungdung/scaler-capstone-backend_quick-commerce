@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Adds up the Surefire reports of every module and prints a Markdown table (one row per module, then the total), for
-# the CI job summary. Each failed or broken test is listed under the table by class and method.
+# the CI job summary. Each failed or broken test is listed under the table by class and method. When the build got as
+# far as JaCoCo's report for the whole app, a second table shows line and branch coverage per module.
 set -euo pipefail
 
 total_tests=0 total_failures=0 total_errors=0 total_skipped=0
@@ -43,4 +44,24 @@ if [[ -n "$failed" ]]; then
     echo "Did not pass:"
     echo
     echo "$failed"
+fi
+
+coverage=quick-commerce-server/target/site/jacoco-aggregate/jacoco.csv
+if [[ -f "$coverage" ]]; then
+    echo
+    echo "### Coverage"
+    echo
+    echo "| Module | Lines | Branches |"
+    echo "| --- | ---: | ---: |"
+    # Columns: GROUP (the module), PACKAGE, CLASS, then missed and covered counts for instructions, branches, lines...
+    awk -F, '
+        function percent(missed, covered) {
+            return (missed + covered) ? sprintf("%.1f%%", 100 * covered / (missed + covered)) : "-"
+        }
+        NR > 1 { sub(/.*\//, "", $1)
+                 lm[$1] += $8; lc[$1] += $9; bm[$1] += $6; bc[$1] += $7
+                 tlm += $8; tlc += $9; tbm += $6; tbc += $7 }
+        END { for (m in lm) print "| " m " | " percent(lm[m], lc[m]) " | " percent(bm[m], bc[m]) " |" | "sort"
+              close("sort")
+              print "| **Total** | **" percent(tlm, tlc) "** | **" percent(tbm, tbc) "** |" }' "$coverage"
 fi
