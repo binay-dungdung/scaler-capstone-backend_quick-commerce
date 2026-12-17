@@ -48,6 +48,19 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           cache: maven
 
+      # Docker Hub sometimes takes minutes to answer a runner, and Testcontainers gives up on a pull after two, so the
+      # images the tests start are pulled here first, each tried up to three times. Keep the list in step with the tests.
+      - name: Pull the test images
+        run: |
+          for image in postgres:16-alpine redis:7-alpine apache/kafka-native:3.9.1 elasticsearch:8.18.8 \
+              axllent/mailpit:v1.27.11 testcontainers/ryuk:0.12.0; do
+            for attempt in 1 2 3; do
+              docker pull --quiet "$image" && break
+              [ "$attempt" = 3 ] && exit 1
+              sleep 15
+            done
+          done
+
       # The tests start Postgres, Redis, Kafka, Elasticsearch and Mailpit with Testcontainers on the runner's Docker
       - name: Build and run the tests
         run: mvn -B -ntp clean verify

@@ -1,11 +1,15 @@
 # Weekly pull requests for new versions of what the build and the images depend on. Each ecosystem's minor and patch
-# updates come as one grouped pull request, so CI tests them together; major versions come one by one.
+# updates come as one grouped pull request, so CI tests them together. Major versions (Spring Boot 4, Elasticsearch 9,
+# Kafka 4 and the like) change APIs or data formats, so they are planned upgrades done by hand, not pull requests.
 version: 2
 updates:
   - package-ecosystem: maven
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
     groups:
       maven-minor-and-patch:
         update-types: [minor, patch]
@@ -15,6 +19,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
     groups:
       actions-minor-and-patch:
         update-types: [minor, patch]
@@ -25,12 +32,18 @@ updates:
     directories: [/, /deploy/postgres]
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
 
   # Postgres, Redis, Kafka, Elasticsearch, Mailpit, nginx, Caddy and the monitoring images in the compose files
   - package-ecosystem: docker-compose
     directories: [/, /proxy, /postman, /load-tests, /observability, /deploy, /deploy/test]
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
     groups:
       compose-images:
         update-types: [minor, patch]

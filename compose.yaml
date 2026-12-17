@@ -300,7 +300,7 @@ services:
         restart: true
         required: false
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8000/proxy-health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/proxy-health"]
       interval: 5s
       timeout: 5s
       retries: 20
