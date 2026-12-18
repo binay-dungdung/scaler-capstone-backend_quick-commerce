@@ -6,10 +6,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.YearMonth;
 
@@ -92,11 +96,30 @@ class AuditPartitionsTest {
     void partitionShouldCoverWholeMonthInUtc() {
         partitions.ensureFor(Instant.parse("2027-03-10T00:00:00Z"));
 
-        String bounds = jdbc.queryForObject("""
-                SELECT pg_get_expr(relpartbound, oid) FROM pg_class WHERE relname = ?""", String.class,
-                AuditPartitions.name(YearMonth.of(2027, 3)));
+        String bounds = boundsInUtc(AuditPartitions.name(YearMonth.of(2027, 3)));
 
         assertThat(bounds).isEqualTo(
                 "FOR VALUES FROM ('2027-03-01 00:00:00+00') TO ('2027-04-01 00:00:00+00')");
+    }
+
+    // Postgres prints bounds in the connection's time zone, which follows the JVM's, so pin it to UTC here.
+    private String boundsInUtc(String partitionName) {
+        return jdbc.execute((ConnectionCallback<String>) connection -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SET TIME ZONE 'UTC'");
+                try (PreparedStatement query = connection.prepareStatement(
+                        "SELECT pg_get_expr(relpartbound, oid) FROM pg_class WHERE relname = ?")) {
+                    query.setString(1, partitionName);
+                    try (ResultSet result = query.executeQuery()) {
+                        result.next();
+                        return result.getString(1);
+                    }
+                }
+            } finally {
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("RESET TIME ZONE");
+                }
+            }
+        });
     }
 }
