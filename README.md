@@ -4,7 +4,7 @@
 
 The backend of a quick commerce app, written in Java 17 and Spring Boot 3.5 for the Scaler backend capstone project.
 Customers order groceries from the dark store nearest to them, the store picks and packs the order, and a rider brings
-it to the door within minutes. Platform admins run the stores, the catalog and the staff accounts.
+it to the door within minuteas. Platform admins run the stores, the catalog and the staff accounts.
 
 The live delivery demo, a small React app that shows a customer, a store and a rider working through one order in real
 time, lives in its own repo: `scaler-capstone-demo_quick-commerce`.
