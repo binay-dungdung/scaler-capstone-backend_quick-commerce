@@ -4595,7 +4595,7 @@
           "description": "An ONLINE order waits in PAYMENT_PENDING with the gateway's checkout details for the app. The customer pays on the\ngateway's screen and the gateway tells the server through a signed webhook. Here the simulated gateway stands in\n(`PAYMENT_SIMULATED_ENABLED=true`); the pre-request script signs the webhook with `webhookSecret`.",
           "item": [
             {
-              "id": "82823677-af78-5f5e-aa72-5c13f912cb8e",
+              "id": "c1e6b45e-4bdf-501e-b025-72957fd7bba5",
               "name": "Put 1 Amul Gold in the cart",
               "request": {
                 "method": "PUT",
@@ -4658,7 +4658,7 @@
               ]
             },
             {
-              "id": "f619721e-46f2-5cfe-b429-956f7be874c5",
+              "id": "a3994d77-7879-54e0-ad51-1ac5d1d7269b",
               "name": "Start checkout",
               "request": {
                 "method": "POST",
@@ -6260,7 +6260,7 @@
               ]
             },
             {
-              "id": "a472e3ea-4c19-529a-a2e1-8d6cce679f0a",
+              "id": "ce1d4985-8075-5a47-a968-f4c913c48bbf",
               "name": "Log in as the customer",
               "request": {
                 "method": "POST",
@@ -6403,7 +6403,7 @@
               ]
             },
             {
-              "id": "a472e3ea-4c19-529a-a2e1-8d6cce679f0a",
+              "id": "41de871c-c0d5-50c0-a3aa-1a07210061ab",
               "name": "Log in as the customer",
               "request": {
                 "method": "POST",
@@ -7398,7 +7398,7 @@
                   ]
                 },
                 {
-                  "id": "9e43cf4c-8d75-506e-b792-b2065c9b5786",
+                  "id": "4c6d46f3-ea8b-5523-8fa8-bfb4cc928c9a",
                   "name": "Log out this device",
                   "request": {
                     "method": "POST",
@@ -7430,7 +7430,7 @@
                   "response": []
                 },
                 {
-                  "id": "ffe56f61-c10f-5f29-9d58-0965106864e0",
+                  "id": "632ad237-6dbf-595a-8559-8a5c968fe76d",
                   "name": "Log out every device",
                   "request": {
                     "method": "POST",
@@ -7469,7 +7469,7 @@
               "description": "",
               "item": [
                 {
-                  "id": "1341565a-5074-54da-b027-7a31385c0f52",
+                  "id": "2b7f9349-3546-5d20-a0a5-8e787e712ee4",
                   "name": "Ask for a password reset link",
                   "request": {
                     "method": "POST",
@@ -7508,7 +7508,7 @@
                   "response": []
                 },
                 {
-                  "id": "3f197de9-e519-5c20-99ff-1f33ad736148",
+                  "id": "643412cd-6783-527a-b6fa-e080207ac1bf",
                   "name": "Set a new password",
                   "request": {
                     "method": "POST",
@@ -7555,7 +7555,7 @@
               "description": "The code is in the SMS. With `SMS_SENDER=log` (the local default) nothing is sent: start the server with\n`LOGGING_LEVEL_COM_BINAYDUNGDUNG_QUICKCOMMERCE_NOTIFICATION_SMS=DEBUG` and copy the six digits from its log into the\n`smsCode` variable.",
               "item": [
                 {
-                  "id": "ae05defb-8b5a-5158-afa6-d0787f66469a",
+                  "id": "8509f054-98e3-50cb-ba0b-4fd1b4b9dcad",
                   "name": "Send a login code",
                   "request": {
                     "method": "POST",
@@ -7832,7 +7832,7 @@
                   ]
                 },
                 {
-                  "id": "bfb93598-643a-57a4-a8fc-283bb93ec0ed",
+                  "id": "2b814f8c-e506-55e3-9d77-8f1983540de7",
                   "name": "Delete my account",
                   "request": {
                     "method": "DELETE",
@@ -8562,7 +8562,7 @@
               ]
             },
             {
-              "id": "9cdeefb0-7f53-5462-a5a9-bb698032679c",
+              "id": "de93fece-426b-56c8-91e1-a5fc7c01706b",
               "name": "List categories",
               "request": {
                 "method": "GET",
@@ -8627,7 +8627,7 @@
               "response": []
             },
             {
-              "id": "8098c23f-b0d5-5f17-af1f-02da7f7a73e9",
+              "id": "c79eaff9-41d3-50f1-95bd-6644e3107f99",
               "name": "Get a product",
               "request": {
                 "method": "GET",
@@ -9001,7 +9001,7 @@
               "response": []
             },
             {
-              "id": "23a08c65-9081-5bb3-8920-e0bad413508e",
+              "id": "6e01261c-bc3b-53c5-ac1a-a244d06e9958",
               "name": "Check availability",
               "request": {
                 "method": "GET",
@@ -9209,7 +9209,7 @@
           "description": "Checkout holds stock; placing the order uses the checkout id as its idempotency key.",
           "item": [
             {
-              "id": "f619721e-46f2-5cfe-b429-956f7be874c5",
+              "id": "60ed9d1e-04b1-5cc3-805c-263cf149a0ec",
               "name": "Start checkout",
               "request": {
                 "method": "POST",
@@ -9265,7 +9265,7 @@
               ]
             },
             {
-              "id": "2f8c151c-0d7d-5295-a902-1e4aea9b6a50",
+              "id": "f1c4bc6f-0d1f-574f-b2bb-864188d30fc0",
               "name": "Place the order",
               "request": {
                 "method": "POST",
@@ -9321,7 +9321,7 @@
               ]
             },
             {
-              "id": "5578f7a8-d94d-507f-a26e-830d5aeffb97",
+              "id": "381c2a1f-3055-52de-8721-c6a98123975d",
               "name": "List my orders",
               "request": {
                 "method": "GET",
@@ -9903,7 +9903,7 @@
           "description": "Riders, their shifts, deliveries, live location and delivery estimates.",
           "item": [
             {
-              "id": "15b86ed9-7d5c-5de9-ab25-692c6466a90a",
+              "id": "7fc2af43-4df0-5083-9af9-6c811368d227",
               "name": "Estimate delivery time",
               "request": {
                 "method": "GET",
@@ -10540,7 +10540,7 @@
           "description": "Kafka messages a consumer gave up on, and replaying them.",
           "item": [
             {
-              "id": "275855e3-1b39-5dd3-b637-ab4c736922bb",
+              "id": "f764245f-57d2-53c6-82d2-cd237cece6ed",
               "name": "List dead letters",
               "request": {
                 "method": "GET",

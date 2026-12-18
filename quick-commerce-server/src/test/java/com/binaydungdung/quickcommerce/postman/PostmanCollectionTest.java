@@ -29,7 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Checks postman/ against the running app's controllers, so a new or changed endpoint fails the build until the
  * collection has it: the Reference folder must call every endpoint, no request may call an endpoint that is not
- * there, every walkthrough request must check its answer, and every variable the collection uses must be defined.
+ * there, every walkthrough request must check its answer, every variable the collection uses must be defined, and no
+ * two items may share an id.
  */
 class PostmanCollectionTest extends ServerTestBase {
 
@@ -140,6 +141,16 @@ class PostmanCollectionTest extends ServerTestBase {
                 .collect(Collectors.toCollection(TreeSet::new)));
     }
 
+    @Test
+    void itemsShouldEachHaveTheirOwnId() {
+        List<String> ids = new ArrayList<>();
+        collectIds(collection.path("item"), ids);
+
+        assertThat(ids).as("item ids (Postman keeps items by id)")
+                .hasSizeGreaterThan(100)
+                .doesNotHaveDuplicates();
+    }
+
     private List<Endpoint> appEndpoints() {
         List<Endpoint> endpoints = new ArrayList<>();
         handlerMapping.getHandlerMethods().forEach((info, handler) -> {
@@ -149,6 +160,13 @@ class PostmanCollectionTest extends ServerTestBase {
         });
         assertThat(endpoints).hasSizeGreaterThan(70);
         return endpoints;
+    }
+
+    private static void collectIds(JsonNode items, List<String> into) {
+        for (JsonNode item : items) {
+            into.add(item.path("id").asText());
+            collectIds(item.path("item"), into);
+        }
     }
 
     private static void collectRequests(JsonNode items, String folder, List<PostmanRequest> into) {
