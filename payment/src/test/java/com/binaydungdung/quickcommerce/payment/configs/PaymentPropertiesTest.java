@@ -161,6 +161,17 @@ class PaymentPropertiesTest {
     }
 
     @Test
+    void createWhenStripeKeyIsFromCliSandboxShouldBeTestMode() {
+        PaymentProperties.Stripe stripe = stripe("rkcs_test_51H8xyzSandboxKey", PUBLISHABLE_KEY);
+
+        assertThat(stripe.testMode()).isTrue();
+        assertThatThrownBy(() -> stripe("rkcs_test_51H8xyzSandboxKey", "pk_live_51H8xyz"))
+                .hasMessageContaining("payment.stripe.publishable-key must be set and start with pk_test_");
+        assertThatThrownBy(() -> stripe("rkcs_live_51H8xyz", "pk_live_51H8xyz"))
+                .hasMessageContaining("payment.stripe.secret-key must be set and start with");
+    }
+
+    @Test
     void createWhenStripeKeysAreInDifferentModesShouldThrowException() {
         assertThatThrownBy(() -> stripe("sk_test_4eC39HqLyjWDarjtT1zdp7dc", null))
                 .hasMessageContaining("payment.stripe.publishable-key must be set and start with pk_test_");
