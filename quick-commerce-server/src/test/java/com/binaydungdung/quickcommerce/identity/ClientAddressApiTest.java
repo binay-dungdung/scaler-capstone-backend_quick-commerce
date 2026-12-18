@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.identity;
 
+import com.binaydungdung.quickcommerce.QuickCommerceApplication;
 import com.binaydungdung.quickcommerce.support.ServerTestBase;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Runs the real embedded Tomcat, because X-Forwarded-For is read by Tomcat's RemoteIpValve, which MockMvc skips. The
  * test connects from 127.0.0.1, which application.yml trusts as a proxy.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(classes = QuickCommerceApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ClientAddressApiTest extends ServerTestBase {
 
     @Autowired

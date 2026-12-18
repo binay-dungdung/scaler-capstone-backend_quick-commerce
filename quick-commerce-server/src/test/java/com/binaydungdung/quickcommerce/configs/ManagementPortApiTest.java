@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.configs;
 
+import com.binaydungdung.quickcommerce.QuickCommerceApplication;
 import com.binaydungdung.quickcommerce.support.ServerTestBase;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * picked at random. Prometheus scrapes the management port without a token, because only the internal network
  * reaches it.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(classes = QuickCommerceApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(properties = "management.server.port=0")
 class ManagementPortApiTest extends ServerTestBase {
 

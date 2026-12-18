@@ -1,5 +1,6 @@
 package com.binaydungdung.quickcommerce.support;
 
+import com.binaydungdung.quickcommerce.QuickCommerceApplication;
 import com.binaydungdung.quickcommerce.messaging.testing.Eventually;
 import com.binaydungdung.quickcommerce.messaging.testing.TestKafka;
 import com.binaydungdung.quickcommerce.notification.api.EmailMessage;
@@ -58,7 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * token's subject would name it, because store endpoints read the account from the name. Browser apps on {@link
  * #WEB_APP_ORIGIN} may call the API, as the live delivery demo does when it runs with npm run dev.
  */
-@SpringBootTest
+@SpringBootTest(classes = QuickCommerceApplication.class)
 @AutoConfigureMockMvc
 @AutoConfigureObservability
 @TestPropertySource(properties = {
