@@ -3,7 +3,7 @@
 How the Quick Commerce backend is put together: the modules, how they call each other, where each piece of data lives,
 how the same code runs as one app or as three servers, and why it is a modular monolith for now. Each module is
 described on its own in [modules.md](modules.md), and [microservices.md](microservices.md) covers how it would be split
-further.
+further. [diagrams/](diagrams/README.md) has the class, schema, sequence and deployment diagrams.
 
 ## The big picture
 

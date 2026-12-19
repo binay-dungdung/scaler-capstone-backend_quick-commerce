@@ -115,6 +115,7 @@ both layouts and tests the production setup.
 | File | What it covers |
 | --- | --- |
 | [docs/architecture.md](docs/architecture.md) | The modules, how they talk to each other, where data lives, one app or three servers, and why a modular monolith |
+| [docs/diagrams](docs/diagrams/README.md) | Class, schema, sequence and deployment diagrams, the scripts that draw them, and the stock hold benchmark |
 | [docs/modules.md](docs/modules.md) | Each module: its job, its tables, its endpoints, the events it sends and reads, and its jobs |
 | [docs/microservices.md](docs/microservices.md) | How the modules would be split into services, in which order, and what has to be true before each step |
 | [docs/api.md](docs/api.md) | Every endpoint with who may call it and its error codes |
