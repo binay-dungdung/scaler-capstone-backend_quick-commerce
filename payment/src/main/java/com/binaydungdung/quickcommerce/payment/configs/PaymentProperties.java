@@ -185,7 +185,8 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
     /**
      * Stripe's secret key comes from its dashboard (Developers, API keys): it starts with sk_test_ in test mode and
      * sk_live_ in live mode, or rk_test_ and rk_live_ for a restricted key, which is the safer choice since it can be
-     * limited to PaymentIntents. The publishable key, on the same page, is the one the app opens Stripe's checkout
+     * limited to PaymentIntents. A sandbox made with the Stripe CLI's "stripe sandbox create", which needs no Stripe
+     * account yet, gives a restricted test key starting with rkcs_test_. The publishable key, on the same page, is the one the app opens Stripe's checkout
      * screen with: it starts with pk_test_ or pk_live_, in the same mode as the secret key. The webhook secret, starting
      * with whsec_, is shown on the webhook's page in the dashboard. Every request asks for apiVersion, so that the
      * answers keep their shape when the account's default version moves; the webhook in the dashboard is set to the
@@ -206,9 +207,10 @@ public record PaymentProperties(Duration payWithin, Expiry expiry, GatewayName n
             readTimeout = readTimeout == null ? Duration.ofSeconds(10) : readTimeout;
             if (enabled) {
                 if (secretKey == null || !(secretKey.startsWith("sk_test_") || secretKey.startsWith("sk_live_")
-                        || secretKey.startsWith("rk_test_") || secretKey.startsWith("rk_live_"))) {
+                        || secretKey.startsWith("rk_test_") || secretKey.startsWith("rk_live_")
+                        || secretKey.startsWith("rkcs_test_"))) {
                     throw new IllegalArgumentException("payment.stripe.secret-key must be set and start with "
-                            + "sk_test_, sk_live_, rk_test_ or rk_live_");
+                            + "sk_test_, sk_live_, rk_test_, rk_live_ or rkcs_test_");
                 }
                 String publishablePrefix = secretKey.contains("_test_") ? "pk_test_" : "pk_live_";
                 if (publishableKey == null || !publishableKey.startsWith(publishablePrefix)) {
