@@ -12,7 +12,7 @@ name: quick-commerce-observability
 
 services:
   elasticsearch:
-    image: elasticsearch:8.18.8
+    image: elasticsearch:8.19.26
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
@@ -29,7 +29,7 @@ services:
 
   # One-off: log retention policy and the Kibana data view; safe to run again
   setup:
-    image: curlimages/curl:8.17.0
+    image: curlimages/curl:8.24.0
     entrypoint: ["/bin/sh", "/setup/setup.sh"]
     volumes:
       - ./elasticsearch:/setup:ro
@@ -39,7 +39,7 @@ services:
     restart: "no"
 
   logstash:
-    image: logstash:8.18.8
+    image: logstash:8.19.26
     environment:
       LS_JAVA_OPTS: -Xms512m -Xmx512m
       XPACK_MONITORING_ENABLED: "false"
@@ -51,7 +51,7 @@ services:
         condition: service_completed_successfully
 
   filebeat:
-    image: elastic/filebeat:8.18.8
+    image: elastic/filebeat:8.19.26
     user: root
     command: ["filebeat", "-e", "--strict.perms=false"]
     volumes:
@@ -62,7 +62,7 @@ services:
       - logstash
 
   kibana:
-    image: kibana:8.18.8
+    image: kibana:8.19.26
     environment:
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
     ports:
@@ -72,7 +72,7 @@ services:
         condition: service_healthy
 
   prometheus:
-    image: prom/prometheus:v3.9.1
+    image: prom/prometheus:v3.17.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=15d

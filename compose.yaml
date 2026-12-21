@@ -73,7 +73,7 @@ services:
 
   # One-off: hands the new Kafka volume to the user the broker runs as (Docker creates it owned by root)
   kafka-data-owner:
-    image: apache/kafka-native:3.9.1
+    image: apache/kafka-native:3.9.2
     user: root
     entrypoint: ["chown", "appuser", "/var/lib/kafka/data"]
     network_mode: none
@@ -84,7 +84,7 @@ services:
   # One KRaft broker that is also its own controller, reached as kafka:9092 inside the network. Its log is on a volume,
   # so events the servers haven't read yet survive a restart
   kafka:
-    image: apache/kafka-native:3.9.1
+    image: apache/kafka-native:3.9.2
     restart: unless-stopped
     networks: [backend]
     environment:
@@ -113,7 +113,7 @@ services:
 
   # The product search cluster; one node, so the servers run with SEARCH_INDEX_REPLICAS=0
   elasticsearch:
-    image: elasticsearch:8.18.8
+    image: elasticsearch:8.19.26
     restart: unless-stopped
     networks: [backend]
     environment:
@@ -130,7 +130,7 @@ services:
 
   # Catches every email the app sends; the inbox is http://localhost:8025
   mailpit:
-    image: axllent/mailpit:v1.27.11
+    image: axllent/mailpit:v1.35.1
     restart: unless-stopped
     networks: [backend]
     ports:
@@ -273,7 +273,7 @@ services:
 
   # The one address clients use, as the load balancer in production; routes by path to the servers of the layout
   proxy:
-    image: nginx:1.27-alpine
+    image: nginx:1.31-alpine
     restart: unless-stopped
     networks: [backend]
     volumes:

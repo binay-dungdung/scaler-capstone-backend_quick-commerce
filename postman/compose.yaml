@@ -39,7 +39,7 @@ services:
 
   # One KRaft broker that is also its own controller; the app reaches it on localhost:9092
   kafka:
-    image: apache/kafka-native:3.9.1
+    image: apache/kafka-native:3.9.2
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -63,7 +63,7 @@ services:
   # Catches every email the app sends (SMTP on 1025). The walkthroughs read the sign-up and password reset links from
   # its API on 8025, and http://localhost:8025 shows the inbox
   mailpit:
-    image: axllent/mailpit:v1.27.11
+    image: axllent/mailpit:v1.35.1
     ports:
       - 127.0.0.1:1025:1025
       - 127.0.0.1:8025:8025
