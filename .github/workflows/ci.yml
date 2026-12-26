@@ -180,10 +180,12 @@ jobs:
 
       # Elasticsearch's production checks: memory map areas (Docker on the runner already allows 65535 open files)
       # It also lists what already listens on ports 80 and 443 of the runner (the test moves Caddy to 18080 and 18443)
+      # and how full its disk is (deploy/test/compose.yaml turns off Elasticsearch's disk check for that)
       - name: Prepare the host
         run: |
           sudo sysctl -w vm.max_map_count=262144
           sudo ss -ltnup '( sport = :80 or sport = :443 )' || true
+          df -h /
 
       # Builds the server and Postgres images, then runs everything in deploy/test/run.sh's header
       - name: Run the production setup end to end

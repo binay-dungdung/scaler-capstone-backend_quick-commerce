@@ -65,6 +65,12 @@ cleanup() {
     local status=$?
     if (( status != 0 )); then
         compose ps -a || true
+        df -h / || true
+        # The end of each unhealthy container's log goes to the output too, so a CI failure can be read on its page
+        for id in $(docker ps -q --filter "label=com.docker.compose.project=$project" --filter health=unhealthy); do
+            log "last lines of $(docker inspect -f '{{.Name}}' "$id")"
+            docker logs --tail 20 "$id" 2>&1 | cut -c 1-600 || true
+        done
         compose logs --no-color --tail 200 > "$work/compose-logs.txt" 2>&1 || true
         log "logs in $work/compose-logs.txt"
     fi

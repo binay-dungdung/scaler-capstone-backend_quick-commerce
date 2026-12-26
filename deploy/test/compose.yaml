@@ -49,9 +49,13 @@ services:
       - /:/host:ro
       - ${METRICS_DIR}:/textfile:ro
 
-  # The same sandboxes cap open files below the 65535 asked for in production
+  # The same sandboxes cap open files below the 65535 asked for in production. Their disks can also be over 90% full
+  # before the test starts, where Elasticsearch places no new shards: its own security index then never starts, every
+  # login gets 401 and the health check never passes. The data here is a few MB, so the disk check is off.
   elasticsearch:
     ulimits: !reset {}
+    environment:
+      ES_SETTING_CLUSTER_ROUTING_ALLOCATION_DISK_THRESHOLD__ENABLED: "false"
 
   postgres:
     depends_on:
