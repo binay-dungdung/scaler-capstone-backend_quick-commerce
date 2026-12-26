@@ -87,6 +87,10 @@ trap cleanup EXIT
 step "a clean start"
 remove_stack
 
+# Made here, by the user running the test; Docker would create the missing mount folder as root, and backup.sh could
+# not write its metrics there
+mkdir -p "$work/metrics"
+
 step "secrets and host names"
 "$deploy/scripts/create-secrets.sh" > /dev/null
 printf '%s' "test-$(openssl rand -hex 8)" > "$work/secrets/backup-access-key-id"
