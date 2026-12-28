@@ -11,7 +11,7 @@ name: quick-commerce-proxy
 
 services:
   proxy:
-    image: nginx:1.27-alpine
+    image: nginx:1.31-alpine
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./${PROXY_LAYOUT:-split}.conf:/etc/nginx/templates/default.conf.template:ro
